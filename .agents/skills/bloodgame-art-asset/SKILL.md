@@ -1,9 +1,9 @@
 ---
 name: bloodgame-art-asset
-description: Reproducible Top-1% Stylized PBR 3D asset, PBR texture & HDRI pipeline for BloodGame (Poly Haven API manifest, artist-made CC0 models, Blender 5.3 normalization/trim-sheets, and mandatory HDRI Studio Turntable Gate). Use whenever sourcing, importing, normalizing, texturing, or budgeting .glb, HDRI, or PBR texture assets.
+description: Reproducible Top-1% Stylized PBR 3D asset, PBR texture & HDRI pipeline for BloodGame (Poly Haven API manifest, modular Blender 5.3 builders, per-asset --only/--asset fast iteration, and hard Stage 1.5 HDRI Studio Turntable Critic gate). Use whenever sourcing, importing, normalizing, texturing, or budgeting .glb, HDRI, or PBR texture assets.
 ---
 
-# BloodGame — Loop v2 Stylized PBR Asset & HDRI Pipeline
+# BloodGame — Loop v2.3 Stylized PBR Asset & HDRI Pipeline
 
 Read `docs/ART_BIBLE.md`, `docs/references/`, and `docs/PERFORMANCE_BUDGETS.md` **before** sourcing or building any asset.
 
@@ -15,43 +15,49 @@ Read `docs/ART_BIBLE.md`, `docs/references/`, and `docs/PERFORMANCE_BUDGETS.md` 
   ```powershell
   node assets/scripts/fetch_cc0_assets.mjs
   ```
-  (Poly Haven requests include custom `User-Agent`, MD5 verification, local cache skip, and auto-generated `assets/ATTRIBUTION.md`.)
 
-## 2. Blender 5.3's Strict Role
+## 2. Modular Blender 5.3 Builders (`assets/scripts/`)
 
-Use headless Blender 5.3 Python (`assets/scripts/`) **only** for:
-1. **Normalization (`normalize_pack_asset.py`)**: import artist-made `.glb`/`.gltf`/`.fbx`/`.obj`, align forward direction (`+Y` Blender -> `-Z` glTF), scale to metric units (`1 unit = 1m`), center X/Z, sit bottom flush at `Z = 0.0` (`Y = 0.0` in glTF), optional LOD/decimation.
-2. **PBR Material & Texture Upgrades**: assign real PBR maps (`Diffuse`, `nor_gl`, `arm`/roughness/metalness, emissive masks) or clean baked trim sheets matching `docs/ART_BIBLE.md`.
-3. **Modular Architecture Assembly**: build crisp multi-layer Art Deco building facades, curbs, sidewalks, storefronts, awnings, and road trim pieces **UV-mapped to real PBR texture sets** — never flat untextured solid boxes.
+Keep builders split by domain so parallel Asset Specialist subagents never collide on one script:
+- `assets/scripts/blender_utils.py` — shared scene/bounds/decimation/PBR/export helpers.
+- `assets/scripts/build_vehicle.py` — hero vehicle (`sports_car.glb`).
+- `assets/scripts/build_foliage_coast.py` — foliage & coastline (`palm_tree.glb`, `coastal_shrub.glb`, `coast_rock.glb`, `coastal_cliff.glb`).
+- `assets/scripts/build_street_props.py` — interactive street props (`street_lamp.glb`, `fire_hydrant.glb`, `coastal_bench.glb`).
+- `assets/scripts/build_all_assets.py` — thin orchestrator supporting `--only <file1.glb,file2.glb>`.
+
+### Fast Single-Asset Iteration (~6s per asset)
+```powershell
+& $blenderExe --background --factory-startup --python-exit-code 1 --python assets/scripts/build_all_assets.py -- --out-dir web/public/assets --only sports_car.glb
+node web/tests/verify-assets.mjs --asset sports_car.glb
+npm --prefix web run build
+node web/tests/verify-turntable.mjs --asset sports_car.glb
+```
+*(Passing `--asset` to `verify-turntable.mjs` skips overwriting `turntable-summary.json` so partial runs never corrupt the full manifest report.)*
 
 ### Blender 5.3 Technical Guardrails
 - `export_yup=True` maps Blender `(X, Y, Z)` -> glTF `(X, Z, -Y)` (forward Blender `+Y` -> glTF `-Z`, ground Blender `Z = 0.0` -> glTF `Y = 0.0`).
-- Never use deprecated `Material.use_nodes = True`; check `if mat.node_tree is None: ...`.
-- After `bmesh.ops.bevel(...)`, track `before_faces = set(bm.faces)` because original `BMFace` handles are invalidated.
-- Keep material slots minimal (1 material = 1 draw call per instanced pool), power-of-two textures (`512–1024` for props/buildings, `1024–2048` max for roads/hero trim sheets), and respect `< 15 MB` total critical-path asset download.
+- Never rely on deprecated `Material.use_nodes = True` unconditionally; use `ensure_node_tree(mat)` from `blender_utils.py`.
+- Never run aggressive `remove_doubles()` on unscaled closed organic meshes (`rock_07`, `boulder_01`) — it collapses geometry.
+- Keep material slots minimal (1 material = 1 draw call per instanced pool), power-of-two textures (`512–1024` for props, `1024–2048` max for roads/hero trim sheets), and per-asset sanity caps (`<= 8 MB` in `assets/asset-budgets.json`, scaling total world via culling/streaming).
 
 ## 3. Asset Budget Gate (`assets/asset-budgets.json`)
 
-Every `.glb` in `web/public/assets/` **must** have an entry in `assets/asset-budgets.json` (bytes, triangles, required meshes, bounds incl. `minY` flush at `[-0.015, 0.015]`). Validate with:
+Every `.glb` in `web/public/assets/` **must** have an entry in `assets/asset-budgets.json` (bytes, triangles, required meshes, bounds incl. `minY` flush at `[-0.02, 0.02]`). Validate with:
 
 ```powershell
 npm --prefix web run verify:assets
 ```
 
-## 4. Mandatory HDRI Studio Turntable Gate
+## 4. Mandatory Stage 1.5 HDRI Studio Turntable Gate + Critic
 
-No `.glb` enters the game world without passing standalone 4-angle inspection under real golden-hour HDRI lighting:
+No `.glb` enters the game world without passing standalone 4-angle inspection under real golden-hour HDRI lighting (`web/public/assets/env/qwantani_sunset_puresky_1k.hdr`):
 
 ```powershell
 npm --prefix web run verify:turntable
 ```
 
-This renders `front34`, `side`, `rear34`, and `top34` of every budgeted `.glb` against `web/public/assets/env/belfast_sunset_puresky_1k.hdr` into:
+This renders `front34`, `side`, `rear34`, and `top34` of every budgeted `.glb` into:
 - `web/test-artifacts/turntables/<asset>.png`
 - `web/test-artifacts/turntables/turntable-summary.json`
 
-Inspect every turntable PNG **side-by-side with `docs/references/ref-01-hero-3quarter.jpg`**:
-- Silhouette & bevel quality match artist-made craft (not blocky primitives)
-- Clearcoat paint / tinted glass reflect the HDRI cleanly (no pitch-black glass)
-- Tires / base sit flush on `y = 0.0` studio floor with crisp grounded contact shadow
-- Zero shadow acne, zero inverted normals, zero floating sub-parts
+**Hard Stage 1.5 Gate:** Launch a fresh-context `research` **Turntable Critic** inspecting **all** turntable PNGs side-by-side with `docs/references/ref-01-hero-3quarter.jpg` and `ref-03-street-overview.jpg`. Every asset must score `>= 8.0 / 10` with zero silhouette, normal, z-fighting, alpha-cutout, or ground-contact defects before Stage 2 scene build begins.

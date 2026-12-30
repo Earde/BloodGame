@@ -1,47 +1,232 @@
 namespace sim
 
 /// Number of `f32` values packed per render instance:
-/// `[mesh_kind, px, py, pz, yaw, sx, sy, sz, r, g, b, flags]`
-pub const INSTANCE_STRIDE: u64 = 12u64
+/// `[mesh_kind, px, py, pz, yaw, pitch, roll, sx, sy, sz, r, g, b, flags]`
+pub const INSTANCE_STRIDE: u64 = 14u64
 
-/// Number of `f32` values packed in the camera & vehicle telemetry buffer:
-/// `[cam_x, cam_y, cam_z, target_x, target_y, target_z, car_x, car_y, car_z, car_yaw, car_speed, tick]`
-pub const TELEMETRY_FLOATS: u64 = 12u64
+/// Number of `f32` values packed in the telemetry buffer:
+/// `[0..2 cam, 3..5 target, 6..10 car x/y/z/yaw/speed, 11 tick,
+///   12 time_of_day, 13 lamps_lit, 14 lamps_broken, 15 lamps_repairing,
+///   16 engine_rpm, 17 tire_slip, 18 braking_flag, 19 headlight_intensity,
+///   20 cam_fov, 21 sfx_crash_seq, 22 sfx_shot_seq, 23 sfx_spark_seq,
+///   24 sfx_lamp_repair_seq, 25 impact_shake, 26 hydrants_broken,
+///   27 sfx_water_seq, 28 benches_broken, 29 sfx_hydrant_repair_seq,
+///   30 sfx_bench_repair_seq, 31 sfx_lamp_damage_seq, 32 sfx_lamp_break_seq,
+///   33 sfx_bench_break_seq, 34 sfx_curb_scrape_seq]`
+pub const TELEMETRY_FLOATS: u64 = 35u64
 
-/// Multiplayer snapshot wire format (`SNAPSHOT_FLOATS = 4 + 8 * 6 = 52`).
+/// Multiplayer snapshot wire format:
+/// 4 header + 8*10 players + 2 clock + 10*4 lamps + 3*2 hydrants + 4*3 benches + 11 sfx + 12 fx = 167 floats.
 pub const MAX_PLAYERS: u64 = 8u64
-pub const SNAPSHOT_MAGIC: f32 = 1337.0f32
+pub const NUM_LAMPS: u64 = 10u64
+pub const NUM_HYDRANTS: u64 = 3u64
+pub const NUM_BENCHES: u64 = 4u64
+pub const MAX_SPARKS: u64 = 28u64
+pub const MAX_WATER: u64 = 32u64
+pub const MAX_SMOKE: u64 = 32u64
+pub const MAX_SKIDS: u64 = 64u64
+pub const SNAPSHOT_MAGIC: f32 = 1340.0f32
 pub const SNAPSHOT_HEADER_FLOATS: u64 = 4u64
-pub const SNAPSHOT_PLAYER_FLOATS: u64 = 6u64
-pub const SNAPSHOT_FLOATS: u64 = 52u64
+pub const SNAPSHOT_PLAYER_FLOATS: u64 = 10u64
+pub const SNAPSHOT_CLOCK_OFFSET: u64 = 84u64
+pub const SNAPSHOT_LAMPS_OFFSET: u64 = 86u64
+pub const SNAPSHOT_LAMP_FLOATS: u64 = 4u64
+pub const SNAPSHOT_HYDRANTS_OFFSET: u64 = 126u64
+pub const SNAPSHOT_HYDRANT_FLOATS: u64 = 2u64
+pub const SNAPSHOT_BENCHES_OFFSET: u64 = 132u64
+pub const SNAPSHOT_BENCH_FLOATS: u64 = 3u64
+pub const SNAPSHOT_SFX_OFFSET: u64 = 144u64
+pub const SNAPSHOT_SFX_FLOATS: u64 = 11u64
+pub const SNAPSHOT_FX_OFFSET: u64 = 155u64
+pub const SNAPSHOT_FLOATS: u64 = 167u64
 pub const PLAYER_TELEMETRY_FLOATS: u64 = 6u64
 
-/// Pre-allocated float capacity for the reusable instance buffer (~341 instances).
-priv const INITIAL_INSTANCE_FLOATS: u64 = 4096u64
+/// Pre-allocated float capacity for the reusable instance buffer.
+priv const INITIAL_INSTANCE_FLOATS: u64 = 16384u64
 
 /// Render mesh kind tags consumed by the Three.js projector.
 pub const MESH_BOX: f32 = 0.0f32
 pub const MESH_WHEEL: f32 = 1.0f32
 pub const MESH_CAR: f32 = 2.0f32
+pub const MESH_LAMP_POLE: f32 = 3.0f32
+pub const MESH_LAMP_BULB: f32 = 4.0f32
+pub const MESH_PALM: f32 = 5.0f32
+pub const MESH_HYDRANT: f32 = 6.0f32
+pub const MESH_SPARK: f32 = 7.0f32
+pub const MESH_SMOKE: f32 = 8.0f32
+pub const MESH_TRACER: f32 = 9.0f32
+pub const MESH_ROAD: f32 = 10.0f32
+pub const MESH_SIDEWALK: f32 = 11.0f32
+pub const MESH_SAND: f32 = 12.0f32
+pub const MESH_OCEAN: f32 = 13.0f32
+pub const MESH_LAMP_POOL: f32 = 14.0f32
+pub const MESH_GRASS: f32 = 15.0f32
+pub const MESH_WATER: f32 = 16.0f32
+pub const MESH_PUDDLE: f32 = 17.0f32
+pub const MESH_ROCK: f32 = 18.0f32
+pub const MESH_SHRUB: f32 = 19.0f32
+pub const MESH_BENCH: f32 = 20.0f32
+pub const MESH_CLIFF: f32 = 21.0f32
+pub const MESH_SKID: f32 = 22.0f32
 
 /// Instance material flags.
 pub const FLAG_NONE: f32 = 0.0f32
 pub const FLAG_EMISSIVE: f32 = 1.0f32
 pub const FLAG_SHINY: f32 = 2.0f32
+pub const FLAG_BRAKING: f32 = 4.0f32
 
 /// Input bitmask flags.
 pub const INPUT_THROTTLE: u32 = 1u32
 pub const INPUT_BRAKE: u32 = 2u32
 pub const INPUT_LEFT: u32 = 4u32
 pub const INPUT_RIGHT: u32 = 8u32
+pub const INPUT_FIRE: u32 = 16u32
 
-/// Wheel radius in meters (exported for tests/specs; tires in sports_car.glb touch y = 0.0).
-pub const WHEEL_RADIUS: f32 = 0.38f32
+/// SmartLamp lifecycle states (`Destructible + Repairable`).
+pub const LAMP_INTACT: u32 = 0u32
+pub const LAMP_FALLING: u32 = 1u32
+pub const LAMP_BROKEN: u32 = 2u32
+pub const LAMP_REPAIRING: u32 = 3u32
 
-/// Minimum center-to-center distance between two cars during bump separation.
-pub const CAR_COLLISION_DIST: f32 = 2.4f32
+/// SmartHydrant lifecycle states (`Destructible + Repairable`).
+pub const HYDRANT_INTACT: u32 = 0u32
+pub const HYDRANT_GEYSER: u32 = 1u32
+pub const HYDRANT_REPAIRING: u32 = 2u32
 
-/// Per-player vehicle state and palette color.
+/// SmartBench lifecycle states (`Destructible + Repairable`).
+pub const BENCH_INTACT: u32 = 0u32
+pub const BENCH_FALLING: u32 = 1u32
+pub const BENCH_BROKEN: u32 = 2u32
+pub const BENCH_REPAIRING: u32 = 3u32
+
+/// Timing & road/sidewalk geometry constants (zero fender clipping into ±7.4m curbs!).
+pub const LAMP_FALL_DURATION_S: f32 = 0.65f32
+pub const LAMP_REPAIR_DELAY_S: f32 = 12.0f32
+pub const LAMP_REPAIR_DURATION_S: f32 = 1.5f32
+pub const LAMP_MAX_FALL_RAD: f32 = 1.48f32
+pub const LAMP_BASE_Y: f32 = 0.20f32
+pub const HYDRANT_REPAIR_DELAY_S: f32 = 15.0f32
+pub const HYDRANT_REPAIR_DURATION_S: f32 = 1.2f32
+pub const BENCH_FALL_DURATION_S: f32 = 0.45f32
+pub const BENCH_REPAIR_DELAY_S: f32 = 14.0f32
+pub const BENCH_REPAIR_DURATION_S: f32 = 1.2f32
+pub const BENCH_MAX_FALL_RAD: f32 = 1.25f32
+
+pub const CAR_COLLISION_DIST: f32 = 2.5f32
+pub const ROAD_HALF_WIDTH_X: f32 = 7.4f32
+pub const ROAD_HALF_DRIVE_X: f32 = 6.25f32
+pub const ROAD_HALF_Z: f32 = 64.0f32
+pub const FIRE_COOLDOWN_S: f32 = 0.28f32
+pub const FIRE_RANGE_M: f32 = 42.0f32
+
+/// Deterministic ground elevation (road y=0.0 up to raised tiled promenade y=0.20m).
+pub fn ground_height_at(x: f32) -> f32 {
+    let ax = std.f32.abs(x)
+    if ax <= ROAD_HALF_WIDTH_X {
+        0.0f32
+    } else if ax < ROAD_HALF_WIDTH_X + 0.35f32 {
+        ((ax - ROAD_HALF_WIDTH_X) / 0.35f32) * LAMP_BASE_Y
+    } else {
+        LAMP_BASE_Y
+    }
+}
+
+/// Deterministic world clock (`WorldClock` Living World primitive).
+@derive(Copy)
+pub struct WorldClock {
+    time_of_day: f32 = 17.6f32
+    clock_rate: f32 = 0.02f32
+}
+
+/// Interactive, dusk-reactive, 2-HP shootable, 1-hit rammable & auto-repairable streetlamp.
+@derive(Copy)
+pub struct SmartLamp {
+    x: f32 = 0.0f32
+    z: f32 = 0.0f32
+    yaw: f32 = 0.0f32
+    hp: i32 = 2
+    state: u32 = 0u32
+    state_timer: f32 = 0.0f32
+    fall_angle: f32 = 0.0f32
+    fall_yaw: f32 = 0.0f32
+    bulb_intensity: f32 = 0.0f32
+    flicker_timer: f32 = 0.0f32
+}
+
+/// Interactive, shootable & rammable curbside fire hydrant with animated water geyser + auto-repair.
+@derive(Copy)
+pub struct SmartHydrant {
+    x: f32 = 0.0f32
+    z: f32 = 0.0f32
+    yaw: f32 = 0.0f32
+    state: u32 = 0u32
+    spray_timer: f32 = 0.0f32
+}
+
+/// Interactive, shootable & rammable weathered wooden park bench with 4-state eased auto-repair.
+@derive(Copy)
+pub struct SmartBench {
+    x: f32 = 0.0f32
+    z: f32 = 0.0f32
+    yaw: f32 = 0.0f32
+    state: u32 = 0u32
+    state_timer: f32 = 0.0f32
+    fall_angle: f32 = 0.0f32
+}
+
+/// Pooled spark/wood-splinter debris particle emitted when lamps/hydrants/benches/cars collide or are shot.
+@derive(Copy)
+pub struct Spark {
+    active: bool = false
+    x: f32 = 0.0f32
+    y: f32 = 0.0f32
+    z: f32 = 0.0f32
+    vx: f32 = 0.0f32
+    vy: f32 = 0.0f32
+    vz: f32 = 0.0f32
+    life: f32 = 0.0f32
+    max_life: f32 = 0.55f32
+    is_wood: bool = false
+}
+
+/// Pooled pressurized water droplet emitted from burst hydrants.
+@derive(Copy)
+pub struct WaterDrop {
+    active: bool = false
+    x: f32 = 0.0f32
+    y: f32 = 0.0f32
+    z: f32 = 0.0f32
+    vx: f32 = 0.0f32
+    vy: f32 = 0.0f32
+    vz: f32 = 0.0f32
+    life: f32 = 0.0f32
+    max_life: f32 = 0.72f32
+}
+
+/// Pooled billowing tire smoke plume emitted during slip/braking.
+@derive(Copy)
+pub struct Smoke {
+    active: bool = false
+    x: f32 = 0.0f32
+    y: f32 = 0.0f32
+    z: f32 = 0.0f32
+    life: f32 = 0.0f32
+    max_life: f32 = 0.9f32
+    scale: f32 = 0.85f32
+}
+
+/// Pooled dark rubber skid mark strip stamped on asphalt under braking/drifting rear tires.
+@derive(Copy)
+pub struct SkidMark {
+    active: bool = false
+    x: f32 = 0.0f32
+    z: f32 = 0.0f32
+    yaw: f32 = 0.0f32
+    life: f32 = 0.0f32
+    max_life: f32 = 8.0f32
+}
+
+/// Per-player vehicle state, suspension juice, weapon cooldown, and palette color.
 @derive(Copy)
 pub struct Player {
     active: bool = false
@@ -49,50 +234,55 @@ pub struct Player {
     y: f32 = 0.0f32
     z: f32 = 26.0f32
     yaw: f32 = 0.0f32
+    pitch: f32 = 0.0f32
+    roll: f32 = 0.0f32
     speed: f32 = 0.0f32
+    slip: f32 = 0.0f32
+    braking: bool = false
+    fire_cooldown: f32 = 0.0f32
     input_bits: u32 = 0u32
-    color_r: f32 = 0.92f32
-    color_g: f32 = 0.2f32
-    color_b: f32 = 0.22f32
+    color_r: f32 = 0.70f32
+    color_g: f32 = 0.06f32
+    color_b: f32 = 0.09f32
 }
 
 priv fn player_color(id: u32) -> (f32, f32, f32) {
     if id == 0u32 {
-        (0.92f32, 0.2f32, 0.22f32) // Crimson red (Host)
+        (0.70f32, 0.06f32, 0.09f32) // Deep Corsa Vice Crimson
     } else if id == 1u32 {
-        (0.16f32, 0.5f32, 0.94f32) // Electric blue (Client 1)
+        (0.09f32, 0.38f32, 0.86f32) // Deep Electric Blue
     } else if id == 2u32 {
-        (0.16f32, 0.78f32, 0.42f32) // Emerald
+        (0.14f32, 0.70f32, 0.36f32)
     } else if id == 3u32 {
-        (0.95f32, 0.68f32, 0.14f32) // Amber
+        (0.90f32, 0.60f32, 0.12f32)
     } else if id == 4u32 {
-        (0.62f32, 0.32f32, 0.92f32) // Violet
+        (0.56f32, 0.26f32, 0.86f32)
     } else if id == 5u32 {
-        (0.12f32, 0.76f32, 0.82f32) // Cyan
+        (0.10f32, 0.70f32, 0.78f32)
     } else if id == 6u32 {
-        (0.95f32, 0.45f32, 0.16f32) // Orange
+        (0.90f32, 0.38f32, 0.14f32)
     } else {
-        (0.9f32, 0.26f32, 0.68f32) // Magenta
+        (0.86f32, 0.20f32, 0.62f32)
     }
 }
 
 priv fn spawn_pos(id: u32) -> (f32, f32) {
     if id == 0u32 {
-        (0.0f32, 26.0f32)
+        (-2.2f32, 26.0f32)
     } else if id == 1u32 {
         (3.2f32, 26.0f32)
     } else if id == 2u32 {
-        (-3.2f32, 32.0f32)
+        (-2.4f32, 33.0f32)
     } else if id == 3u32 {
-        (3.2f32, 32.0f32)
+        (3.2f32, 33.0f32)
     } else if id == 4u32 {
-        (-3.2f32, 38.0f32)
+        (-2.4f32, 40.0f32)
     } else if id == 5u32 {
-        (3.2f32, 38.0f32)
+        (3.2f32, 40.0f32)
     } else if id == 6u32 {
-        (-3.2f32, 44.0f32)
+        (-2.4f32, 47.0f32)
     } else {
-        (3.2f32, 44.0f32)
+        (3.2f32, 47.0f32)
     }
 }
 
@@ -102,10 +292,15 @@ priv fn make_player(id: u32, active: bool) -> Player {
     Player {
         active: active,
         x: sx,
-        y: 0.0f32,
+        y: ground_height_at(sx),
         z: sz,
         yaw: 0.0f32,
+        pitch: 0.0f32,
+        roll: 0.0f32,
         speed: 0.0f32,
+        slip: 0.0f32,
+        braking: false,
+        fire_cooldown: 0.0f32,
         input_bits: 0u32,
         color_r: cr,
         color_g: cg,
@@ -113,85 +308,323 @@ priv fn make_player(id: u32, active: bool) -> Player {
     }
 }
 
-/// Deterministic world state owning all player slots and the pre-allocated instance buffer.
+priv fn make_lamp(idx: u64) -> SmartLamp {
+    let side_right = (idx % 2u64) == 1u64
+    let row = idx / 2u64
+    let lx: f32 = if side_right { 7.85f32 } else { -7.85f32 }
+    let lz: f32 = -40.0f32 + row.to_f32() * 20.0f32
+    SmartLamp {
+        x: lx,
+        z: lz,
+        yaw: 0.0f32,
+        hp: 2,
+        state: LAMP_INTACT,
+        state_timer: 0.0f32,
+        fall_angle: 0.0f32,
+        fall_yaw: 0.0f32,
+        bulb_intensity: 0.0f32,
+        flicker_timer: 0.0f32,
+    }
+}
+
+priv fn make_hydrant(idx: u64) -> SmartHydrant {
+    if idx == 0u64 {
+        SmartHydrant { x: -7.95f32, z: 10.5f32, yaw: 0.0f32, state: HYDRANT_INTACT, spray_timer: 0.0f32 }
+    } else if idx == 1u64 {
+        SmartHydrant { x: 7.95f32, z: -10.5f32, yaw: 3.14159265f32, state: HYDRANT_INTACT, spray_timer: 0.0f32 }
+    } else {
+        SmartHydrant { x: -7.95f32, z: -29.5f32, yaw: 0.0f32, state: HYDRANT_INTACT, spray_timer: 0.0f32 }
+    }
+}
+
+priv fn hydrant_out_shift(x: f32) -> f32 {
+    if x < 0.0f32 { -0.18f32 } else { 0.18f32 }
+}
+
+priv fn make_bench(idx: u64) -> SmartBench {
+    // Curbside promenade positions clear of lamps (z=±40,±20,0) and hydrants (z=10.5,-10.5,-29.5).
+    if idx == 0u64 {
+        SmartBench { x: -8.15f32, z: 15.0f32, yaw: 1.5707963f32, state: BENCH_INTACT, state_timer: 0.0f32, fall_angle: 0.0f32 }
+    } else if idx == 1u64 {
+        SmartBench { x: 8.15f32, z: -15.0f32, yaw: -1.5707963f32, state: BENCH_INTACT, state_timer: 0.0f32, fall_angle: 0.0f32 }
+    } else if idx == 2u64 {
+        SmartBench { x: -8.15f32, z: -24.5f32, yaw: 1.5707963f32, state: BENCH_INTACT, state_timer: 0.0f32, fall_angle: 0.0f32 }
+    } else {
+        SmartBench { x: 8.15f32, z: 25.0f32, yaw: -1.5707963f32, state: BENCH_INTACT, state_timer: 0.0f32, fall_angle: 0.0f32 }
+    }
+}
+
+/// Computes dusk/night streetlamp & headlight intensity factor in `[0.0, 1.0]` from `time_of_day`.
+pub fn lamp_night_factor(time_of_day: f32) -> f32 {
+    let h = wrap_hours(time_of_day)
+    if h >= 19.0f32 || h < 5.5f32 {
+        1.0f32
+    } else if h >= 18.2f32 {
+        (h - 18.2f32) / 0.8f32
+    } else if h < 6.3f32 {
+        1.0f32 - (h - 5.5f32) / 0.8f32
+    } else {
+        0.0f32
+    }
+}
+
+priv fn wrap_hours(h: f32) -> f32 {
+    if !std.f32.is_finite(h) {
+        return 17.6f32
+    }
+    let out = h - std.f32.floor(h / 24.0f32) * 24.0f32
+    if out >= 24.0f32 || out < 0.0f32 { 0.0f32 } else { out }
+}
+
+/// Deterministic world state owning clock, lamps, hydrants, benches, players, VFX pools, and render buffer.
 pub struct World {
     seed: u32 = 42u32
+    rng_state: u32 = 42u32
+    reset_epoch: u32 = 0u32
     tick: u64 = 0u64
     local_player_id: u32 = 0u32
-    // Mirror of local player vehicle state for direct inspection and telemetry.
-    car_x: f32 = 0.0f32
+    clock: WorldClock = WorldClock { time_of_day: 17.6f32, clock_rate: 0.02f32 }
+    car_x: f32 = -2.2f32
     car_y: f32 = 0.0f32
     car_z: f32 = 26.0f32
     car_yaw: f32 = 0.0f32
     car_speed: f32 = 0.0f32
-    cam_x: f32 = 0.0f32
-    cam_y: f32 = 4.2f32
-    cam_z: f32 = 36.0f32
-    target_x: f32 = 0.0f32
-    target_y: f32 = 1.1f32
-    target_z: f32 = 23.0f32
+    cam_x: f32 = -2.2f32
+    cam_y: f32 = 3.15f32
+    cam_z: f32 = 34.4f32
+    target_x: f32 = -2.2f32
+    target_y: f32 = 0.95f32
+    target_z: f32 = 22.4f32
+    cam_fov: f32 = 56.0f32
+    impact_shake: f32 = 0.0f32
+    shot_timer: f32 = 0.0f32
+    shot_x0: f32 = 0.0f32
+    shot_y0: f32 = 0.9f32
+    shot_z0: f32 = 0.0f32
+    shot_x1: f32 = 0.0f32
+    shot_y1: f32 = 0.9f32
+    shot_z1: f32 = 0.0f32
+    last_spark_x: f32 = 0.0f32
+    last_spark_y: f32 = 0.0f32
+    last_spark_z: f32 = 0.0f32
+    sfx_crash_seq: u32 = 0u32
+    sfx_shot_seq: u32 = 0u32
+    sfx_spark_seq: u32 = 0u32
+    sfx_lamp_repair_seq: u32 = 0u32
+    sfx_water_seq: u32 = 0u32
+    sfx_hydrant_repair_seq: u32 = 0u32
+    sfx_bench_repair_seq: u32 = 0u32
+    sfx_lamp_damage_seq: u32 = 0u32
+    sfx_lamp_break_seq: u32 = 0u32
+    sfx_bench_break_seq: u32 = 0u32
+    sfx_curb_scrape_seq: u32 = 0u32
+    lamps_lit_count: u32 = 0u32
+    lamps_broken_count: u32 = 0u32
+    lamps_repairing_count: u32 = 0u32
+    hydrants_broken_count: u32 = 0u32
+    benches_broken_count: u32 = 0u32
     players: [Player; 8] = [
-        Player { active: true, x: 0.0f32, y: 0.0f32, z: 26.0f32, yaw: 0.0f32, speed: 0.0f32, input_bits: 0u32, color_r: 0.92f32, color_g: 0.2f32, color_b: 0.22f32 },
-        Player { active: false, x: 3.2f32, y: 0.0f32, z: 26.0f32, yaw: 0.0f32, speed: 0.0f32, input_bits: 0u32, color_r: 0.16f32, color_g: 0.5f32, color_b: 0.94f32 },
-        Player { active: false, x: -3.2f32, y: 0.0f32, z: 32.0f32, yaw: 0.0f32, speed: 0.0f32, input_bits: 0u32, color_r: 0.16f32, color_g: 0.78f32, color_b: 0.42f32 },
-        Player { active: false, x: 3.2f32, y: 0.0f32, z: 32.0f32, yaw: 0.0f32, speed: 0.0f32, input_bits: 0u32, color_r: 0.95f32, color_g: 0.68f32, color_b: 0.14f32 },
-        Player { active: false, x: -3.2f32, y: 0.0f32, z: 38.0f32, yaw: 0.0f32, speed: 0.0f32, input_bits: 0u32, color_r: 0.62f32, color_g: 0.32f32, color_b: 0.92f32 },
-        Player { active: false, x: 3.2f32, y: 0.0f32, z: 38.0f32, yaw: 0.0f32, speed: 0.0f32, input_bits: 0u32, color_r: 0.12f32, color_g: 0.76f32, color_b: 0.82f32 },
-        Player { active: false, x: -3.2f32, y: 0.0f32, z: 44.0f32, yaw: 0.0f32, speed: 0.0f32, input_bits: 0u32, color_r: 0.95f32, color_g: 0.45f32, color_b: 0.16f32 },
-        Player { active: false, x: 3.2f32, y: 0.0f32, z: 44.0f32, yaw: 0.0f32, speed: 0.0f32, input_bits: 0u32, color_r: 0.9f32, color_g: 0.26f32, color_b: 0.68f32 },
+        Player { active: true, x: -2.2f32, y: 0.0f32, z: 26.0f32, yaw: 0.0f32, pitch: 0.0f32, roll: 0.0f32, speed: 0.0f32, slip: 0.0f32, braking: false, fire_cooldown: 0.0f32, input_bits: 0u32, color_r: 0.70f32, color_g: 0.06f32, color_b: 0.09f32 },
+        Player { active: false, x: 3.2f32, y: 0.0f32, z: 26.0f32, yaw: 0.0f32, pitch: 0.0f32, roll: 0.0f32, speed: 0.0f32, slip: 0.0f32, braking: false, fire_cooldown: 0.0f32, input_bits: 0u32, color_r: 0.09f32, color_g: 0.38f32, color_b: 0.86f32 },
+        Player { active: false, x: -2.4f32, y: 0.0f32, z: 33.0f32, yaw: 0.0f32, pitch: 0.0f32, roll: 0.0f32, speed: 0.0f32, slip: 0.0f32, braking: false, fire_cooldown: 0.0f32, input_bits: 0u32, color_r: 0.14f32, color_g: 0.70f32, color_b: 0.36f32 },
+        Player { active: false, x: 3.2f32, y: 0.0f32, z: 33.0f32, yaw: 0.0f32, pitch: 0.0f32, roll: 0.0f32, speed: 0.0f32, slip: 0.0f32, braking: false, fire_cooldown: 0.0f32, input_bits: 0u32, color_r: 0.90f32, color_g: 0.60f32, color_b: 0.12f32 },
+        Player { active: false, x: -2.4f32, y: 0.0f32, z: 40.0f32, yaw: 0.0f32, pitch: 0.0f32, roll: 0.0f32, speed: 0.0f32, slip: 0.0f32, braking: false, fire_cooldown: 0.0f32, input_bits: 0u32, color_r: 0.56f32, color_g: 0.26f32, color_b: 0.86f32 },
+        Player { active: false, x: 3.2f32, y: 0.0f32, z: 40.0f32, yaw: 0.0f32, pitch: 0.0f32, roll: 0.0f32, speed: 0.0f32, slip: 0.0f32, braking: false, fire_cooldown: 0.0f32, input_bits: 0u32, color_r: 0.10f32, color_g: 0.70f32, color_b: 0.78f32 },
+        Player { active: false, x: -2.4f32, y: 0.0f32, z: 47.0f32, yaw: 0.0f32, pitch: 0.0f32, roll: 0.0f32, speed: 0.0f32, slip: 0.0f32, braking: false, fire_cooldown: 0.0f32, input_bits: 0u32, color_r: 0.90f32, color_g: 0.38f32, color_b: 0.14f32 },
+        Player { active: false, x: 3.2f32, y: 0.0f32, z: 47.0f32, yaw: 0.0f32, pitch: 0.0f32, roll: 0.0f32, speed: 0.0f32, slip: 0.0f32, braking: false, fire_cooldown: 0.0f32, input_bits: 0u32, color_r: 0.86f32, color_g: 0.20f32, color_b: 0.62f32 },
     ]
+    lamps: [SmartLamp; 10] = [
+        SmartLamp { x: -7.85f32, z: -40.0f32, yaw: 0.0f32, hp: 2, state: 0u32, state_timer: 0.0f32, fall_angle: 0.0f32, fall_yaw: 0.0f32, bulb_intensity: 0.0f32, flicker_timer: 0.0f32 },
+        SmartLamp { x: 7.85f32, z: -40.0f32, yaw: 0.0f32, hp: 2, state: 0u32, state_timer: 0.0f32, fall_angle: 0.0f32, fall_yaw: 0.0f32, bulb_intensity: 0.0f32, flicker_timer: 0.0f32 },
+        SmartLamp { x: -7.85f32, z: -20.0f32, yaw: 0.0f32, hp: 2, state: 0u32, state_timer: 0.0f32, fall_angle: 0.0f32, fall_yaw: 0.0f32, bulb_intensity: 0.0f32, flicker_timer: 0.0f32 },
+        SmartLamp { x: 7.85f32, z: -20.0f32, yaw: 0.0f32, hp: 2, state: 0u32, state_timer: 0.0f32, fall_angle: 0.0f32, fall_yaw: 0.0f32, bulb_intensity: 0.0f32, flicker_timer: 0.0f32 },
+        SmartLamp { x: -7.85f32, z: 0.0f32, yaw: 0.0f32, hp: 2, state: 0u32, state_timer: 0.0f32, fall_angle: 0.0f32, fall_yaw: 0.0f32, bulb_intensity: 0.0f32, flicker_timer: 0.0f32 },
+        SmartLamp { x: 7.85f32, z: 0.0f32, yaw: 0.0f32, hp: 2, state: 0u32, state_timer: 0.0f32, fall_angle: 0.0f32, fall_yaw: 0.0f32, bulb_intensity: 0.0f32, flicker_timer: 0.0f32 },
+        SmartLamp { x: -7.85f32, z: 20.0f32, yaw: 0.0f32, hp: 2, state: 0u32, state_timer: 0.0f32, fall_angle: 0.0f32, fall_yaw: 0.0f32, bulb_intensity: 0.0f32, flicker_timer: 0.0f32 },
+        SmartLamp { x: 7.85f32, z: 20.0f32, yaw: 0.0f32, hp: 2, state: 0u32, state_timer: 0.0f32, fall_angle: 0.0f32, fall_yaw: 0.0f32, bulb_intensity: 0.0f32, flicker_timer: 0.0f32 },
+        SmartLamp { x: -7.85f32, z: 40.0f32, yaw: 0.0f32, hp: 2, state: 0u32, state_timer: 0.0f32, fall_angle: 0.0f32, fall_yaw: 0.0f32, bulb_intensity: 0.0f32, flicker_timer: 0.0f32 },
+        SmartLamp { x: 7.85f32, z: 40.0f32, yaw: 0.0f32, hp: 2, state: 0u32, state_timer: 0.0f32, fall_angle: 0.0f32, fall_yaw: 0.0f32, bulb_intensity: 0.0f32, flicker_timer: 0.0f32 },
+    ]
+    hydrants: [SmartHydrant; 3] = [
+        SmartHydrant { x: -7.95f32, z: 10.5f32, yaw: 0.0f32, state: 0u32, spray_timer: 0.0f32 },
+        SmartHydrant { x: 7.95f32, z: -10.5f32, yaw: 3.14159265f32, state: 0u32, spray_timer: 0.0f32 },
+        SmartHydrant { x: -7.95f32, z: -29.5f32, yaw: 0.0f32, state: 0u32, spray_timer: 0.0f32 },
+    ]
+    benches: [SmartBench; 4] = [
+        SmartBench { x: -8.15f32, z: 15.0f32, yaw: 1.5707963f32, state: 0u32, state_timer: 0.0f32, fall_angle: 0.0f32 },
+        SmartBench { x: 8.15f32, z: -15.0f32, yaw: -1.5707963f32, state: 0u32, state_timer: 0.0f32, fall_angle: 0.0f32 },
+        SmartBench { x: -8.15f32, z: -24.5f32, yaw: 1.5707963f32, state: 0u32, state_timer: 0.0f32, fall_angle: 0.0f32 },
+        SmartBench { x: 8.15f32, z: 25.0f32, yaw: -1.5707963f32, state: 0u32, state_timer: 0.0f32, fall_angle: 0.0f32 },
+    ]
+    sparks: [Spark; 28] = [Spark { active: false, x: 0.0f32, y: 0.0f32, z: 0.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, life: 0.0f32, max_life: 0.55f32, is_wood: false }; 28]
+    water: [WaterDrop; 32] = [WaterDrop { active: false, x: 0.0f32, y: 0.0f32, z: 0.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, life: 0.0f32, max_life: 0.72f32 }; 32]
+    smoke: [Smoke; 32] = [Smoke { active: false, x: 0.0f32, y: 0.0f32, z: 0.0f32, life: 0.0f32, max_life: 0.9f32, scale: 0.85f32 }; 32]
+    skids: [SkidMark; 64] = [SkidMark { active: false, x: 0.0f32, z: 0.0f32, yaw: 0.0f32, life: 0.0f32, max_life: 8.0f32 }; 64]
+    spark_cursor: u64 = 0u64
+    water_cursor: u64 = 0u64
+    smoke_cursor: u64 = 0u64
+    skid_cursor: u64 = 0u64
     instances: Vec<f32> = []
 }
 
-/// Creates a fresh deterministic world with player 0 active and populates initial instances.
+@overflow(wrap)
+priv fn next_rand_signed(mut w: World) -> f32 {
+    w.rng_state = w.rng_state * 1664525u32 + 1013904223u32
+    let bits = (w.rng_state >> 8u32) & 0xffffu32
+    (bits.to_f32() / 32767.5f32) - 1.0f32
+}
+
 pub fn World.new(seed: u32) -> World {
     let w = World {
         seed: seed,
+        rng_state: seed ^ 0x9e3779b9u32,
+        reset_epoch: 0u32,
         tick: 0u64,
         local_player_id: 0u32,
-        car_x: 0.0f32,
+        clock: WorldClock { time_of_day: 17.6f32, clock_rate: 0.02f32 },
+        car_x: -2.2f32,
         car_y: 0.0f32,
         car_z: 26.0f32,
         car_yaw: 0.0f32,
         car_speed: 0.0f32,
-        cam_x: 0.0f32,
-        cam_y: 4.2f32,
-        cam_z: 36.0f32,
-        target_x: 0.0f32,
-        target_y: 1.1f32,
-        target_z: 23.0f32,
+        cam_x: -2.2f32,
+        cam_y: 3.15f32,
+        cam_z: 34.4f32,
+        target_x: -2.2f32,
+        target_y: 0.95f32,
+        target_z: 22.4f32,
+        cam_fov: 56.0f32,
+        impact_shake: 0.0f32,
+        shot_timer: 0.0f32,
+        shot_x0: 0.0f32,
+        shot_y0: 0.9f32,
+        shot_z0: 0.0f32,
+        shot_x1: 0.0f32,
+        shot_y1: 0.9f32,
+        shot_z1: 0.0f32,
+        last_spark_x: 0.0f32,
+        last_spark_y: 0.0f32,
+        last_spark_z: 0.0f32,
+        sfx_crash_seq: 0u32,
+        sfx_shot_seq: 0u32,
+        sfx_spark_seq: 0u32,
+        sfx_lamp_repair_seq: 0u32,
+        sfx_water_seq: 0u32,
+        sfx_hydrant_repair_seq: 0u32,
+        sfx_bench_repair_seq: 0u32,
+        sfx_lamp_damage_seq: 0u32,
+        sfx_lamp_break_seq: 0u32,
+        sfx_bench_break_seq: 0u32,
+        sfx_curb_scrape_seq: 0u32,
+        lamps_lit_count: 0u32,
+        lamps_broken_count: 0u32,
+        lamps_repairing_count: 0u32,
+        hydrants_broken_count: 0u32,
+        benches_broken_count: 0u32,
         players: [
-            make_player(0u32, true),
-            make_player(1u32, false),
-            make_player(2u32, false),
-            make_player(3u32, false),
-            make_player(4u32, false),
-            make_player(5u32, false),
-            make_player(6u32, false),
-            make_player(7u32, false),
+            make_player(0u32, true), make_player(1u32, false), make_player(2u32, false), make_player(3u32, false),
+            make_player(4u32, false), make_player(5u32, false), make_player(6u32, false), make_player(7u32, false),
         ],
+        lamps: [
+            make_lamp(0u64), make_lamp(1u64), make_lamp(2u64), make_lamp(3u64), make_lamp(4u64),
+            make_lamp(5u64), make_lamp(6u64), make_lamp(7u64), make_lamp(8u64), make_lamp(9u64),
+        ],
+        hydrants: [make_hydrant(0u64), make_hydrant(1u64), make_hydrant(2u64)],
+        benches: [make_bench(0u64), make_bench(1u64), make_bench(2u64), make_bench(3u64)],
+        sparks: [Spark { active: false, x: 0.0f32, y: 0.0f32, z: 0.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, life: 0.0f32, max_life: 0.55f32, is_wood: false }; 28],
+        water: [WaterDrop { active: false, x: 0.0f32, y: 0.0f32, z: 0.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, life: 0.0f32, max_life: 0.72f32 }; 32],
+        smoke: [Smoke { active: false, x: 0.0f32, y: 0.0f32, z: 0.0f32, life: 0.0f32, max_life: 0.9f32, scale: 0.85f32 }; 32],
+        skids: [SkidMark { active: false, x: 0.0f32, z: 0.0f32, yaw: 0.0f32, life: 0.0f32, max_life: 8.0f32 }; 64],
+        spark_cursor: 0u64,
+        water_cursor: 0u64,
+        smoke_cursor: 0u64,
+        skid_cursor: 0u64,
         instances: Vec.with_capacity<f32>(INITIAL_INSTANCE_FLOATS),
     }
+    sync_lamp_lighting_counts(mut w)
     sync_local_car_mirror(mut w)
     update_camera(mut w)
     rebuild_instances(mut w)
     w
 }
 
-/// Resets an existing world in place (preserving which player slots are active) without reallocating.
+priv fn clear_fx_pools(mut w: World) {
+    w.spark_cursor = 0u64
+    w.water_cursor = 0u64
+    w.smoke_cursor = 0u64
+    w.skid_cursor = 0u64
+    for i in 0u64..MAX_SPARKS {
+        let s = w.sparks[i]
+        s.active = false
+        w.sparks[i] = s
+    }
+    for i in 0u64..MAX_WATER {
+        let d = w.water[i]
+        d.active = false
+        w.water[i] = d
+    }
+    for i in 0u64..MAX_SMOKE {
+        let m = w.smoke[i]
+        m.active = false
+        w.smoke[i] = m
+    }
+    for i in 0u64..MAX_SKIDS {
+        let k = w.skids[i]
+        k.active = false
+        w.skids[i] = k
+    }
+}
+
 pub fn World.reset(mut w: World, seed: u32) {
     w.seed = seed
+    w.rng_state = seed ^ 0x9e3779b9u32
+    w.reset_epoch += 1u32
     w.tick = 0u64
+    w.clock = WorldClock { time_of_day: 17.6f32, clock_rate: 0.02f32 }
+    w.impact_shake = 0.0f32
+    w.shot_timer = 0.0f32
+    w.last_spark_x = 0.0f32
+    w.last_spark_y = 0.0f32
+    w.last_spark_z = 0.0f32
+    w.sfx_crash_seq = 0u32
+    w.sfx_shot_seq = 0u32
+    w.sfx_spark_seq = 0u32
+    w.sfx_lamp_repair_seq = 0u32
+    w.sfx_water_seq = 0u32
+    w.sfx_hydrant_repair_seq = 0u32
+    w.sfx_bench_repair_seq = 0u32
+    w.sfx_lamp_damage_seq = 0u32
+    w.sfx_lamp_break_seq = 0u32
+    w.sfx_bench_break_seq = 0u32
+    w.sfx_curb_scrape_seq = 0u32
     for i in 0u64..MAX_PLAYERS {
         let was_active = if i == 0u64 { true } else { w.players[i].active }
         w.players[i] = make_player(i.to_u32(), was_active)
     }
+    for i in 0u64..NUM_LAMPS {
+        w.lamps[i] = make_lamp(i)
+    }
+    for i in 0u64..NUM_HYDRANTS {
+        w.hydrants[i] = make_hydrant(i)
+    }
+    for i in 0u64..NUM_BENCHES {
+        w.benches[i] = make_bench(i)
+    }
+    clear_fx_pools(mut w)
+    w.hydrants_broken_count = 0u32
+    w.benches_broken_count = 0u32
+    sync_lamp_lighting_counts(mut w)
     sync_local_car_mirror(mut w)
     update_camera(mut w)
     rebuild_instances(mut w)
 }
 
-/// Activates and spawns `player_id` at its designated grid slot.
+pub fn set_time_of_day(mut w: World, hours: f32) {
+    w.clock.time_of_day = wrap_hours(hours)
+    sync_lamp_lighting_counts(mut w)
+    rebuild_instances(mut w)
+}
+
 pub fn spawn_player(mut w: World, player_id: u32) -> bool {
     if player_id.to_u64() >= MAX_PLAYERS {
         return false
@@ -204,7 +637,6 @@ pub fn spawn_player(mut w: World, player_id: u32) -> bool {
     true
 }
 
-/// Deactivates `player_id` (slot 0 remains valid if explicitly kept, or can be removed on leave).
 pub fn remove_player(mut w: World, player_id: u32) -> bool {
     if player_id.to_u64() >= MAX_PLAYERS {
         return false
@@ -221,7 +653,6 @@ pub fn remove_player(mut w: World, player_id: u32) -> bool {
     true
 }
 
-/// Selects which player slot the local chase camera and telemetry follow.
 pub fn set_local_player(mut w: World, player_id: u32) -> bool {
     if player_id.to_u64() >= MAX_PLAYERS {
         return false
@@ -232,7 +663,6 @@ pub fn set_local_player(mut w: World, player_id: u32) -> bool {
     true
 }
 
-/// Updates queued input bits for a given player slot.
 pub fn set_player_input(mut w: World, player_id: u32, input_bits: u32) -> bool {
     if player_id.to_u64() >= MAX_PLAYERS {
         return false
@@ -244,12 +674,10 @@ pub fn set_player_input(mut w: World, player_id: u32, input_bits: u32) -> bool {
     true
 }
 
-/// Returns the number of packed instances currently stored in `w.instances`.
 pub fn World.instance_count(w: World) -> u64 {
     w.instances.len() / INSTANCE_STRIDE
 }
 
-/// Advances the local player input and steps the entire world by one fixed timestep.
 pub fn step_tick(mut w: World, input_bits: u32, dt_s: f32) {
     let local_idx = w.local_player_id.to_u64()
     if local_idx < MAX_PLAYERS {
@@ -260,18 +688,63 @@ pub fn step_tick(mut w: World, input_bits: u32, dt_s: f32) {
     step_world(mut w, dt_s)
 }
 
-/// Advances all active players using their queued inputs, resolves bump collisions, and rebuilds instances.
 pub fn step_world(mut w: World, dt_s: f32) {
     let dt = clamp_f32(dt_s, 0.001f32, 0.1f32)
+    w.clock.time_of_day = wrap_hours(w.clock.time_of_day + w.clock.clock_rate * dt)
+
+    if w.shot_timer > 0.0f32 {
+        w.shot_timer -= dt
+        if w.shot_timer < 0.0f32 {
+            w.shot_timer = 0.0f32
+        }
+    }
+    if w.impact_shake > 0.0f32 {
+        w.impact_shake = clamp_f32(w.impact_shake - dt * 2.2f32, 0.0f32, 1.0f32)
+    }
+
     for i in 0u64..MAX_PLAYERS {
         let p = w.players[i]
         if p.active {
+            let prev_speed = p.speed
+            let prev_x = p.x
             step_player(mut p, dt)
+            let hit_curb = std.f32.abs(p.x) >= ROAD_HALF_DRIVE_X - 0.001f32 && std.f32.abs(prev_x) < ROAD_HALF_DRIVE_X - 0.001f32
             w.players[i] = p
+            if hit_curb && std.f32.abs(prev_speed) > 6.0f32 {
+                w.sfx_curb_scrape_seq += 1u32
+                w.sfx_spark_seq += 1u32
+                spawn_spark_burst(mut w, p.x, p.y + 0.30f32, p.z, 4u64)
+                if w.impact_shake < 0.14f32 {
+                    w.impact_shake = 0.14f32
+                }
+            }
+            let smoking = (p.slip > 0.55f32 && std.f32.abs(p.speed) > 9.0f32) || (p.braking && std.f32.abs(p.speed) > 10.0f32)
+            if smoking && (w.tick % 2u64) == 0u64 {
+                spawn_smoke(mut w, p.x, p.y, p.z, p.yaw)
+            }
+            let skidding = (p.slip > 0.38f32 && std.f32.abs(p.speed) > 6.0f32) || (p.braking && std.f32.abs(p.speed) > 8.0f32)
+            if skidding {
+                spawn_skids(mut w, p.x, p.z, p.yaw)
+            }
+            if (p.input_bits & INPUT_FIRE) != 0u32 && p.fire_cooldown <= 0.0f32 {
+                p.fire_cooldown = FIRE_COOLDOWN_S
+                w.players[i] = p
+                fire_from_player(mut w, i)
+            }
         }
     }
 
     resolve_car_collisions(mut w)
+    resolve_car_lamp_collisions(mut w)
+    resolve_car_hydrant_collisions(mut w)
+    resolve_car_bench_collisions(mut w)
+    step_lamps(mut w, dt)
+    step_hydrants(mut w, dt)
+    step_benches(mut w, dt)
+    step_sparks(mut w, dt)
+    step_water(mut w, dt)
+    step_smoke(mut w, dt)
+    step_skids(mut w, dt)
 
     w.tick += 1u64
     sync_local_car_mirror(mut w)
@@ -280,24 +753,38 @@ pub fn step_world(mut w: World, dt_s: f32) {
 }
 
 priv fn step_player(mut p: Player, dt: f32) {
+    if p.fire_cooldown > 0.0f32 {
+        p.fire_cooldown -= dt
+        if p.fire_cooldown < 0.0f32 {
+            p.fire_cooldown = 0.0f32
+        }
+    }
+
     let throttle = (p.input_bits & INPUT_THROTTLE) != 0u32
     let brake = (p.input_bits & INPUT_BRAKE) != 0u32
     let left = (p.input_bits & INPUT_LEFT) != 0u32
     let right = (p.input_bits & INPUT_RIGHT) != 0u32
 
-    let accel: f32 = 16.0f32
+    let accel: f32 = 16.5f32
     let reverse_accel: f32 = 10.0f32
     let drag: f32 = 1.6f32
     let max_speed: f32 = 34.0f32
     let max_reverse: f32 = 12.0f32
 
+    let target_pitch: f32 = 0.0f32
+    p.braking = false
+
     if throttle {
         p.speed += accel * dt
+        target_pitch = 0.02f32
     } else if brake {
+        p.braking = true
         if p.speed > 0.2f32 {
-            p.speed -= 24.0f32 * dt
+            p.speed -= 26.0f32 * dt
+            target_pitch = -0.036f32
         } else {
             p.speed -= reverse_accel * dt
+            target_pitch = -0.016f32
         }
     } else {
         let decel = drag * p.speed * dt
@@ -309,7 +796,6 @@ priv fn step_player(mut p: Player, dt: f32) {
 
     p.speed = clamp_f32(p.speed, -max_reverse, max_speed)
 
-    // Speed-dependent steering: left turn increases yaw, turning heading from -Z toward -X.
     let steer_input: f32 = if left && !right {
         1.0f32
     } else if right && !left {
@@ -321,28 +807,699 @@ priv fn step_player(mut p: Player, dt: f32) {
     if std.f32.abs(p.speed) > 0.15f32 && steer_input != 0.0f32 {
         let dir_sign: f32 = if p.speed >= 0.0f32 { 1.0f32 } else { -1.0f32 }
         let speed_factor = clamp_f32(std.f32.abs(p.speed) / 8.0f32, 0.25f32, 1.0f32)
-        let turn_rate: f32 = 1.45f32
-        p.yaw += steer_input * dir_sign * speed_factor * turn_rate * dt
+        p.yaw += steer_input * dir_sign * speed_factor * 1.55f32 * dt
     }
 
-    // Forward vector: yaw = 0 points along -Z.
-    // Right-handed Y-up rotation by +yaw around Y maps (0, 0, -1) -> (-sin(yaw), 0, -cos(yaw)).
+    let speed_norm = clamp_f32(std.f32.abs(p.speed) / max_speed, 0.0f32, 1.0f32)
+    let target_roll = -steer_input * speed_norm * 0.042f32
+    p.pitch += (target_pitch - p.pitch) * clamp_f32(dt * 8.0f32, 0.0f32, 1.0f32)
+    if std.f32.abs(p.pitch) < 1.0e-4f32 {
+        p.pitch = 0.0f32
+    }
+    p.roll += (target_roll - p.roll) * clamp_f32(dt * 8.0f32, 0.0f32, 1.0f32)
+    if std.f32.abs(p.roll) < 1.0e-4f32 {
+        p.roll = 0.0f32
+    }
+    let target_slip = clamp_f32(std.f32.abs(steer_input) * speed_norm * 1.15f32 + (if p.braking && speed_norm > 0.2f32 { 0.55f32 } else { 0.0f32 }), 0.0f32, 1.0f32)
+    p.slip += (target_slip - p.slip) * clamp_f32(dt * 10.0f32, 0.0f32, 1.0f32)
+
     let fwd_x = -std.f32.sin(p.yaw)
     let fwd_z = -std.f32.cos(p.yaw)
-
     p.x += fwd_x * p.speed * dt
     p.z += fwd_z * p.speed * dt
 
-    // Keep car body (half-length ~2.25m) clear of raised sidewalks at x = +-7.0m.
-    let max_x: f32 = 4.6f32
-    if p.x > max_x {
-        p.x = max_x
+    if p.x > ROAD_HALF_DRIVE_X {
+        p.x = ROAD_HALF_DRIVE_X
         p.speed *= 0.65f32
-    } else if p.x < -max_x {
-        p.x = -max_x
+    } else if p.x < -ROAD_HALF_DRIVE_X {
+        p.x = -ROAD_HALF_DRIVE_X
         p.speed *= 0.65f32
     }
-    p.z = clamp_f32(p.z, -52.0f32, 52.0f32)
+    p.z = clamp_f32(p.z, -ROAD_HALF_Z, ROAD_HALF_Z)
+
+    let base_y = ground_height_at(p.x)
+    let lift = std.f32.abs(std.f32.sin(p.pitch)) * 1.25f32 + std.f32.abs(std.f32.sin(p.roll)) * 0.6f32
+    p.y = base_y + lift
+}
+
+priv fn spawn_debris_burst(mut w: World, x: f32, y: f32, z: f32, count: u64, is_wood: bool) {
+    let i: u64 = 0u64
+    while i < count {
+        let idx = w.spark_cursor % MAX_SPARKS
+        w.spark_cursor += 1u64
+        w.sparks[idx] = Spark {
+            active: true,
+            x: x,
+            y: y,
+            z: z,
+            vx: next_rand_signed(mut w) * 4.2f32,
+            vy: 1.4f32 + std.f32.abs(next_rand_signed(mut w)) * 3.8f32,
+            vz: next_rand_signed(mut w) * 4.2f32,
+            life: 0.48f32 + std.f32.abs(next_rand_signed(mut w)) * 0.25f32,
+            max_life: 0.73f32,
+            is_wood: is_wood,
+        }
+        i += 1u64
+    }
+}
+
+priv fn spawn_spark_burst(mut w: World, x: f32, y: f32, z: f32, count: u64) {
+    w.last_spark_x = x
+    w.last_spark_y = y
+    w.last_spark_z = z
+    spawn_debris_burst(mut w, x, y, z, count, false)
+}
+
+priv fn spawn_wood_burst(mut w: World, x: f32, y: f32, z: f32, count: u64) {
+    spawn_debris_burst(mut w, x, y, z, count, true)
+}
+
+priv fn spawn_water_jet(mut w: World, x: f32, z: f32, count: u64) {
+    let i: u64 = 0u64
+    while i < count {
+        let idx = w.water_cursor % MAX_WATER
+        w.water_cursor += 1u64
+        w.water[idx] = WaterDrop {
+            active: true,
+            x: x + next_rand_signed(mut w) * 0.08f32,
+            y: LAMP_BASE_Y + 0.26f32,
+            z: z + next_rand_signed(mut w) * 0.08f32,
+            vx: next_rand_signed(mut w) * 0.85f32,
+            vy: 7.2f32 + std.f32.abs(next_rand_signed(mut w)) * 3.6f32,
+            vz: next_rand_signed(mut w) * 0.85f32,
+            life: 0.52f32 + std.f32.abs(next_rand_signed(mut w)) * 0.22f32,
+            max_life: 0.74f32,
+        }
+        i += 1u64
+    }
+}
+
+priv fn spawn_smoke(mut w: World, car_x: f32, car_y: f32, car_z: f32, yaw: f32) {
+    let fwd_x = -std.f32.sin(yaw)
+    let fwd_z = -std.f32.cos(yaw)
+    let right_x = std.f32.cos(yaw)
+    let right_z = -std.f32.sin(yaw)
+    let side = if (w.smoke_cursor % 2u64) == 0u64 { -0.78f32 } else { 0.78f32 }
+    let idx = w.smoke_cursor % MAX_SMOKE
+    w.smoke_cursor += 1u64
+    w.smoke[idx] = Smoke {
+        active: true,
+        x: car_x - fwd_x * 1.48f32 + right_x * side + next_rand_signed(mut w) * 0.26f32,
+        y: car_y + 0.16f32,
+        z: car_z - fwd_z * 1.48f32 + right_z * side + next_rand_signed(mut w) * 0.26f32,
+        life: 0.85f32,
+        max_life: 0.85f32,
+        scale: 0.88f32,
+    }
+}
+
+priv fn spawn_skids(mut w: World, car_x: f32, car_z: f32, yaw: f32) {
+    let fwd_x = -std.f32.sin(yaw)
+    let fwd_z = -std.f32.cos(yaw)
+    let right_x = std.f32.cos(yaw)
+    let right_z = -std.f32.sin(yaw)
+    for si in 0u64..2u64 {
+        let side: f32 = if si == 0u64 { -0.78f32 } else { 0.78f32 }
+        let idx = w.skid_cursor % MAX_SKIDS
+        w.skid_cursor += 1u64
+        w.skids[idx] = SkidMark {
+            active: true,
+            x: car_x - fwd_x * 1.38f32 + right_x * side,
+            z: car_z - fwd_z * 1.38f32 + right_z * side,
+            yaw: yaw,
+            life: 8.0f32,
+            max_life: 8.0f32,
+        }
+    }
+}
+
+priv fn break_lamp(mut w: World, idx: u64, impact_dir_x: f32, impact_dir_z: f32, by_car: bool) {
+    let lamp = w.lamps[idx]
+    if lamp.state != LAMP_INTACT {
+        return
+    }
+    lamp.hp = 0
+    lamp.state = LAMP_FALLING
+    lamp.state_timer = 0.0f32
+    lamp.flicker_timer = 0.35f32
+    // Fall cleanly ALONG the promenade (±Z, slight outward tilt) so pole NEVER clips seawall at x=±12.6m!
+    let sign_z: f32 = if impact_dir_z < 0.0f32 { -1.0f32 } else { 1.0f32 }
+    let slight_out: f32 = if lamp.x < 0.0f32 { -0.28f32 } else { 0.28f32 }
+    lamp.fall_yaw = std.f32.atan2(slight_out + impact_dir_x * 0.08f32, sign_z)
+    w.lamps[idx] = lamp
+
+    w.sfx_lamp_break_seq += 1u32
+    if by_car {
+        w.sfx_crash_seq += 1u32
+        w.impact_shake = 0.85f32
+    }
+    w.sfx_spark_seq += 1u32
+    spawn_spark_burst(mut w, lamp.x, LAMP_BASE_Y + 2.4f32, lamp.z, 12u64)
+}
+
+priv fn break_hydrant(mut w: World, idx: u64, by_car: bool) {
+    let h = w.hydrants[idx]
+    if h.state != HYDRANT_INTACT {
+        return
+    }
+    h.state = HYDRANT_GEYSER
+    h.spray_timer = 0.0f32
+    w.hydrants[idx] = h
+    if by_car {
+        w.sfx_crash_seq += 1u32
+        w.impact_shake = 0.5f32
+    }
+    w.sfx_water_seq += 1u32
+    spawn_water_jet(mut w, h.x + hydrant_out_shift(h.x), h.z, 14u64)
+}
+
+priv fn break_bench(mut w: World, idx: u64, by_car: bool) {
+    let b = w.benches[idx]
+    if b.state != BENCH_INTACT {
+        return
+    }
+    b.state = BENCH_FALLING
+    b.state_timer = 0.0f32
+    b.fall_angle = 0.0f32
+    w.benches[idx] = b
+    w.sfx_bench_break_seq += 1u32
+    if by_car {
+        w.sfx_crash_seq += 1u32
+        if w.impact_shake < 0.38f32 {
+            w.impact_shake = 0.38f32
+        }
+    }
+    spawn_wood_burst(mut w, b.x, LAMP_BASE_Y + 0.5f32, b.z, 8u64)
+}
+
+priv fn fire_from_player(mut w: World, player_idx: u64) {
+    let p = w.players[player_idx]
+    let fwd_x = -std.f32.sin(p.yaw)
+    let fwd_z = -std.f32.cos(p.yaw)
+    let ox = p.x + fwd_x * 2.1f32
+    let oy = p.y + 0.92f32
+    let oz = p.z + fwd_z * 2.1f32
+
+    w.sfx_shot_seq += 1u32
+    let hit_dist = FIRE_RANGE_M
+    let hit_lamp: i32 = -1
+    let hit_hydrant: i32 = -1
+    let hit_bench: i32 = -1
+
+    for i in 0u64..NUM_LAMPS {
+        let lamp = w.lamps[i]
+        if lamp.state != LAMP_INTACT {
+            continue
+        }
+        let dx = lamp.x - ox
+        let dz = lamp.z - oz
+        let along = dx * fwd_x + dz * fwd_z
+        if along > 0.5f32 && along < hit_dist {
+            let perp = std.f32.abs(dx * fwd_z - dz * fwd_x)
+            if perp <= 1.15f32 {
+                hit_dist = along
+                hit_lamp = i.to_i32()
+                hit_hydrant = -1
+                hit_bench = -1
+            }
+        }
+    }
+
+    for i in 0u64..NUM_HYDRANTS {
+        let h = w.hydrants[i]
+        if h.state != HYDRANT_INTACT {
+            continue
+        }
+        let dx = h.x - ox
+        let dz = h.z - oz
+        let along = dx * fwd_x + dz * fwd_z
+        if along > 0.5f32 && along < hit_dist {
+            let perp = std.f32.abs(dx * fwd_z - dz * fwd_x)
+            if perp <= 1.15f32 {
+                hit_dist = along
+                hit_hydrant = i.to_i32()
+                hit_lamp = -1
+                hit_bench = -1
+            }
+        }
+    }
+
+    for i in 0u64..NUM_BENCHES {
+        let b = w.benches[i]
+        if b.state != BENCH_INTACT {
+            continue
+        }
+        let dx = b.x - ox
+        let dz = b.z - oz
+        let along = dx * fwd_x + dz * fwd_z
+        if along > 0.5f32 && along < hit_dist {
+            let perp = std.f32.abs(dx * fwd_z - dz * fwd_x)
+            if perp <= 0.95f32 {
+                hit_dist = along
+                hit_bench = i.to_i32()
+                hit_lamp = -1
+                hit_hydrant = -1
+            }
+        }
+    }
+
+    w.shot_x0 = ox
+    w.shot_y0 = oy
+    w.shot_z0 = oz
+    w.shot_x1 = ox + fwd_x * hit_dist
+    w.shot_y1 = if hit_lamp >= 0 { 2.6f32 } else if hit_hydrant >= 0 { 0.65f32 } else if hit_bench >= 0 { 0.55f32 } else { 0.95f32 }
+    w.shot_z1 = oz + fwd_z * hit_dist
+    w.shot_timer = 0.2f32
+
+    if hit_lamp >= 0 {
+        let li = hit_lamp.to_u64()
+        let lamp = w.lamps[li]
+        lamp.hp -= 1
+        if lamp.hp <= 0 {
+            w.lamps[li] = lamp
+            break_lamp(mut w, li, fwd_x, fwd_z, false)
+        } else {
+            lamp.flicker_timer = 0.9f32
+            w.lamps[li] = lamp
+            w.sfx_lamp_damage_seq += 1u32
+            w.sfx_spark_seq += 1u32
+            spawn_spark_burst(mut w, lamp.x, LAMP_BASE_Y + 2.4f32, lamp.z, 10u64)
+        }
+    } else if hit_hydrant >= 0 {
+        break_hydrant(mut w, hit_hydrant.to_u64(), false)
+    } else if hit_bench >= 0 {
+        break_bench(mut w, hit_bench.to_u64(), false)
+    }
+}
+
+priv fn resolve_car_lamp_collisions(mut w: World) {
+    let hit_r: f32 = 2.45f32
+    let hit_r_sq = hit_r * hit_r
+    for pi in 0u64..MAX_PLAYERS {
+        let p = w.players[pi]
+        if !p.active {
+            continue
+        }
+        let fwd_x = -std.f32.sin(p.yaw)
+        let fwd_z = -std.f32.cos(p.yaw)
+        for li in 0u64..NUM_LAMPS {
+            let lamp = w.lamps[li]
+            let dx = p.x - lamp.x
+            let dz = p.z - lamp.z
+            let d_sq = dx * dx + dz * dz
+
+            if lamp.state == LAMP_INTACT && d_sq <= hit_r_sq && std.f32.abs(p.speed) >= 2.2f32 {
+                let sign: f32 = if p.speed >= 0.0f32 { 1.0f32 } else { -1.0f32 }
+                break_lamp(mut w, li, fwd_x * sign, fwd_z * sign, true)
+                let dist = if d_sq > 0.0001f32 { std.f32.sqrt(d_sq) } else { 0.01f32 }
+                let nx = if d_sq > 0.0001f32 { dx / dist } else { -fwd_x }
+                let nz = if d_sq > 0.0001f32 { dz / dist } else { -fwd_z }
+                p.x = clamp_f32(lamp.x + nx * 3.1f32, -ROAD_HALF_DRIVE_X, ROAD_HALF_DRIVE_X)
+                p.z = clamp_f32(lamp.z + nz * 3.1f32, -ROAD_HALF_Z, ROAD_HALF_Z)
+                p.speed = -2.0f32 * sign
+                w.players[pi] = p
+            } else if lamp.state == LAMP_INTACT && d_sq < hit_r_sq {
+                let dist = if d_sq > 0.0001f32 { std.f32.sqrt(d_sq) } else { 0.01f32 }
+                let nx = if d_sq > 0.0001f32 { dx / dist } else { if lamp.x < 0.0f32 { 1.0f32 } else { -1.0f32 } }
+                let nz = if d_sq > 0.0001f32 { dz / dist } else { 0.0f32 }
+                p.x = clamp_f32(lamp.x + nx * hit_r, -ROAD_HALF_DRIVE_X, ROAD_HALF_DRIVE_X)
+                p.z = clamp_f32(lamp.z + nz * hit_r, -ROAD_HALF_Z, ROAD_HALF_Z)
+                w.players[pi] = p
+            } else if lamp.state == LAMP_REPAIRING && d_sq < (2.7f32 * 2.7f32) {
+                let dist = if d_sq > 0.0001f32 { std.f32.sqrt(d_sq) } else { 0.01f32 }
+                let nx = if d_sq > 0.0001f32 { dx / dist } else { if lamp.x < 0.0f32 { 1.0f32 } else { -1.0f32 } }
+                let nz = if d_sq > 0.0001f32 { dz / dist } else { 0.0f32 }
+                p.x = clamp_f32(lamp.x + nx * 2.7f32, -ROAD_HALF_DRIVE_X, ROAD_HALF_DRIVE_X)
+                p.z = clamp_f32(lamp.z + nz * 2.7f32, -ROAD_HALF_Z, ROAD_HALF_Z)
+                w.players[pi] = p
+            } else if lamp.state == LAMP_FALLING || lamp.state == LAMP_BROKEN {
+                let tip_len = std.f32.sin(lamp.fall_angle) * 5.0f32
+                let seg_x = std.f32.sin(lamp.fall_yaw) * tip_len
+                let seg_z = std.f32.cos(lamp.fall_yaw) * tip_len
+                let seg_len_sq = seg_x * seg_x + seg_z * seg_z
+                let t = if seg_len_sq > 0.0001f32 { clamp_f32((dx * seg_x + dz * seg_z) / seg_len_sq, 0.0f32, 1.0f32) } else { 0.0f32 }
+                let cx = lamp.x + seg_x * t
+                let cz = lamp.z + seg_z * t
+                let pdx = p.x - cx
+                let pdz = p.z - cz
+                let pd_sq = pdx * pdx + pdz * pdz
+                if pd_sq < (2.25f32 * 2.25f32) {
+                    let dist = if pd_sq > 0.0001f32 { std.f32.sqrt(pd_sq) } else { 0.01f32 }
+                    let nx = if pd_sq > 0.0001f32 { pdx / dist } else { if lamp.x < 0.0f32 { 1.0f32 } else { -1.0f32 } }
+                    let nz = if pd_sq > 0.0001f32 { pdz / dist } else { 0.0f32 }
+                    p.x = clamp_f32(cx + nx * 2.25f32, -ROAD_HALF_DRIVE_X, ROAD_HALF_DRIVE_X)
+                    p.z = clamp_f32(cz + nz * 2.25f32, -ROAD_HALF_Z, ROAD_HALF_Z)
+                    p.speed *= 0.72f32
+                    w.players[pi] = p
+                }
+            }
+        }
+    }
+}
+
+priv fn resolve_car_hydrant_collisions(mut w: World) {
+    let hit_r: f32 = 2.18f32
+    let hit_r_sq = hit_r * hit_r
+    let stub_r: f32 = 1.92f32
+    let stub_r_sq = stub_r * stub_r
+    for pi in 0u64..MAX_PLAYERS {
+        let p = w.players[pi]
+        if !p.active {
+            continue
+        }
+        for hi in 0u64..NUM_HYDRANTS {
+            let h = w.hydrants[hi]
+            let dx = p.x - h.x
+            let dz = p.z - h.z
+            let d_sq = dx * dx + dz * dz
+            if h.state != HYDRANT_INTACT {
+                if d_sq < stub_r_sq {
+                    let dist = if d_sq > 0.0001f32 { std.f32.sqrt(d_sq) } else { 0.01f32 }
+                    let nx = if d_sq > 0.0001f32 { dx / dist } else { if h.x < 0.0f32 { 1.0f32 } else { -1.0f32 } }
+                    let nz = if d_sq > 0.0001f32 { dz / dist } else { 0.0f32 }
+                    p.x = clamp_f32(h.x + nx * stub_r, -ROAD_HALF_DRIVE_X, ROAD_HALF_DRIVE_X)
+                    p.z = clamp_f32(h.z + nz * stub_r, -ROAD_HALF_Z, ROAD_HALF_Z)
+                    p.speed *= 0.85f32
+                    w.players[pi] = p
+                }
+                continue
+            }
+            if d_sq <= hit_r_sq && std.f32.abs(p.speed) >= 2.0f32 {
+                break_hydrant(mut w, hi, true)
+                let dist = if d_sq > 0.0001f32 { std.f32.sqrt(d_sq) } else { 0.01f32 }
+                let nx = if d_sq > 0.0001f32 { dx / dist } else { if h.x < 0.0f32 { 1.0f32 } else { -1.0f32 } }
+                let nz = if d_sq > 0.0001f32 { dz / dist } else { 0.0f32 }
+                p.x = clamp_f32(h.x + nx * 2.3f32, -ROAD_HALF_DRIVE_X, ROAD_HALF_DRIVE_X)
+                p.z = clamp_f32(h.z + nz * 2.3f32, -ROAD_HALF_Z, ROAD_HALF_Z)
+                p.speed *= 0.75f32
+                w.players[pi] = p
+            } else if d_sq < hit_r_sq {
+                let dist = if d_sq > 0.0001f32 { std.f32.sqrt(d_sq) } else { 0.01f32 }
+                let nx = if d_sq > 0.0001f32 { dx / dist } else { if h.x < 0.0f32 { 1.0f32 } else { -1.0f32 } }
+                let nz = if d_sq > 0.0001f32 { dz / dist } else { 0.0f32 }
+                p.x = clamp_f32(h.x + nx * hit_r, -ROAD_HALF_DRIVE_X, ROAD_HALF_DRIVE_X)
+                p.z = clamp_f32(h.z + nz * hit_r, -ROAD_HALF_Z, ROAD_HALF_Z)
+                w.players[pi] = p
+            }
+        }
+    }
+}
+
+priv fn resolve_car_bench_collisions(mut w: World) {
+    let hit_r: f32 = 2.25f32
+    let hit_r_sq = hit_r * hit_r
+    let stub_r: f32 = 2.02f32
+    let stub_r_sq = stub_r * stub_r
+    for pi in 0u64..MAX_PLAYERS {
+        let p = w.players[pi]
+        if !p.active {
+            continue
+        }
+        for bi in 0u64..NUM_BENCHES {
+            let b = w.benches[bi]
+            let dx = p.x - b.x
+            let dz = p.z - b.z
+            let d_sq = dx * dx + dz * dz
+            if b.state != BENCH_INTACT {
+                if d_sq < stub_r_sq {
+                    let dist = if d_sq > 0.0001f32 { std.f32.sqrt(d_sq) } else { 0.01f32 }
+                    let nx = if d_sq > 0.0001f32 { dx / dist } else { if b.x < 0.0f32 { 1.0f32 } else { -1.0f32 } }
+                    let nz = if d_sq > 0.0001f32 { dz / dist } else { 0.0f32 }
+                    p.x = clamp_f32(b.x + nx * stub_r, -ROAD_HALF_DRIVE_X, ROAD_HALF_DRIVE_X)
+                    p.z = clamp_f32(b.z + nz * stub_r, -ROAD_HALF_Z, ROAD_HALF_Z)
+                    p.speed *= 0.85f32
+                    w.players[pi] = p
+                }
+                continue
+            }
+            if d_sq <= hit_r_sq && std.f32.abs(p.speed) >= 2.0f32 {
+                break_bench(mut w, bi, true)
+                let dist = if d_sq > 0.0001f32 { std.f32.sqrt(d_sq) } else { 0.01f32 }
+                let nx = if d_sq > 0.0001f32 { dx / dist } else { if b.x < 0.0f32 { 1.0f32 } else { -1.0f32 } }
+                let nz = if d_sq > 0.0001f32 { dz / dist } else { 0.0f32 }
+                p.x = clamp_f32(b.x + nx * 2.35f32, -ROAD_HALF_DRIVE_X, ROAD_HALF_DRIVE_X)
+                p.z = clamp_f32(b.z + nz * 2.35f32, -ROAD_HALF_Z, ROAD_HALF_Z)
+                p.speed *= 0.80f32
+                w.players[pi] = p
+            } else if d_sq < hit_r_sq {
+                let dist = if d_sq > 0.0001f32 { std.f32.sqrt(d_sq) } else { 0.01f32 }
+                let nx = if d_sq > 0.0001f32 { dx / dist } else { if b.x < 0.0f32 { 1.0f32 } else { -1.0f32 } }
+                let nz = if d_sq > 0.0001f32 { dz / dist } else { 0.0f32 }
+                p.x = clamp_f32(b.x + nx * hit_r, -ROAD_HALF_DRIVE_X, ROAD_HALF_DRIVE_X)
+                p.z = clamp_f32(b.z + nz * hit_r, -ROAD_HALF_Z, ROAD_HALF_Z)
+                w.players[pi] = p
+            }
+        }
+    }
+}
+
+priv fn step_lamps(mut w: World, dt: f32) {
+    let night = lamp_night_factor(w.clock.time_of_day)
+    let lit: u32 = 0u32
+    let broken: u32 = 0u32
+    let repairing: u32 = 0u32
+
+    for i in 0u64..NUM_LAMPS {
+        let lamp = w.lamps[i]
+        if lamp.flicker_timer > 0.0f32 {
+            lamp.flicker_timer -= dt
+            if lamp.flicker_timer < 0.0f32 {
+                lamp.flicker_timer = 0.0f32
+            }
+        }
+
+        if lamp.state == LAMP_INTACT {
+            lamp.fall_angle = 0.0f32
+            if lamp.flicker_timer > 0.0f32 {
+                lamp.bulb_intensity = if (w.tick % 4u64) < 2u64 { night * 1.25f32 } else { 0.05f32 }
+            } else {
+                lamp.bulb_intensity = night
+            }
+            if night > 0.25f32 {
+                lit += 1u32
+            }
+        } else if lamp.state == LAMP_FALLING {
+            lamp.state_timer += dt
+            let t = clamp_f32(lamp.state_timer / LAMP_FALL_DURATION_S, 0.0f32, 1.0f32)
+            lamp.fall_angle = LAMP_MAX_FALL_RAD * t * t
+            lamp.bulb_intensity = if lamp.flicker_timer > 0.15f32 && (w.tick % 4u64) == 0u64 { night * 0.9f32 } else { 0.0f32 }
+            broken += 1u32
+            if t >= 1.0f32 {
+                lamp.state = LAMP_BROKEN
+                lamp.state_timer = 0.0f32
+                lamp.fall_angle = LAMP_MAX_FALL_RAD
+                lamp.bulb_intensity = 0.0f32
+            }
+        } else if lamp.state == LAMP_BROKEN {
+            lamp.state_timer += dt
+            lamp.fall_angle = LAMP_MAX_FALL_RAD
+            lamp.bulb_intensity = 0.0f32
+            broken += 1u32
+            if lamp.state_timer >= LAMP_REPAIR_DELAY_S {
+                lamp.state = LAMP_REPAIRING
+                lamp.state_timer = 0.0f32
+            }
+        } else {
+            lamp.state_timer += dt
+            let t = clamp_f32(lamp.state_timer / LAMP_REPAIR_DURATION_S, 0.0f32, 1.0f32)
+            let ease = 1.0f32 - (1.0f32 - t) * (1.0f32 - t)
+            lamp.fall_angle = LAMP_MAX_FALL_RAD * (1.0f32 - ease)
+            lamp.bulb_intensity = 0.45f32 + 0.55f32 * t
+            repairing += 1u32
+            if t >= 1.0f32 {
+                lamp.state = LAMP_INTACT
+                lamp.state_timer = 0.0f32
+                lamp.hp = 2
+                lamp.fall_angle = 0.0f32
+                lamp.flicker_timer = 0.0f32
+                lamp.bulb_intensity = night
+                w.sfx_lamp_repair_seq += 1u32
+                if night > 0.25f32 {
+                    lit += 1u32
+                }
+            }
+        }
+        w.lamps[i] = lamp
+    }
+    w.lamps_lit_count = lit
+    w.lamps_broken_count = broken
+    w.lamps_repairing_count = repairing
+}
+
+priv fn step_hydrants(mut w: World, dt: f32) {
+    let broken: u32 = 0u32
+    for i in 0u64..NUM_HYDRANTS {
+        let h = w.hydrants[i]
+        if h.state == HYDRANT_GEYSER {
+            h.spray_timer += dt
+            broken += 1u32
+            if (w.tick % 2u64) == 0u64 {
+                spawn_water_jet(mut w, h.x + hydrant_out_shift(h.x), h.z, 2u64)
+            }
+            if h.spray_timer >= HYDRANT_REPAIR_DELAY_S {
+                h.state = HYDRANT_REPAIRING
+                h.spray_timer = 0.0f32
+            }
+            w.hydrants[i] = h
+        } else if h.state == HYDRANT_REPAIRING {
+            h.spray_timer += dt
+            if h.spray_timer >= HYDRANT_REPAIR_DURATION_S {
+                h.state = HYDRANT_INTACT
+                h.spray_timer = 0.0f32
+                w.sfx_hydrant_repair_seq += 1u32
+            } else {
+                broken += 1u32
+            }
+            w.hydrants[i] = h
+        }
+    }
+    w.hydrants_broken_count = broken
+}
+
+priv fn step_benches(mut w: World, dt: f32) {
+    let broken: u32 = 0u32
+    for i in 0u64..NUM_BENCHES {
+        let b = w.benches[i]
+        if b.state == BENCH_INTACT {
+            b.fall_angle = 0.0f32
+        } else if b.state == BENCH_FALLING {
+            b.state_timer += dt
+            let t = clamp_f32(b.state_timer / BENCH_FALL_DURATION_S, 0.0f32, 1.0f32)
+            b.fall_angle = BENCH_MAX_FALL_RAD * t * t
+            broken += 1u32
+            if t >= 1.0f32 {
+                b.state = BENCH_BROKEN
+                b.state_timer = 0.0f32
+                b.fall_angle = BENCH_MAX_FALL_RAD
+            }
+        } else if b.state == BENCH_BROKEN {
+            b.state_timer += dt
+            b.fall_angle = BENCH_MAX_FALL_RAD
+            broken += 1u32
+            if b.state_timer >= BENCH_REPAIR_DELAY_S {
+                b.state = BENCH_REPAIRING
+                b.state_timer = 0.0f32
+            }
+        } else {
+            b.state_timer += dt
+            let t = clamp_f32(b.state_timer / BENCH_REPAIR_DURATION_S, 0.0f32, 1.0f32)
+            let ease = 1.0f32 - (1.0f32 - t) * (1.0f32 - t)
+            b.fall_angle = BENCH_MAX_FALL_RAD * (1.0f32 - ease)
+            if t >= 1.0f32 {
+                b.state = BENCH_INTACT
+                b.state_timer = 0.0f32
+                b.fall_angle = 0.0f32
+                w.sfx_bench_repair_seq += 1u32
+            } else {
+                broken += 1u32
+            }
+        }
+        w.benches[i] = b
+    }
+    w.benches_broken_count = broken
+}
+
+priv fn sync_lamp_lighting_counts(mut w: World) {
+    let night = lamp_night_factor(w.clock.time_of_day)
+    let lit: u32 = 0u32
+    let broken: u32 = 0u32
+    let repairing: u32 = 0u32
+    for i in 0u64..NUM_LAMPS {
+        let lamp = w.lamps[i]
+        if lamp.state == LAMP_INTACT {
+            lamp.bulb_intensity = night
+            if night > 0.25f32 {
+                lit += 1u32
+            }
+        } else if lamp.state == LAMP_REPAIRING {
+            repairing += 1u32
+        } else {
+            lamp.bulb_intensity = 0.0f32
+            broken += 1u32
+        }
+        w.lamps[i] = lamp
+    }
+    w.lamps_lit_count = lit
+    w.lamps_broken_count = broken
+    w.lamps_repairing_count = repairing
+}
+
+priv fn step_sparks(mut w: World, dt: f32) {
+    for i in 0u64..MAX_SPARKS {
+        let s = w.sparks[i]
+        if !s.active {
+            continue
+        }
+        s.life -= dt
+        if s.life <= 0.0f32 {
+            s.active = false
+        } else {
+            s.vy -= 14.0f32 * dt
+            s.x += s.vx * dt
+            s.y += s.vy * dt
+            s.z += s.vz * dt
+            if s.y < 0.05f32 {
+                s.y = 0.05f32
+                s.vy = -s.vy * 0.45f32
+                s.vx *= 0.72f32
+                s.vz *= 0.72f32
+            }
+        }
+        w.sparks[i] = s
+    }
+}
+
+priv fn step_water(mut w: World, dt: f32) {
+    for i in 0u64..MAX_WATER {
+        let d = w.water[i]
+        if !d.active {
+            continue
+        }
+        d.life -= dt
+        if d.life <= 0.0f32 {
+            d.active = false
+        } else {
+            d.vy -= 16.5f32 * dt
+            d.x += d.vx * dt
+            d.y += d.vy * dt
+            d.z += d.vz * dt
+            if d.y < LAMP_BASE_Y {
+                d.active = false
+            }
+        }
+        w.water[i] = d
+    }
+}
+
+priv fn step_smoke(mut w: World, dt: f32) {
+    for i in 0u64..MAX_SMOKE {
+        let m = w.smoke[i]
+        if !m.active {
+            continue
+        }
+        m.life -= dt
+        if m.life <= 0.0f32 {
+            m.active = false
+        } else {
+            m.y += 1.0f32 * dt
+            m.scale += 1.8f32 * dt
+        }
+        w.smoke[i] = m
+    }
+}
+
+priv fn step_skids(mut w: World, dt: f32) {
+    for i in 0u64..MAX_SKIDS {
+        let k = w.skids[i]
+        if !k.active {
+            continue
+        }
+        k.life -= dt
+        if k.life <= 0.0f32 {
+            k.active = false
+        }
+        w.skids[i] = k
+    }
 }
 
 priv fn resolve_car_collisions(mut w: World) {
@@ -360,23 +1517,29 @@ priv fn resolve_car_collisions(mut w: World) {
                 let dz = pj.z - pi.z
                 let dist_sq = dx * dx + dz * dz
                 if dist_sq < min_sq {
-                    let nx: f32 = 1.0f32
-                    let nz: f32 = 0.0f32
-                    let dist: f32 = 0.001f32
-                    if dist_sq > 0.000001f32 {
-                        dist = std.f32.sqrt(dist_sq)
-                        nx = dx / dist
-                        nz = dz / dist
-                    }
+                    let dist = if dist_sq > 0.000001f32 { std.f32.sqrt(dist_sq) } else { 0.001f32 }
+                    let nx = if dist_sq > 0.000001f32 { dx / dist } else { 1.0f32 }
+                    let nz = if dist_sq > 0.000001f32 { dz / dist } else { 0.0f32 }
                     let push = (CAR_COLLISION_DIST - dist) * 0.5f32
-                    pi.x = clamp_f32(pi.x - nx * push, -4.6f32, 4.6f32)
-                    pi.z = clamp_f32(pi.z - nz * push, -52.0f32, 52.0f32)
-                    pj.x = clamp_f32(pj.x + nx * push, -4.6f32, 4.6f32)
-                    pj.z = clamp_f32(pj.z + nz * push, -52.0f32, 52.0f32)
-                    // Slight bump damping.
+                    pi.x = clamp_f32(pi.x - nx * push, -ROAD_HALF_DRIVE_X, ROAD_HALF_DRIVE_X)
+                    pi.z = clamp_f32(pi.z - nz * push, -ROAD_HALF_Z, ROAD_HALF_Z)
+                    pj.x = clamp_f32(pj.x + nx * push, -ROAD_HALF_DRIVE_X, ROAD_HALF_DRIVE_X)
+                    pj.z = clamp_f32(pj.z + nz * push, -ROAD_HALF_Z, ROAD_HALF_Z)
+                    let rel_speed = std.f32.abs(pi.speed - pj.speed)
+                    let hard_hit = rel_speed > 2.0f32 || std.f32.abs(pi.speed) > 3.5f32 || std.f32.abs(pj.speed) > 3.5f32
+                    let mx = (pi.x + pj.x) * 0.5f32
+                    let mz = (pi.z + pj.z) * 0.5f32
                     pi.speed *= 0.92f32
                     pj.speed *= 0.92f32
                     w.players[j] = pj
+                    if hard_hit {
+                        w.sfx_crash_seq += 1u32
+                        w.sfx_spark_seq += 1u32
+                        spawn_spark_burst(mut w, mx, 0.55f32, mz, 10u64)
+                        if w.impact_shake < 0.55f32 {
+                            w.impact_shake = 0.55f32
+                        }
+                    }
                 }
             }
             j += 1u64
@@ -400,43 +1563,32 @@ priv fn sync_local_car_mirror(mut w: World) {
 priv fn update_camera(mut w: World) {
     let fwd_x = -std.f32.sin(w.car_yaw)
     let fwd_z = -std.f32.cos(w.car_yaw)
+    let speed_norm = clamp_f32(std.f32.abs(w.car_speed) / 34.0f32, 0.0f32, 1.0f32)
+    let dist: f32 = 8.4f32 + speed_norm * 1.15f32
+    let height: f32 = w.car_y + 3.1f32 + speed_norm * 0.35f32
+    let shake_x = std.f32.sin(w.tick.to_f32() * 1.9f32) * w.impact_shake * 0.22f32
+    let shake_y = std.f32.cos(w.tick.to_f32() * 2.7f32) * w.impact_shake * 0.14f32
 
-    let dist: f32 = 9.5f32
-    let height: f32 = 3.8f32
-    let look_ahead: f32 = 3.2f32
-
-    w.cam_x = w.car_x - fwd_x * dist
-    w.cam_y = height
+    w.cam_x = w.car_x - fwd_x * dist + shake_x
+    w.cam_y = height + shake_y
     w.cam_z = w.car_z - fwd_z * dist
-
-    w.target_x = w.car_x + fwd_x * look_ahead
-    w.target_y = 1.05f32
-    w.target_z = w.car_z + fwd_z * look_ahead
+    w.target_x = w.car_x + fwd_x * 3.6f32
+    w.target_y = w.car_y + 0.95f32
+    w.target_z = w.car_z + fwd_z * 3.6f32
+    w.cam_fov = 56.0f32 + speed_norm * 10.0f32
 }
 
 priv fn clamp_f32(v: f32, lo: f32, hi: f32) -> f32 {
-    if v < lo {
-        lo
-    } else if v > hi {
-        hi
-    } else {
-        v
-    }
+    if v < lo { lo } else if v > hi { hi } else { v }
 }
 
 priv fn push_inst(
     mut out: Vec<f32>,
     kind: f32,
-    px: f32,
-    py: f32,
-    pz: f32,
-    yaw: f32,
-    sx: f32,
-    sy: f32,
-    sz: f32,
-    r: f32,
-    g: f32,
-    b: f32,
+    px: f32, py: f32, pz: f32,
+    yaw: f32, pitch: f32, roll: f32,
+    sx: f32, sy: f32, sz: f32,
+    r: f32, g: f32, b: f32,
     flags: f32,
 ) {
     out.push(kind)
@@ -444,6 +1596,8 @@ priv fn push_inst(
     out.push(py)
     out.push(pz)
     out.push(yaw)
+    out.push(pitch)
+    out.push(roll)
     out.push(sx)
     out.push(sy)
     out.push(sz)
@@ -453,91 +1607,220 @@ priv fn push_inst(
     out.push(flags)
 }
 
-/// Rebuilds the entire flat render buffer from world state without heap allocation.
 priv fn rebuild_instances(mut w: World) {
     w.instances.clear()
 
-    // Asphalt road: 14m wide x 120m long, top surface exactly at y = 0.0.
-    push_inst(mut w.instances, MESH_BOX, 0.0f32, -0.25f32, 0.0f32, 0.0f32, 14.0f32, 0.5f32, 120.0f32, 0.34f32, 0.36f32, 0.39f32, FLAG_NONE)
+    // Weathered PBR asphalt road (14.8m wide, x in [-7.4, +7.4], top flush at y=0.0).
+    push_inst(mut w.instances, MESH_ROAD, 0.0f32, -0.25f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 14.8f32, 0.5f32, 900.0f32, 1.0f32, 1.0f32, 1.0f32, FLAG_NONE)
 
-    // Wide ground plane beneath sidewalks and buildings so the horizon feels grounded.
-    push_inst(mut w.instances, MESH_BOX, 0.0f32, -0.35f32, 0.0f32, 0.0f32, 180.0f32, 0.5f32, 220.0f32, 0.36f32, 0.43f32, 0.33f32, FLAG_NONE)
+    // Raised warm tiled coastal promenade sidewalks (x=7.4..12.4m, top y=0.20m) + low chamfered seawall lip.
+    push_inst(mut w.instances, MESH_SIDEWALK, -9.9f32, 0.10f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 5.0f32, 0.20f32, 900.0f32, 1.0f32, 1.0f32, 1.0f32, FLAG_NONE)
+    push_inst(mut w.instances, MESH_SIDEWALK, 9.9f32, 0.10f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 5.0f32, 0.20f32, 900.0f32, 1.0f32, 1.0f32, 1.0f32, FLAG_NONE)
+    push_inst(mut w.instances, MESH_SIDEWALK, -12.6f32, 0.36f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.45f32, 0.52f32, 900.0f32, 0.96f32, 0.92f32, 0.88f32, FLAG_NONE)
+    push_inst(mut w.instances, MESH_SIDEWALK, 12.6f32, 0.36f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.45f32, 0.52f32, 900.0f32, 0.96f32, 0.92f32, 0.88f32, FLAG_NONE)
 
-    // Dashed yellow center line markings painted flush above y = 0.0 to avoid z-fighting.
-    for i in 0u64..12u64 {
-        let z = -55.0f32 + i.to_f32() * 10.0f32
-        push_inst(mut w.instances, MESH_BOX, 0.0f32, 0.007f32, z, 0.0f32, 0.22f32, 0.014f32, 4.4f32, 0.96f32, 0.78f32, 0.18f32, FLAG_NONE)
+    // Extended coastal beach sand (east), park turf (west), and full-map 1800x1800m horizon ocean under terrain.
+    push_inst(mut w.instances, MESH_SAND, 28.4f32, -0.35f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 32.0f32, 0.5f32, 1400.0f32, 1.0f32, 1.0f32, 1.0f32, FLAG_NONE)
+    push_inst(mut w.instances, MESH_GRASS, -222.8f32, 0.04f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 420.0f32, 0.4f32, 1400.0f32, 1.0f32, 1.0f32, 1.0f32, FLAG_NONE)
+    push_inst(mut w.instances, MESH_OCEAN, 120.0f32, -0.70f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1800.0f32, 0.4f32, 1800.0f32, 1.0f32, 1.0f32, 1.0f32, FLAG_SHINY)
+
+    // Double yellow center line, white road edge lines, crosswalks & stop bars (ZERO center-lane bollards!).
+    push_inst(mut w.instances, MESH_BOX, -0.14f32, 0.008f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.12f32, 0.014f32, 880.0f32, 0.88f32, 0.68f32, 0.22f32, FLAG_NONE)
+    push_inst(mut w.instances, MESH_BOX, 0.14f32, 0.008f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.12f32, 0.014f32, 880.0f32, 0.88f32, 0.68f32, 0.22f32, FLAG_NONE)
+    push_inst(mut w.instances, MESH_BOX, -6.95f32, 0.008f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.16f32, 0.014f32, 880.0f32, 0.84f32, 0.86f32, 0.82f32, FLAG_NONE)
+    push_inst(mut w.instances, MESH_BOX, 6.95f32, 0.008f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.16f32, 0.014f32, 880.0f32, 0.84f32, 0.86f32, 0.82f32, FLAG_NONE)
+    push_inst(mut w.instances, MESH_BOX, -3.5f32, 0.009f32, 9.2f32, 0.0f32, 0.0f32, 0.0f32, 5.8f32, 0.014f32, 0.42f32, 0.84f32, 0.86f32, 0.82f32, FLAG_NONE)
+    push_inst(mut w.instances, MESH_BOX, 3.5f32, 0.009f32, -30.8f32, 0.0f32, 0.0f32, 0.0f32, 5.8f32, 0.014f32, 0.42f32, 0.84f32, 0.86f32, 0.82f32, FLAG_NONE)
+    for i in 0u64..8u64 {
+        let sx = -5.6f32 + i.to_f32() * 1.6f32
+        push_inst(mut w.instances, MESH_BOX, sx, 0.009f32, 6.0f32, 0.0f32, 0.0f32, 0.0f32, 0.72f32, 0.014f32, 3.2f32, 0.85f32, 0.86f32, 0.83f32, FLAG_NONE)
+        push_inst(mut w.instances, MESH_BOX, sx, 0.009f32, -34.0f32, 0.0f32, 0.0f32, 0.0f32, 0.72f32, 0.014f32, 3.2f32, 0.85f32, 0.86f32, 0.83f32, FLAG_NONE)
     }
 
-    // Road edge solid white lines.
-    push_inst(mut w.instances, MESH_BOX, -6.5f32, 0.007f32, 0.0f32, 0.0f32, 0.16f32, 0.014f32, 120.0f32, 0.88f32, 0.88f32, 0.86f32, FLAG_NONE)
-    push_inst(mut w.instances, MESH_BOX, 6.5f32, 0.007f32, 0.0f32, 0.0f32, 0.16f32, 0.014f32, 120.0f32, 0.88f32, 0.88f32, 0.86f32, FLAG_NONE)
+    // Bark-textured coastal palms & lush shrub planter beds framing the promenade (travertine curb + dark mulch).
+    for i in 0u64..7u64 {
+        let zl = -50.0f32 + i.to_f32() * 18.0f32
+        let zr = -44.0f32 + i.to_f32() * 18.0f32
+        let yaw_l = i.to_f32() * 1.25f32
+        let yaw_r = i.to_f32() * 1.65f32 + 0.9f32
+        let sc_l = 0.92f32 + (i % 3u64).to_f32() * 0.14f32
+        let sc_r = 0.95f32 + ((i + 1u64) % 3u64).to_f32() * 0.14f32
+        push_inst(mut w.instances, MESH_BOX, -11.2f32, LAMP_BASE_Y + 0.08f32, zl, 0.0f32, 0.0f32, 0.0f32, 1.95f32, 0.16f32, 2.20f32, 0.76f32, 0.70f32, 0.61f32, FLAG_NONE)
+        push_inst(mut w.instances, MESH_BOX, -11.2f32, LAMP_BASE_Y + 0.12f32, zl, 0.0f32, 0.0f32, 0.0f32, 1.55f32, 0.11f32, 1.80f32, 0.20f32, 0.14f32, 0.10f32, FLAG_NONE)
+        push_inst(mut w.instances, MESH_BOX, 11.2f32, LAMP_BASE_Y + 0.08f32, zr, 0.0f32, 0.0f32, 0.0f32, 1.95f32, 0.16f32, 2.20f32, 0.76f32, 0.70f32, 0.61f32, FLAG_NONE)
+        push_inst(mut w.instances, MESH_BOX, 11.2f32, LAMP_BASE_Y + 0.12f32, zr, 0.0f32, 0.0f32, 0.0f32, 1.55f32, 0.11f32, 1.80f32, 0.20f32, 0.14f32, 0.10f32, FLAG_NONE)
+        push_inst(mut w.instances, MESH_PALM, -11.2f32, LAMP_BASE_Y, zl, yaw_l, 0.0f32, 0.0f32, sc_l, sc_l, sc_l, 1.0f32, 1.0f32, 1.0f32, FLAG_NONE)
+        push_inst(mut w.instances, MESH_PALM, 11.2f32, LAMP_BASE_Y, zr, yaw_r, 0.0f32, 0.0f32, sc_r, sc_r, sc_r, 1.0f32, 1.0f32, 1.0f32, FLAG_NONE)
+        push_inst(mut w.instances, MESH_SHRUB, -11.35f32, LAMP_BASE_Y + 0.10f32, zl, 1.5707963f32, 0.0f32, 0.0f32, 0.92f32, 0.92f32, 0.92f32, 1.0f32, 1.0f32, 1.0f32, FLAG_NONE)
+        push_inst(mut w.instances, MESH_SHRUB, 11.35f32, LAMP_BASE_Y + 0.10f32, zr, 1.5707963f32, 0.0f32, 0.0f32, 0.92f32, 0.92f32, 0.92f32, 1.0f32, 1.0f32, 1.0f32, FLAG_NONE)
+        push_inst(mut w.instances, MESH_PALM, -24.0f32 - (i % 2u64).to_f32() * 7.5f32, 0.24f32, zl + 5.0f32, yaw_r, 0.0f32, 0.0f32, sc_r * 1.15f32, sc_r * 1.15f32, sc_r * 1.15f32, 1.0f32, 1.0f32, 1.0f32, FLAG_NONE)
+    }
 
-    // Left and right raised concrete sidewalks (top surface at y = 0.22m).
-    push_inst(mut w.instances, MESH_BOX, -9.5f32, 0.11f32, 0.0f32, 0.0f32, 5.0f32, 0.22f32, 120.0f32, 0.68f32, 0.69f32, 0.66f32, FLAG_NONE)
-    push_inst(mut w.instances, MESH_BOX, 9.5f32, 0.11f32, 0.0f32, 0.0f32, 5.0f32, 0.22f32, 120.0f32, 0.68f32, 0.69f32, 0.66f32, FLAG_NONE)
-
-    // Stylized city buildings flanking both sides of the street.
-    emit_building_row(mut w.instances, -18.5f32, w.seed)
-    emit_building_row(mut w.instances, 18.5f32, w.seed + 17u32)
-
-    // Streetlamps along both sidewalks.
+    // Coastal rocks sunk slightly (-0.05m turf, -0.26m sand) so skirts blend seamlessly!
+    for i in 0u64..8u64 {
+        let rz = -55.0f32 + i.to_f32() * 15.5f32
+        let rx = -21.0f32 - (i % 3u64).to_f32() * 12.0f32
+        let rsc = 0.85f32 + (i % 3u64).to_f32() * 0.42f32
+        push_inst(mut w.instances, MESH_ROCK, rx, -0.05f32, rz, i.to_f32() * 1.1f32, 0.0f32, 0.0f32, rsc * 1.25f32, rsc, rsc * 1.2f32, 1.0f32, 1.0f32, 1.0f32, FLAG_NONE)
+    }
     for i in 0u64..5u64 {
-        let z = -40.0f32 + i.to_f32() * 20.0f32
-        emit_lamp(mut w.instances, -7.8f32, z, 1.0f32)
-        emit_lamp(mut w.instances, 7.8f32, z, -1.0f32)
+        let bz = -46.0f32 + i.to_f32() * 23.0f32
+        let bx = 35.0f32 + (i % 2u64).to_f32() * 6.0f32
+        let bsc = 0.72f32 + (i % 2u64).to_f32() * 0.32f32
+        push_inst(mut w.instances, MESH_ROCK, bx, -0.26f32, bz, i.to_f32() * 1.7f32 + 0.5f32, 0.0f32, 0.0f32, bsc * 1.15f32, bsc * 0.75f32, bsc, 1.0f32, 1.0f32, 1.0f32, FLAG_NONE)
     }
 
-    // Emit every active player vehicle with its assigned palette color.
+    // Distant coastal headland cliffs framing west coast & far north coastal bend (zero fake buildings!).
+    push_inst(mut w.instances, MESH_CLIFF, -58.0f32, -1.2f32, -45.0f32, 1.5707963f32, 0.0f32, 0.0f32, 1.8f32, 1.6f32, 1.6f32, 1.0f32, 1.0f32, 1.0f32, FLAG_NONE)
+    push_inst(mut w.instances, MESH_CLIFF, -62.0f32, -1.2f32, 15.0f32, 1.48f32, 0.0f32, 0.0f32, 1.9f32, 1.75f32, 1.7f32, 1.0f32, 1.0f32, 1.0f32, FLAG_NONE)
+    push_inst(mut w.instances, MESH_CLIFF, -48.0f32, -1.2f32, -105.0f32, 0.45f32, 0.0f32, 0.0f32, 2.2f32, 2.0f32, 1.8f32, 1.0f32, 1.0f32, 1.0f32, FLAG_NONE)
+    push_inst(mut w.instances, MESH_CLIFF, -38.0f32, -1.2f32, -125.0f32, 0.35f32, 0.0f32, 0.0f32, 2.3f32, 2.0f32, 1.9f32, 1.0f32, 1.0f32, 1.0f32, FLAG_NONE)
+    push_inst(mut w.instances, MESH_CLIFF, -56.0f32, -1.2f32, -175.0f32, 0.62f32, 0.0f32, 0.0f32, 2.5f32, 2.2f32, 2.1f32, 1.0f32, 1.0f32, 1.0f32, FLAG_NONE)
+
+    // 4 Destructible Smart Benches along the tiled promenade (calibrated to coastal_bench.glb vertices so tilted bench rests flush on y=0.20m).
+    for i in 0u64..NUM_BENCHES {
+        let b = w.benches[i]
+        let sin_tilt = std.f32.abs(std.f32.sin(b.fall_angle))
+        let extra_tilt = if b.fall_angle > 1.0f32 { (b.fall_angle - 1.0f32) * 0.20f32 } else { 0.0f32 }
+        let bench_y = LAMP_BASE_Y + sin_tilt * 0.06f32 + extra_tilt
+        push_inst(mut w.instances, MESH_BENCH, b.x, bench_y, b.z, b.yaw, b.fall_angle, 0.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, FLAG_NONE)
+    }
+
+    // 3 Smart Fire Hydrants with organic sidewalk-clamped wet puddle, sheared tilt & eased repair!
+    for i in 0u64..NUM_HYDRANTS {
+        let h = w.hydrants[i]
+        let out_shift = hydrant_out_shift(h.x)
+        let pud_x: f32 = if h.x < 0.0f32 { -8.8f32 } else { 8.8f32 }
+        if h.state == HYDRANT_GEYSER {
+            push_inst(mut w.instances, MESH_HYDRANT, h.x + out_shift, LAMP_BASE_Y, h.z, h.yaw, 0.56f32, 0.28f32, 1.0f32, 0.86f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, FLAG_NONE)
+            push_inst(mut w.instances, MESH_PUDDLE, pud_x, LAMP_BASE_Y + 0.015f32, h.z, 0.0f32, 0.0f32, 0.0f32, 2.5f32, 1.0f32, 2.5f32, 0.18f32, 0.30f32, 0.38f32, FLAG_SHINY)
+        } else if h.state == HYDRANT_REPAIRING {
+            let t = clamp_f32(h.spray_timer / HYDRANT_REPAIR_DURATION_S, 0.0f32, 1.0f32)
+            let ease = 1.0f32 - (1.0f32 - t) * (1.0f32 - t)
+            let rem = 1.0f32 - ease
+            push_inst(mut w.instances, MESH_HYDRANT, h.x + out_shift * rem, LAMP_BASE_Y, h.z, h.yaw, 0.56f32 * rem, 0.28f32 * rem, 1.0f32, 0.86f32 + 0.14f32 * ease, 1.0f32, 1.0f32, 1.0f32, 1.0f32, FLAG_NONE)
+            if rem > 0.01f32 {
+                push_inst(mut w.instances, MESH_PUDDLE, pud_x, LAMP_BASE_Y + 0.015f32, h.z, 0.0f32, 0.0f32, 0.0f32, 2.5f32 * rem, 1.0f32, 2.5f32 * rem, 0.18f32, 0.30f32, 0.38f32, FLAG_SHINY)
+            }
+        } else {
+            push_inst(mut w.instances, MESH_HYDRANT, h.x, LAMP_BASE_Y, h.z, h.yaw, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, FLAG_NONE)
+        }
+    }
+
+    // 10 Smart Streetlamps (amber HDR glow + dusk auto-on + outward promenade fall).
+    for i in 0u64..NUM_LAMPS {
+        let lamp = w.lamps[i]
+        let use_yaw = if lamp.fall_angle > 0.001f32 { lamp.fall_yaw } else { lamp.yaw }
+        push_inst(mut w.instances, MESH_LAMP_POLE, lamp.x, LAMP_BASE_Y, lamp.z, use_yaw, lamp.fall_angle, 0.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, FLAG_NONE)
+
+        let br: f32 = 0.14f32
+        let bg: f32 = 0.16f32
+        let bb: f32 = 0.20f32
+        let bflags: f32 = FLAG_NONE
+        if lamp.state == LAMP_REPAIRING {
+            let p = lamp.bulb_intensity
+            br = 0.25f32 + p * 0.45f32
+            bg = 1.95f32 * p + 0.35f32
+            bb = 2.85f32 * p + 0.45f32
+            bflags = FLAG_EMISSIVE
+        } else if lamp.bulb_intensity > 0.05f32 {
+            let k = lamp.bulb_intensity
+            br = 3.2f32 * k
+            bg = 1.55f32 * k
+            bb = 0.32f32 * k
+            bflags = FLAG_EMISSIVE
+        }
+        push_inst(mut w.instances, MESH_LAMP_BULB, lamp.x, LAMP_BASE_Y, lamp.z, use_yaw, lamp.fall_angle, 0.0f32, 1.0f32, 1.0f32, 1.0f32, br, bg, bb, bflags)
+
+        if lamp.state == LAMP_INTACT && lamp.bulb_intensity > 0.08f32 {
+            let road_pool_x = if lamp.x < 0.0f32 { -5.2f32 } else { 5.2f32 }
+            let k = lamp.bulb_intensity
+            push_inst(mut w.instances, MESH_LAMP_POOL, lamp.x, LAMP_BASE_Y + 0.035f32, lamp.z, 0.0f32, 0.0f32, 0.0f32, 6.5f32, 1.0f32, 6.5f32, 1.0f32 * k, 0.68f32 * k, 0.30f32 * k, FLAG_EMISSIVE)
+            push_inst(mut w.instances, MESH_LAMP_POOL, road_pool_x, 0.025f32, lamp.z, 0.0f32, 0.0f32, 0.0f32, 9.0f32, 1.0f32, 9.0f32, 1.0f32 * k, 0.68f32 * k, 0.30f32 * k, FLAG_EMISSIVE)
+        }
+    }
+
+    // Skid marks on asphalt under braking/drifting tires.
+    for i in 0u64..MAX_SKIDS {
+        let k = w.skids[i]
+        if k.active {
+            let fade = clamp_f32(k.life / k.max_life, 0.1f32, 1.0f32)
+            push_inst(mut w.instances, MESH_SKID, k.x, 0.018f32, k.z, k.yaw, 0.0f32, 0.0f32, 0.28f32, 1.0f32, 0.72f32, 0.05f32, 0.05f32, 0.06f32, fade)
+        }
+    }
+
+    // Metal sparks (bright emissive streaks) & wood splinters (non-emissive tumbling cedar-tan chips).
+    for i in 0u64..MAX_SPARKS {
+        let s = w.sparks[i]
+        if s.active {
+            let k = clamp_f32(s.life / s.max_life, 0.12f32, 1.0f32)
+            if s.is_wood {
+                let tumble = s.life * 10.0f32
+                push_inst(mut w.instances, MESH_SPARK, s.x, s.y, s.z, std.f32.atan2(s.vx, s.vz), tumble, tumble * 0.7f32, 0.14f32 * k + 0.07f32, 0.06f32 * k + 0.03f32, 0.34f32 * k + 0.14f32, 0.76f32, 0.50f32, 0.26f32, FLAG_NONE)
+            } else {
+                push_inst(mut w.instances, MESH_SPARK, s.x, s.y, s.z, std.f32.atan2(s.vx, s.vz), 0.0f32, 0.0f32, 0.1f32 * k + 0.05f32, 0.1f32 * k + 0.05f32, 0.44f32 * k + 0.18f32, 3.6f32, 2.2f32, 0.5f32, FLAG_EMISSIVE)
+            }
+        }
+    }
+
+    // Pressurized water spray streaks (rendered as elongated translucent jets!).
+    for i in 0u64..MAX_WATER {
+        let d = w.water[i]
+        if d.active {
+            let k = clamp_f32(d.life / d.max_life, 0.15f32, 1.0f32)
+            push_inst(mut w.instances, MESH_WATER, d.x, d.y, d.z, 0.0f32, 0.0f32, 0.0f32, 0.22f32 + (1.0f32 - k) * 0.42f32, 0.78f32 * k + 0.28f32, 0.22f32 + (1.0f32 - k) * 0.42f32, 0.85f32, 0.96f32, 1.0f32, FLAG_EMISSIVE)
+        }
+    }
+
+    // Billowing tire smoke plumes (clean RGB, normalized fade packed into flags).
+    for i in 0u64..MAX_SMOKE {
+        let m = w.smoke[i]
+        if m.active {
+            let k = clamp_f32(m.life / m.max_life, 0.0f32, 1.0f32)
+            push_inst(mut w.instances, MESH_SMOKE, m.x, m.y, m.z, 0.0f32, 0.0f32, 0.0f32, m.scale, m.scale, m.scale, 0.92f32, 0.90f32, 0.88f32, k)
+        }
+    }
+
+    // Crisp narrow pitched gunshot tracer beam.
+    if w.shot_timer > 0.0f32 {
+        let dx = w.shot_x1 - w.shot_x0
+        let dy = w.shot_y1 - w.shot_y0
+        let dz = w.shot_z1 - w.shot_z0
+        let horiz = std.f32.sqrt(dx * dx + dz * dz)
+        let len = std.f32.sqrt(dx * dx + dy * dy + dz * dz)
+        if len > 0.1f32 {
+            let mx = (w.shot_x0 + w.shot_x1) * 0.5f32
+            let my = (w.shot_y0 + w.shot_y1) * 0.5f32
+            let mz = (w.shot_z0 + w.shot_z1) * 0.5f32
+            let tyaw = std.f32.atan2(-dx, -dz)
+            let tpitch = std.f32.atan2(dy, horiz)
+            push_inst(mut w.instances, MESH_TRACER, mx, my, mz, tyaw, tpitch, 0.0f32, 0.045f32, 0.045f32, len, 3.8f32, 2.8f32, 1.1f32, FLAG_EMISSIVE)
+        }
+    }
+
     for i in 0u64..MAX_PLAYERS {
         let p = w.players[i]
         if p.active {
-            emit_car(mut w.instances, p.x, p.y, p.z, p.yaw, p.color_r, p.color_g, p.color_b)
+            let car_flags = if p.braking { FLAG_SHINY + FLAG_BRAKING } else { FLAG_SHINY }
+            push_inst(mut w.instances, MESH_CAR, p.x, p.y, p.z, p.yaw, p.pitch, p.roll, 1.0f32, 1.0f32, 1.0f32, p.color_r, p.color_g, p.color_b, car_flags)
         }
     }
 }
 
-priv fn emit_building_row(mut out: Vec<f32>, base_x: f32, seed: u32) {
-    for i in 0u64..8u64 {
-        let idx = i.to_u32()
-        let h_hash = ((idx * 37u32 + seed * 13u32) % 10u32).to_f32()
-        let height = 9.0f32 + h_hash * 1.9f32
-        let width = 10.5f32
-        let depth = 11.5f32
-        let z = -49.0f32 + i.to_f32() * 14.0f32
-
-        let c_idx = (idx + seed) % 4u32
-        let r: f32 = if c_idx == 0u32 { 0.72f32 } else if c_idx == 1u32 { 0.62f32 } else if c_idx == 2u32 { 0.52f32 } else { 0.76f32 }
-        let g: f32 = if c_idx == 0u32 { 0.68f32 } else if c_idx == 1u32 { 0.66f32 } else if c_idx == 2u32 { 0.57f32 } else { 0.64f32 }
-        let b: f32 = if c_idx == 0u32 { 0.62f32 } else if c_idx == 1u32 { 0.72f32 } else if c_idx == 2u32 { 0.66f32 } else { 0.56f32 }
-
-        push_inst(mut out, MESH_BOX, base_x, height * 0.5f32, z, 0.0f32, width, height, depth, r, g, b, FLAG_NONE)
-        // Subtle rooftop parapet cap for architectural silhouette.
-        push_inst(mut out, MESH_BOX, base_x, height + 0.35f32, z, 0.0f32, width + 0.4f32, 0.7f32, depth + 0.4f32, r * 0.72f32, g * 0.72f32, b * 0.72f32, FLAG_NONE)
-    }
-}
-
-priv fn emit_lamp(mut out: Vec<f32>, x: f32, z: f32, inward_dir: f32) {
-    // Pole resting on sidewalk top (y = 0.22m), height 6.0m.
-    push_inst(mut out, MESH_BOX, x, 3.22f32, z, 0.0f32, 0.16f32, 6.0f32, 0.16f32, 0.24f32, 0.26f32, 0.29f32, FLAG_NONE)
-    // Arm extending over road.
-    let arm_x = x + inward_dir * 0.9f32
-    push_inst(mut out, MESH_BOX, arm_x, 6.14f32, z, 0.0f32, 1.9f32, 0.12f32, 0.14f32, 0.24f32, 0.26f32, 0.29f32, FLAG_NONE)
-    // Glowing luminaire head.
-    let head_x = x + inward_dir * 1.75f32
-    push_inst(mut out, MESH_BOX, head_x, 6.02f32, z, 0.0f32, 0.5f32, 0.14f32, 0.3f32, 1.0f32, 0.92f32, 0.72f32, FLAG_EMISSIVE)
-}
-
-priv fn emit_car(mut out: Vec<f32>, cx: f32, cy: f32, cz: f32, yaw: f32, body_r: f32, body_g: f32, body_b: f32) {
-    // Emit a single instanced GLB sports car record; tires in sports_car.glb sit flush at y = 0.0.
-    push_inst(mut out, MESH_CAR, cx, cy, cz, yaw, 1.0f32, 1.0f32, 1.0f32, body_r, body_g, body_b, FLAG_SHINY)
-}
-
-/// Writes the 12-float telemetry array into `out`.
 pub fn write_telemetry(w: World, mut out: [f32]) -> u32 {
     if out.len() < TELEMETRY_FLOATS {
         return 0u32
     }
+    let idx = w.local_player_id.to_u64()
+    let slip: f32 = 0.0f32
+    let braking_f: f32 = 0.0f32
+    if idx < MAX_PLAYERS {
+        slip = w.players[idx].slip
+        braking_f = if w.players[idx].braking { 1.0f32 } else { 0.0f32 }
+    }
+    let night = lamp_night_factor(w.clock.time_of_day)
+    let rpm = clamp_f32(std.f32.abs(w.car_speed) / 34.0f32, 0.08f32, 1.0f32)
+
     out[0] = w.cam_x
     out[1] = w.cam_y
     out[2] = w.cam_z
@@ -550,10 +1833,32 @@ pub fn write_telemetry(w: World, mut out: [f32]) -> u32 {
     out[9] = w.car_yaw
     out[10] = w.car_speed
     out[11] = w.tick.to_f32()
+    out[12] = w.clock.time_of_day
+    out[13] = w.lamps_lit_count.to_f32()
+    out[14] = w.lamps_broken_count.to_f32()
+    out[15] = w.lamps_repairing_count.to_f32()
+    out[16] = rpm
+    out[17] = slip
+    out[18] = braking_f
+    out[19] = night
+    out[20] = w.cam_fov
+    out[21] = w.sfx_crash_seq.to_f32()
+    out[22] = w.sfx_shot_seq.to_f32()
+    out[23] = w.sfx_spark_seq.to_f32()
+    out[24] = w.sfx_lamp_repair_seq.to_f32()
+    out[25] = w.impact_shake
+    out[26] = w.hydrants_broken_count.to_f32()
+    out[27] = w.sfx_water_seq.to_f32()
+    out[28] = w.benches_broken_count.to_f32()
+    out[29] = w.sfx_hydrant_repair_seq.to_f32()
+    out[30] = w.sfx_bench_repair_seq.to_f32()
+    out[31] = w.sfx_lamp_damage_seq.to_f32()
+    out[32] = w.sfx_lamp_break_seq.to_f32()
+    out[33] = w.sfx_bench_break_seq.to_f32()
+    out[34] = w.sfx_curb_scrape_seq.to_f32()
     TELEMETRY_FLOATS.to_u32()
 }
 
-/// Writes one player's 6-float telemetry: `[active, x, y, z, yaw, speed]`.
 pub fn write_player_telemetry(w: World, player_id: u32, mut out: [f32]) -> u32 {
     if player_id.to_u64() >= MAX_PLAYERS || out.len() < PLAYER_TELEMETRY_FLOATS {
         return 0u32
@@ -568,7 +1873,6 @@ pub fn write_player_telemetry(w: World, player_id: u32, mut out: [f32]) -> u32 {
     PLAYER_TELEMETRY_FLOATS.to_u32()
 }
 
-/// Serializes the authoritative world snapshot (52 floats) into `out`.
 pub fn write_snapshot(w: World, mut out: [f32]) -> u32 {
     if out.len() < SNAPSHOT_FLOATS {
         return 0u32
@@ -592,26 +1896,118 @@ pub fn write_snapshot(w: World, mut out: [f32]) -> u32 {
         out[base + 2u64] = p.y
         out[base + 3u64] = p.z
         out[base + 4u64] = p.yaw
-        out[base + 5u64] = p.speed
+        out[base + 5u64] = p.pitch
+        out[base + 6u64] = p.roll
+        out[base + 7u64] = p.speed
+        out[base + 8u64] = p.slip
+        out[base + 9u64] = if p.braking { 1.0f32 } else { 0.0f32 }
     }
+
+    out[SNAPSHOT_CLOCK_OFFSET + 0u64] = w.clock.time_of_day
+    out[SNAPSHOT_CLOCK_OFFSET + 1u64] = w.clock.clock_rate
+
+    for i in 0u64..NUM_LAMPS {
+        let lamp = w.lamps[i]
+        let base = SNAPSHOT_LAMPS_OFFSET + i * SNAPSHOT_LAMP_FLOATS
+        out[base + 0u64] = lamp.state.to_f32()
+        out[base + 1u64] = lamp.fall_angle
+        out[base + 2u64] = lamp.fall_yaw
+        out[base + 3u64] = lamp.bulb_intensity
+    }
+
+    for i in 0u64..NUM_HYDRANTS {
+        let h = w.hydrants[i]
+        let base = SNAPSHOT_HYDRANTS_OFFSET + i * SNAPSHOT_HYDRANT_FLOATS
+        out[base + 0u64] = h.state.to_f32()
+        out[base + 1u64] = h.spray_timer
+    }
+
+    for i in 0u64..NUM_BENCHES {
+        let b = w.benches[i]
+        let base = SNAPSHOT_BENCHES_OFFSET + i * SNAPSHOT_BENCH_FLOATS
+        out[base + 0u64] = b.state.to_f32()
+        out[base + 1u64] = b.state_timer
+        out[base + 2u64] = b.fall_angle
+    }
+
+    out[SNAPSHOT_SFX_OFFSET + 0u64] = w.sfx_crash_seq.to_f32()
+    out[SNAPSHOT_SFX_OFFSET + 1u64] = w.sfx_shot_seq.to_f32()
+    out[SNAPSHOT_SFX_OFFSET + 2u64] = w.sfx_spark_seq.to_f32()
+    out[SNAPSHOT_SFX_OFFSET + 3u64] = w.sfx_lamp_repair_seq.to_f32()
+    out[SNAPSHOT_SFX_OFFSET + 4u64] = w.sfx_water_seq.to_f32()
+    out[SNAPSHOT_SFX_OFFSET + 5u64] = w.sfx_hydrant_repair_seq.to_f32()
+    out[SNAPSHOT_SFX_OFFSET + 6u64] = w.sfx_bench_repair_seq.to_f32()
+    out[SNAPSHOT_SFX_OFFSET + 7u64] = w.sfx_lamp_damage_seq.to_f32()
+    out[SNAPSHOT_SFX_OFFSET + 8u64] = w.sfx_lamp_break_seq.to_f32()
+    out[SNAPSHOT_SFX_OFFSET + 9u64] = w.sfx_bench_break_seq.to_f32()
+    out[SNAPSHOT_SFX_OFFSET + 10u64] = w.sfx_curb_scrape_seq.to_f32()
+
+    out[SNAPSHOT_FX_OFFSET + 0u64] = w.reset_epoch.to_f32()
+    out[SNAPSHOT_FX_OFFSET + 1u64] = w.impact_shake
+    out[SNAPSHOT_FX_OFFSET + 2u64] = w.shot_timer
+    out[SNAPSHOT_FX_OFFSET + 3u64] = w.shot_x0
+    out[SNAPSHOT_FX_OFFSET + 4u64] = w.shot_y0
+    out[SNAPSHOT_FX_OFFSET + 5u64] = w.shot_z0
+    out[SNAPSHOT_FX_OFFSET + 6u64] = w.shot_x1
+    out[SNAPSHOT_FX_OFFSET + 7u64] = w.shot_y1
+    out[SNAPSHOT_FX_OFFSET + 8u64] = w.shot_z1
+    out[SNAPSHOT_FX_OFFSET + 9u64] = w.last_spark_x
+    out[SNAPSHOT_FX_OFFSET + 10u64] = w.last_spark_y
+    out[SNAPSHOT_FX_OFFSET + 11u64] = w.last_spark_z
+
     SNAPSHOT_FLOATS.to_u32()
 }
 
-/// Applies a binary snapshot from the Host. Rejects malformed or stale packets (`snap_tick < w.tick`, except `0`).
-pub fn apply_snapshot(mut w: World, data: [f32]) -> u32 {
-    if data.len() < SNAPSHOT_FLOATS {
-        return 0u32
+priv fn decode_state_u32(v: f32, max_val: u32) -> u32 {
+    if !std.f32.is_finite(v) || v <= 0.0f32 {
+        0u32
+    } else {
+        let max_f = max_val.to_f32()
+        if v >= max_f { max_val } else { v.to_u32() }
     }
-    if data[0] != SNAPSHOT_MAGIC {
+}
+
+pub fn apply_snapshot(mut w: World, data: [f32]) -> u32 {
+    if data.len() < SNAPSHOT_FLOATS || data[0] != SNAPSHOT_MAGIC {
         return 0u32
     }
     let tick_f = data[1]
-    if tick_f < 0.0f32 {
+    if !(tick_f >= 0.0f32 && tick_f < 1.0e12f32) {
+        return 0u32
+    }
+    let epoch_f = data[SNAPSHOT_FX_OFFSET + 0u64]
+    if !(epoch_f >= 0.0f32 && epoch_f < 1.0e9f32) {
         return 0u32
     }
     let snap_tick = tick_f.to_u64()
-    if snap_tick != 0u64 && snap_tick < w.tick {
+    let snap_epoch = epoch_f.to_u32()
+    if snap_epoch < w.reset_epoch || (snap_epoch == w.reset_epoch && snap_tick < w.tick) {
         return 0u32
+    }
+    for i in 0u64..MAX_PLAYERS {
+        let base = SNAPSHOT_HEADER_FLOATS + i * SNAPSHOT_PLAYER_FLOATS
+        if !std.f32.is_finite(data[base + 1u64]) || !std.f32.is_finite(data[base + 2u64]) ||
+           !std.f32.is_finite(data[base + 3u64]) || !std.f32.is_finite(data[base + 4u64]) ||
+           !std.f32.is_finite(data[base + 7u64]) {
+            return 0u32
+        }
+    }
+
+    let prev_tick = w.tick
+    let prev_spark_seq = w.sfx_spark_seq
+    let is_new_epoch = snap_epoch > w.reset_epoch
+    if !is_new_epoch && snap_tick == w.tick {
+        return 1u32
+    }
+    let dt = if !is_new_epoch && snap_tick > prev_tick {
+        clamp_f32((snap_tick - prev_tick).to_f32() * 0.016f32, 0.016f32, 0.1f32)
+    } else {
+        0.016f32
+    }
+
+    if is_new_epoch {
+        w.reset_epoch = snap_epoch
+        clear_fx_pools(mut w)
     }
 
     for i in 0u64..MAX_PLAYERS {
@@ -622,9 +2018,123 @@ pub fn apply_snapshot(mut w: World, data: [f32]) -> u32 {
         p.y = data[base + 2u64]
         p.z = data[base + 3u64]
         p.yaw = data[base + 4u64]
-        p.speed = data[base + 5u64]
+        p.pitch = data[base + 5u64]
+        p.roll = data[base + 6u64]
+        p.speed = data[base + 7u64]
+        p.slip = data[base + 8u64]
+        p.braking = data[base + 9u64] > 0.5f32
         w.players[i] = p
+        if p.active && ((p.slip > 0.55f32 && std.f32.abs(p.speed) > 9.0f32) || (p.braking && std.f32.abs(p.speed) > 10.0f32)) {
+            spawn_smoke(mut w, p.x, p.y, p.z, p.yaw)
+        }
+        if p.active && ((p.slip > 0.38f32 && std.f32.abs(p.speed) > 6.0f32) || (p.braking && std.f32.abs(p.speed) > 8.0f32)) {
+            spawn_skids(mut w, p.x, p.z, p.yaw)
+        }
     }
+
+    w.clock.time_of_day = wrap_hours(data[SNAPSHOT_CLOCK_OFFSET + 0u64])
+    w.clock.clock_rate = data[SNAPSHOT_CLOCK_OFFSET + 1u64]
+
+    let lit: u32 = 0u32
+    let broken: u32 = 0u32
+    let repairing: u32 = 0u32
+    let lamp_fell = false
+    for i in 0u64..NUM_LAMPS {
+        let base = SNAPSHOT_LAMPS_OFFSET + i * SNAPSHOT_LAMP_FLOATS
+        let lamp = w.lamps[i]
+        let old_state = lamp.state
+        let st = decode_state_u32(data[base + 0u64], LAMP_REPAIRING)
+        lamp.state = st
+        lamp.fall_angle = data[base + 1u64]
+        lamp.fall_yaw = data[base + 2u64]
+        lamp.bulb_intensity = data[base + 3u64]
+        if old_state != LAMP_FALLING && st == LAMP_FALLING {
+            lamp_fell = true
+            spawn_spark_burst(mut w, lamp.x, LAMP_BASE_Y + 2.4f32, lamp.z, 10u64)
+        }
+        if st == LAMP_INTACT && lamp.bulb_intensity > 0.25f32 {
+            lit += 1u32
+        } else if st == LAMP_REPAIRING {
+            repairing += 1u32
+        } else if st == LAMP_FALLING || st == LAMP_BROKEN {
+            broken += 1u32
+        }
+        w.lamps[i] = lamp
+    }
+    w.lamps_lit_count = lit
+    w.lamps_broken_count = broken
+    w.lamps_repairing_count = repairing
+
+    let h_broken: u32 = 0u32
+    for i in 0u64..NUM_HYDRANTS {
+        let base = SNAPSHOT_HYDRANTS_OFFSET + i * SNAPSHOT_HYDRANT_FLOATS
+        let h = w.hydrants[i]
+        let old_h_state = h.state
+        h.state = decode_state_u32(data[base + 0u64], HYDRANT_REPAIRING)
+        h.spray_timer = data[base + 1u64]
+        if h.state != HYDRANT_INTACT {
+            h_broken += 1u32
+        }
+        if h.state == HYDRANT_GEYSER {
+            let j_count = if old_h_state != HYDRANT_GEYSER { 10u64 } else { 2u64 }
+            spawn_water_jet(mut w, h.x + hydrant_out_shift(h.x), h.z, j_count)
+        }
+        w.hydrants[i] = h
+    }
+    w.hydrants_broken_count = h_broken
+
+    let b_broken: u32 = 0u32
+    for i in 0u64..NUM_BENCHES {
+        let base = SNAPSHOT_BENCHES_OFFSET + i * SNAPSHOT_BENCH_FLOATS
+        let b = w.benches[i]
+        let old_b_state = b.state
+        b.state = decode_state_u32(data[base + 0u64], BENCH_REPAIRING)
+        b.state_timer = data[base + 1u64]
+        b.fall_angle = data[base + 2u64]
+        if old_b_state != BENCH_FALLING && b.state == BENCH_FALLING {
+            spawn_wood_burst(mut w, b.x, LAMP_BASE_Y + 0.5f32, b.z, 8u64)
+        }
+        if b.state != BENCH_INTACT {
+            b_broken += 1u32
+        }
+        w.benches[i] = b
+    }
+    w.benches_broken_count = b_broken
+
+    w.sfx_crash_seq = data[SNAPSHOT_SFX_OFFSET + 0u64].to_u32()
+    w.sfx_shot_seq = data[SNAPSHOT_SFX_OFFSET + 1u64].to_u32()
+    let new_spark_seq = data[SNAPSHOT_SFX_OFFSET + 2u64].to_u32()
+    w.sfx_spark_seq = new_spark_seq
+    w.sfx_lamp_repair_seq = data[SNAPSHOT_SFX_OFFSET + 3u64].to_u32()
+    w.sfx_water_seq = data[SNAPSHOT_SFX_OFFSET + 4u64].to_u32()
+    w.sfx_hydrant_repair_seq = data[SNAPSHOT_SFX_OFFSET + 5u64].to_u32()
+    w.sfx_bench_repair_seq = data[SNAPSHOT_SFX_OFFSET + 6u64].to_u32()
+    w.sfx_lamp_damage_seq = data[SNAPSHOT_SFX_OFFSET + 7u64].to_u32()
+    w.sfx_lamp_break_seq = data[SNAPSHOT_SFX_OFFSET + 8u64].to_u32()
+    w.sfx_bench_break_seq = data[SNAPSHOT_SFX_OFFSET + 9u64].to_u32()
+    w.sfx_curb_scrape_seq = data[SNAPSHOT_SFX_OFFSET + 10u64].to_u32()
+
+    w.impact_shake = data[SNAPSHOT_FX_OFFSET + 1u64]
+    w.shot_timer = data[SNAPSHOT_FX_OFFSET + 2u64]
+    w.shot_x0 = data[SNAPSHOT_FX_OFFSET + 3u64]
+    w.shot_y0 = data[SNAPSHOT_FX_OFFSET + 4u64]
+    w.shot_z0 = data[SNAPSHOT_FX_OFFSET + 5u64]
+    w.shot_x1 = data[SNAPSHOT_FX_OFFSET + 6u64]
+    w.shot_y1 = data[SNAPSHOT_FX_OFFSET + 7u64]
+    w.shot_z1 = data[SNAPSHOT_FX_OFFSET + 8u64]
+    w.last_spark_x = data[SNAPSHOT_FX_OFFSET + 9u64]
+    w.last_spark_y = data[SNAPSHOT_FX_OFFSET + 10u64]
+    w.last_spark_z = data[SNAPSHOT_FX_OFFSET + 11u64]
+
+    if !lamp_fell && !is_new_epoch && new_spark_seq > prev_spark_seq {
+        spawn_spark_burst(mut w, w.last_spark_x, w.last_spark_y, w.last_spark_z, 8u64)
+    }
+
+    step_sparks(mut w, dt)
+    step_water(mut w, dt)
+    step_smoke(mut w, dt)
+    step_skids(mut w, dt)
+
     w.tick = snap_tick
     sync_local_car_mirror(mut w)
     update_camera(mut w)
@@ -632,7 +2142,6 @@ pub fn apply_snapshot(mut w: World, data: [f32]) -> u32 {
     1u32
 }
 
-/// Copies the flat instance buffer into `out`, returning the number of instances copied.
 pub fn write_instances(w: World, mut out: [f32]) -> u32 {
     let total = w.instances.len()
     if out.len() < total {
@@ -667,6 +2176,18 @@ pub fn sim_destroy(handle: u64) -> u32 {
 pub fn sim_reset(handle: u64, seed: u32) -> u32 {
     match std.hot.try_with_box_mut<World, u32>(handle, { mut w =>
         w.reset(seed)
+        1u32
+    }) {
+        .Some(ok) => ok,
+        .None => 0u32,
+    }
+}
+
+@export("sim_set_time_of_day")
+pub fn sim_set_time_of_day(handle: u64, hours_x100: u32) -> u32 {
+    let hours = hours_x100.to_f32() / 100.0f32
+    match std.hot.try_with_box_mut<World, u32>(handle, { mut w =>
+        set_time_of_day(mut w, hours)
         1u32
     }) {
         .Some(ok) => ok,
@@ -743,7 +2264,7 @@ pub fn sim_instance_count(handle: u64) -> u32 {
     match std.hot.try_with_box<World, u32>(handle, { w =>
         w.instance_count().to_u32()
     }) {
-        .Some(n) => n,
+        .Some(c) => c,
         .None => 0u32,
     }
 }
@@ -813,13 +2334,14 @@ pub fn sim_apply_snapshot(handle: u64, data: [f32]) -> u32 {
     }
 }
 
-/// Keep-alive anchor for `blood build sim.root --target wasm32-unknown-unknown --emit cdylib`.
+/// Root keep-alive anchor for `blood build sim.root --target wasm32-unknown-unknown --emit cdylib`.
 @export("sim_root")
 pub fn root(flag: u32) -> u32 {
     if flag == 0x5349_4D31u32 {
         let h = sim_create(42u32)
         if h != 0u64 {
             let _ = sim_reset(h, 42u32)
+            let _ = sim_set_time_of_day(h, 1760u32)
             let _ = sim_set_local_player(h, 0u32)
             let _ = sim_add_player(h, 1u32)
             let _ = sim_set_player_input(h, 1u32, INPUT_THROTTLE)
@@ -827,10 +2349,10 @@ pub fn root(flag: u32) -> u32 {
             let _ = sim_step_world(h, 16u32)
             let _ = sim_instance_count(h)
             let _ = sim_snapshot_floats()
-            let inst: [f32; 12] = [0.0f32; 12]
-            let tel: [f32; 12] = [0.0f32; 12]
+            let inst: [f32; 14] = [0.0f32; 14]
+            let tel: [f32; 35] = [0.0f32; 35]
             let ptel: [f32; 6] = [0.0f32; 6]
-            let snap: [f32; 52] = [0.0f32; 52]
+            let snap: [f32; 167] = [0.0f32; 167]
             let _ = sim_write_instances(h, mut inst)
             let _ = sim_write_telemetry(h, mut tel)
             let _ = sim_write_player_telemetry(h, 0u32, mut ptel)

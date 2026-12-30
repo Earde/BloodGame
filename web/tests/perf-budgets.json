@@ -1,7 +1,7 @@
 {
   "wasmMaxBytes": 524288,
   "maxSingleAssetBytes": 8388608,
-  "currentBaselineTier": "low",
+  "currentBaselineTier": "medium",
   "p2p": {
     "maxPosErrorM": 0.75,
     "maxYawErrorRad": 0.08

@@ -33,7 +33,7 @@ declare global {
 async function boot(): Promise<void> {
   const params = new URLSearchParams(window.location.search)
   const assetUrl = params.get('asset') || './assets/sports_car.glb'
-  const envUrl = params.get('env') || './assets/env/belfast_sunset_puresky_1k.hdr'
+  const envUrl = params.get('env') || './assets/env/qwantani_sunset_puresky_1k.hdr'
 
   const labelEl = document.getElementById('label')
   if (labelEl) {

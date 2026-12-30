@@ -32,13 +32,29 @@ function transformPoint(m, x, y, z) {
   ]
 }
 
+function parseAssetFilter(argv) {
+  const idx = argv.indexOf('--asset')
+  if (idx === -1 || !argv[idx + 1]) return null
+  return new Set(
+    argv[idx + 1]
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  )
+}
+
 async function main() {
   assert(fs.existsSync(budgetsPath), `Missing ${budgetsPath}`)
   const config = JSON.parse(fs.readFileSync(budgetsPath, 'utf8'))
+  const assetFilter = parseAssetFilter(process.argv.slice(2))
+  const targetAssets = assetFilter
+    ? config.assets.filter((spec) => assetFilter.has(spec.file))
+    : config.assets
+  assert(targetAssets.length > 0, `No matching assets for --asset filter`)
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS)
   const results = []
 
-  for (const spec of config.assets) {
+  for (const spec of targetAssets) {
     const filePath = path.join(assetsDir, spec.file)
     assert(fs.existsSync(filePath), `Missing asset file: ${filePath}`)
 

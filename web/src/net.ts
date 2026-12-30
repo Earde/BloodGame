@@ -15,12 +15,14 @@ export interface NetStatus {
   snapshotsReceived: number
   inputsSent: number
   inputsReceived: number
+  worldEventsSent: number
+  worldEventsReceived: number
 }
 
 interface SignalEnvelope {
   room: string
   from: string
-  to: string // '*' for broadcast, or specific peerId
+  to: string
   kind: 'join' | 'offer' | 'answer' | 'ice' | 'leave'
   payload?: unknown
 }
@@ -71,9 +73,7 @@ class HttpSignaling implements SignalingTransport {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(msg),
-    }).catch(() => {
-      // Relay shutdown during teardown is benign.
-    })
+    }).catch(() => {})
   }
   close(): void {
     this.es.close()
@@ -89,18 +89,32 @@ interface HostPeerSlot {
   lastInputSeq: number
 }
 
+export type WorldEvent =
+  | { type: 'lamp_damaged'; seq: number }
+  | { type: 'lamp_broken'; seq: number }
+  | { type: 'lamp_repaired'; seq: number }
+  | { type: 'hydrant_burst'; seq: number }
+  | { type: 'hydrant_repaired'; seq: number }
+  | { type: 'bench_broken'; seq: number }
+  | { type: 'bench_repaired'; seq: number }
+  | { type: 'curb_scrape'; seq: number }
+  | { type: 'shot_fired'; seq: number }
+  | { type: 'crash_hit'; seq: number }
+  | { type: 'spark'; seq: number }
+  | { type: 'time_changed'; timeOfDay: number }
+
 export interface P2PCallbacks {
   onAssignedPlayer?: (playerId: number) => void
   onPeerJoin?: (playerId: number) => void
   onPeerLeave?: (playerId: number) => void
   onPeerInput?: (playerId: number, inputBits: number) => void
   onSnapshot?: (floats: Float32Array) => void
+  onWorldEvent?: (ev: WorldEvent) => void
   onStatusChange?: () => void
 }
 
 function makePeerId(prefix: string): string {
-  const rand = Math.random().toString(36).slice(2, 8)
-  return `${prefix}-${rand}`
+  return `${prefix}-${Math.random().toString(36).slice(2, 8)}`
 }
 
 export class P2PNet {
@@ -112,12 +126,8 @@ export class P2PNet {
   private readonly callbacks: P2PCallbacks
   private readonly rtcConfig: RTCConfiguration
   private readonly signaling: SignalingTransport | null = null
-
-  // Host state
   private readonly hostPeers = new Map<string, HostPeerSlot>()
   private readonly usedSlots = new Set<number>([0])
-
-  // Client state
   private clientPc: RTCPeerConnection | null = null
   private clientStateDc: RTCDataChannel | null = null
   private clientControlDc: RTCDataChannel | null = null
@@ -125,7 +135,6 @@ export class P2PNet {
   private clientInputSeq = 0
   private joinTimer: number | null = null
 
-  // Shared telemetry
   private localPlayerId = 0
   private iceState = 'n/a'
   private dataChannelState = 'n/a'
@@ -133,6 +142,8 @@ export class P2PNet {
   private snapshotsReceived = 0
   private inputsSent = 0
   private inputsReceived = 0
+  private worldEventsSent = 0
+  private worldEventsReceived = 0
   private disposed = false
 
   constructor(mode: NetMode, room: string, signal: SignalKind, callbacks: P2PCallbacks) {
@@ -141,25 +152,15 @@ export class P2PNet {
     this.signal = signal
     this.callbacks = callbacks
     this.peerId = makePeerId(mode)
-
-    // Local HTTP loopback signaling runs with zero STUN servers so ICE completes instantly on 127.0.0.1.
-    this.rtcConfig =
-      signal === 'http'
-        ? { iceServers: [] }
-        : { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }
+    this.rtcConfig = signal === 'http' ? { iceServers: [] } : { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }
 
     if (mode !== 'solo') {
-      const handler = (msg: SignalEnvelope) => {
-        void this.handleSignal(msg)
-      }
-      this.signaling =
-        signal === 'http'
-          ? new HttpSignaling(room, this.peerId, handler)
-          : new BroadcastSignaling(room, this.peerId, handler)
-
+      const handler = (msg: SignalEnvelope) => { void this.handleSignal(msg) }
+      this.signaling = signal === 'http'
+        ? new HttpSignaling(room, this.peerId, handler)
+        : new BroadcastSignaling(room, this.peerId, handler)
       this.iceState = 'new'
       this.dataChannelState = 'connecting'
-
       if (mode === 'client') {
         this.localPlayerId = -1
         this.sendJoin()
@@ -170,39 +171,39 @@ export class P2PNet {
     }
   }
 
-  getStatus(): NetStatus {
+  fillStatus(out: NetStatus): NetStatus {
     const peerCount = this.mode === 'host' ? this.hostPeers.size : this.clientStateDc?.readyState === 'open' ? 1 : 0
-    const connected =
-      this.mode === 'solo'
-        ? true
-        : this.mode === 'host'
-          ? true
-          : this.clientStateDc?.readyState === 'open' && this.localPlayerId >= 0
+    const connected = this.mode === 'solo' || this.mode === 'host'
+      ? true
+      : this.clientStateDc?.readyState === 'open' && this.localPlayerId >= 0
+    out.mode = this.mode
+    out.room = this.room
+    out.signal = this.signal
+    out.peerId = this.peerId
+    out.localPlayerId = this.localPlayerId
+    out.connected = connected
+    out.peerCount = peerCount
+    out.iceState = this.iceState
+    out.dataChannelState = this.dataChannelState
+    out.snapshotsSent = this.snapshotsSent
+    out.snapshotsReceived = this.snapshotsReceived
+    out.inputsSent = this.inputsSent
+    out.inputsReceived = this.inputsReceived
+    out.worldEventsSent = this.worldEventsSent
+    out.worldEventsReceived = this.worldEventsReceived
+    return out
+  }
 
-    return {
-      mode: this.mode,
-      room: this.room,
-      signal: this.signal,
-      peerId: this.peerId,
-      localPlayerId: this.localPlayerId,
-      connected,
-      peerCount,
-      iceState: this.iceState,
-      dataChannelState: this.dataChannelState,
-      snapshotsSent: this.snapshotsSent,
-      snapshotsReceived: this.snapshotsReceived,
-      inputsSent: this.inputsSent,
-      inputsReceived: this.inputsReceived,
-    }
+  getStatus(): NetStatus {
+    return this.fillStatus({
+      mode: this.mode, room: this.room, signal: this.signal, peerId: this.peerId, localPlayerId: this.localPlayerId,
+      connected: false, peerCount: 0, iceState: this.iceState, dataChannelState: this.dataChannelState,
+      snapshotsSent: 0, snapshotsReceived: 0, inputsSent: 0, inputsReceived: 0, worldEventsSent: 0, worldEventsReceived: 0,
+    })
   }
 
   private sendJoin(): void {
-    this.signaling?.send({
-      room: this.room,
-      from: this.peerId,
-      to: '*',
-      kind: 'join',
-    })
+    this.signaling?.send({ room: this.room, from: this.peerId, to: '*', kind: 'join' })
   }
 
   private allocatePlayerSlot(): number | null {
@@ -217,7 +218,6 @@ export class P2PNet {
 
   private async handleSignal(msg: SignalEnvelope): Promise<void> {
     if (this.disposed) return
-
     if (this.mode === 'host') {
       if (msg.kind === 'join') {
         if (this.hostPeers.has(msg.from)) return
@@ -226,18 +226,15 @@ export class P2PNet {
         await this.acceptClientPeer(msg.from, playerId)
       } else if (msg.kind === 'answer') {
         const slot = this.hostPeers.get(msg.from)
-        if (!slot) return
-        await slot.pc.setRemoteDescription(msg.payload as RTCSessionDescriptionInit)
+        if (slot) await slot.pc.setRemoteDescription(msg.payload as RTCSessionDescriptionInit)
       } else if (msg.kind === 'ice') {
         const slot = this.hostPeers.get(msg.from)
-        if (!slot || !msg.payload) return
-        await slot.pc.addIceCandidate(msg.payload as RTCIceCandidateInit)
+        if (slot && msg.payload) await slot.pc.addIceCandidate(msg.payload as RTCIceCandidateInit)
       } else if (msg.kind === 'leave') {
         this.dropHostPeer(msg.from)
       }
       return
     }
-
     if (this.mode === 'client') {
       if (msg.kind === 'offer') {
         if (this.clientHostId && this.clientHostId !== msg.from) return
@@ -248,8 +245,7 @@ export class P2PNet {
         }
         await this.handleHostOffer(msg.from, msg.payload as RTCSessionDescriptionInit)
       } else if (msg.kind === 'ice') {
-        if (!this.clientPc || !msg.payload) return
-        await this.clientPc.addIceCandidate(msg.payload as RTCIceCandidateInit)
+        if (this.clientPc && msg.payload) await this.clientPc.addIceCandidate(msg.payload as RTCIceCandidateInit)
       }
     }
   }
@@ -259,28 +255,12 @@ export class P2PNet {
     const stateDc = pc.createDataChannel('state', { ordered: false, maxRetransmits: 0 })
     stateDc.binaryType = 'arraybuffer'
     const controlDc = pc.createDataChannel('control', { ordered: true })
-
-    const slot: HostPeerSlot = {
-      peerId: remotePeerId,
-      playerId,
-      pc,
-      stateDc,
-      controlDc,
-      lastInputSeq: 0,
-    }
+    const slot: HostPeerSlot = { peerId: remotePeerId, playerId, pc, stateDc, controlDc, lastInputSeq: 0 }
     this.hostPeers.set(remotePeerId, slot)
 
     pc.onicecandidate = (ev) => {
-      if (!ev.candidate) return
-      this.signaling?.send({
-        room: this.room,
-        from: this.peerId,
-        to: remotePeerId,
-        kind: 'ice',
-        payload: ev.candidate.toJSON(),
-      })
+      if (ev.candidate) this.signaling?.send({ room: this.room, from: this.peerId, to: remotePeerId, kind: 'ice', payload: ev.candidate.toJSON() })
     }
-
     pc.oniceconnectionstatechange = () => {
       this.iceState = pc.iceConnectionState
       if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed' || pc.iceConnectionState === 'disconnected') {
@@ -288,7 +268,6 @@ export class P2PNet {
       }
       this.callbacks.onStatusChange?.()
     }
-
     controlDc.onopen = () => {
       controlDc.send(JSON.stringify({ type: 'assign', playerId }))
       this.updateHostDcState()
@@ -296,7 +275,6 @@ export class P2PNet {
       this.callbacks.onStatusChange?.()
     }
     controlDc.onclose = () => this.updateHostDcState()
-
     stateDc.onopen = () => {
       this.updateHostDcState()
       this.callbacks.onStatusChange?.()
@@ -315,13 +293,7 @@ export class P2PNet {
 
     const offer = await pc.createOffer()
     await pc.setLocalDescription(offer)
-    this.signaling?.send({
-      room: this.room,
-      from: this.peerId,
-      to: remotePeerId,
-      kind: 'offer',
-      payload: pc.localDescription?.toJSON(),
-    })
+    this.signaling?.send({ room: this.room, from: this.peerId, to: remotePeerId, kind: 'offer', payload: pc.localDescription?.toJSON() })
   }
 
   private updateHostDcState(): void {
@@ -348,42 +320,24 @@ export class P2PNet {
   private async handleHostOffer(hostPeerId: string, offer: RTCSessionDescriptionInit): Promise<void> {
     const pc = new RTCPeerConnection(this.rtcConfig)
     this.clientPc = pc
-
     pc.onicecandidate = (ev) => {
-      if (!ev.candidate) return
-      this.signaling?.send({
-        room: this.room,
-        from: this.peerId,
-        to: hostPeerId,
-        kind: 'ice',
-        payload: ev.candidate.toJSON(),
-      })
+      if (ev.candidate) this.signaling?.send({ room: this.room, from: this.peerId, to: hostPeerId, kind: 'ice', payload: ev.candidate.toJSON() })
     }
-
     pc.oniceconnectionstatechange = () => {
       this.iceState = pc.iceConnectionState
       this.callbacks.onStatusChange?.()
     }
-
     pc.ondatachannel = (ev) => {
       const dc = ev.channel
       if (dc.label === 'state') {
         dc.binaryType = 'arraybuffer'
         this.clientStateDc = dc
-        dc.onopen = () => {
-          this.dataChannelState = 'open'
-          this.callbacks.onStatusChange?.()
-        }
-        dc.onclose = () => {
-          this.dataChannelState = 'closed'
-          this.callbacks.onStatusChange?.()
-        }
+        dc.onopen = () => { this.dataChannelState = 'open'; this.callbacks.onStatusChange?.() }
+        dc.onclose = () => { this.dataChannelState = 'closed'; this.callbacks.onStatusChange?.() }
         dc.onmessage = (msg: MessageEvent<ArrayBuffer>) => {
-          if (!(msg.data instanceof ArrayBuffer)) return
-          if (msg.data.byteLength % 4 !== 0) return
-          const floats = new Float32Array(msg.data)
+          if (!(msg.data instanceof ArrayBuffer) || msg.data.byteLength % 4 !== 0) return
           this.snapshotsReceived++
-          this.callbacks.onSnapshot?.(floats)
+          this.callbacks.onSnapshot?.(new Float32Array(msg.data))
         }
       } else if (dc.label === 'control') {
         this.clientControlDc = dc
@@ -394,6 +348,15 @@ export class P2PNet {
               this.localPlayerId = data.playerId
               this.callbacks.onAssignedPlayer?.(data.playerId)
               this.callbacks.onStatusChange?.()
+            } else if (
+              data.type === 'lamp_damaged' || data.type === 'lamp_broken' || data.type === 'lamp_repaired' ||
+              data.type === 'hydrant_burst' || data.type === 'hydrant_repaired' ||
+              data.type === 'bench_broken' || data.type === 'bench_repaired' ||
+              data.type === 'curb_scrape' || data.type === 'shot_fired' ||
+              data.type === 'crash_hit' || data.type === 'spark' || data.type === 'time_changed'
+            ) {
+              this.worldEventsReceived++
+              this.callbacks.onWorldEvent?.(data as WorldEvent)
             }
           } catch {
             // Ignore malformed control messages.
@@ -405,13 +368,7 @@ export class P2PNet {
     await pc.setRemoteDescription(offer)
     const answer = await pc.createAnswer()
     await pc.setLocalDescription(answer)
-    this.signaling?.send({
-      room: this.room,
-      from: this.peerId,
-      to: hostPeerId,
-      kind: 'answer',
-      payload: pc.localDescription?.toJSON(),
-    })
+    this.signaling?.send({ room: this.room, from: this.peerId, to: hostPeerId, kind: 'answer', payload: pc.localDescription?.toJSON() })
   }
 
   broadcastSnapshot(bytes: ArrayBuffer): void {
@@ -424,12 +381,22 @@ export class P2PNet {
     }
   }
 
+  broadcastWorldEvent(ev: WorldEvent): void {
+    if (this.mode !== 'host' || this.disposed) return
+    const raw = JSON.stringify(ev)
+    for (const slot of this.hostPeers.values()) {
+      if (slot.controlDc.readyState === 'open') {
+        slot.controlDc.send(raw)
+        this.worldEventsSent++
+      }
+    }
+  }
+
   sendInput(inputBits: number): void {
     if (this.mode !== 'client' || this.disposed) return
     if (!this.clientStateDc || this.clientStateDc.readyState !== 'open') return
     this.clientInputSeq++
-    const pkt = new Uint32Array([this.clientInputSeq >>> 0, inputBits >>> 0])
-    this.clientStateDc.send(pkt.buffer)
+    this.clientStateDc.send(new Uint32Array([this.clientInputSeq >>> 0, inputBits >>> 0]).buffer)
     this.inputsSent++
   }
 
@@ -441,16 +408,9 @@ export class P2PNet {
       this.joinTimer = null
     }
     if (this.mode === 'client' && this.clientHostId) {
-      this.signaling?.send({
-        room: this.room,
-        from: this.peerId,
-        to: this.clientHostId,
-        kind: 'leave',
-      })
+      this.signaling?.send({ room: this.room, from: this.peerId, to: this.clientHostId, kind: 'leave' })
     }
-    for (const key of Array.from(this.hostPeers.keys())) {
-      this.dropHostPeer(key)
-    }
+    for (const key of Array.from(this.hostPeers.keys())) this.dropHostPeer(key)
     try { this.clientStateDc?.close() } catch { /* noop */ }
     try { this.clientControlDc?.close() } catch { /* noop */ }
     try { this.clientPc?.close() } catch { /* noop */ }

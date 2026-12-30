@@ -33,19 +33,19 @@ $simDir = Join-Path $repoRoot "sim"
 $webDir = Join-Path $repoRoot "web"
 $wasmOut = Join-Path $webDir "public\sim.wasm"
 $fetchScript = Join-Path $repoRoot "assets\scripts\fetch_cc0_assets.mjs"
-$carScript = Join-Path $repoRoot "assets\scripts\build_sports_car.py"
-$carGlbOut = Join-Path $webDir "public\assets\sports_car.glb"
+$assetsScript = Join-Path $repoRoot "assets\scripts\build_all_assets.py"
+$assetsOutDir = Join-Path $webDir "public\assets"
 $maxWasmBytes = 512 * 1024
 
 New-Item -ItemType Directory -Path (Split-Path $wasmOut -Parent) -Force | Out-Null
-New-Item -ItemType Directory -Path (Split-Path $carGlbOut -Parent) -Force | Out-Null
+New-Item -ItemType Directory -Path $assetsOutDir -Force | Out-Null
 
 Invoke-Step "1/12 Fetch/verify CC0 assets & HDRIs (manifest)" {
     node $fetchScript
 }
 
-Invoke-Step "2/12 Headless Blender build (sports_car.glb)" {
-    & $blenderExe --background --factory-startup --python-exit-code 1 --python $carScript -- --out $carGlbOut
+Invoke-Step "2/12 Headless Blender build (all assets -> GLB)" {
+    & $blenderExe --background --factory-startup --python-exit-code 1 --python $assetsScript -- --out-dir $assetsOutDir
 }
 
 Push-Location $webDir

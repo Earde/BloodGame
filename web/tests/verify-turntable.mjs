@@ -13,7 +13,7 @@ import {
 
 const REPO_ROOT = path.resolve(WEB_ROOT, '..')
 const BUDGETS_PATH = path.join(REPO_ROOT, 'assets', 'asset-budgets.json')
-const DEFAULT_ENV = './assets/env/belfast_sunset_puresky_1k.hdr'
+const DEFAULT_ENV = './assets/env/qwantani_sunset_puresky_1k.hdr'
 const VIEWS = [
   { key: 'front34', label: 'Front 3/4' },
   { key: 'side', label: 'Side Profile (Ground Contact)' },
@@ -21,13 +21,27 @@ const VIEWS = [
   { key: 'top34', label: 'Elevated Top 3/4' },
 ]
 
+function parseAssetFilter(argv) {
+  const idx = argv.indexOf('--asset')
+  if (idx === -1 || !argv[idx + 1]) return null
+  return new Set(
+    argv[idx + 1]
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  )
+}
+
 async function main() {
   assert(fs.existsSync(path.join(DIST_DIR, 'turntable.html')), `Missing built turntable.html at ${DIST_DIR}`)
   assert(fs.existsSync(BUDGETS_PATH), `Missing asset budgets config at ${BUDGETS_PATH}`)
 
   const budgetCfg = JSON.parse(fs.readFileSync(BUDGETS_PATH, 'utf8'))
-  const assets = budgetCfg.assets || []
-  assert(assets.length > 0, 'No assets registered in assets/asset-budgets.json')
+  const allAssets = budgetCfg.assets || []
+  assert(allAssets.length > 0, 'No assets registered in assets/asset-budgets.json')
+  const assetFilter = parseAssetFilter(process.argv.slice(2))
+  const assets = assetFilter ? allAssets.filter((a) => assetFilter.has(a.file)) : allAssets
+  assert(assets.length > 0, 'No matching assets for --asset filter')
 
   const outRoot = path.join(ARTIFACTS_DIR, 'turntables')
   fs.mkdirSync(outRoot, { recursive: true })
@@ -81,7 +95,7 @@ async function main() {
           cols: 2,
           tileWidth: 640,
           tileHeight: 360,
-          title: `HDRI Studio Turntable · ${asset.file} (${stats.triangles} tris, env: belfast_sunset_puresky_1k.hdr)`,
+          title: `HDRI Studio Turntable · ${asset.file} (${stats.triangles} tris, env: qwantani_sunset_puresky_1k.hdr)`,
         })
 
         results.push({
@@ -112,12 +126,15 @@ async function main() {
   const summary = {
     ok: !hadFailure,
     env: DEFAULT_ENV,
+    filtered: Boolean(assetFilter),
     assetCount: results.length,
     passed: results.filter((r) => r.ok).length,
     failed: results.filter((r) => !r.ok).length,
     results,
   }
-  fs.writeFileSync(path.join(outRoot, 'turntable-summary.json'), JSON.stringify(summary, null, 2))
+  if (!assetFilter) {
+    fs.writeFileSync(path.join(outRoot, 'turntable-summary.json'), JSON.stringify(summary, null, 2))
+  }
   console.log(JSON.stringify(summary, null, 2))
 
   if (hadFailure) {
