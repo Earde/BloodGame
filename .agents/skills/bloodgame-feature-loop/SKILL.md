@@ -1,11 +1,11 @@
 ---
 name: bloodgame-feature-loop
-description: End-to-end 5-stage Top-1% feature delivery and polish loop for BloodGame (Loop v2.1: Spec with Living World Matrix, Build with CC0/HDRI Turntable Gate, 12-Step Technical Gate, Fresh-Context Reference-Anchored Triple Critics, Max-3-Round Polish Loop). Use whenever building, upgrading, or polishing any gameplay, rendering, asset, HUD, audio, or multiplayer feature in BloodGame.
+description: End-to-end 5-stage Top-1% feature delivery and polish loop for BloodGame (Loop v2.2: Spec + Living World Matrix, Stage 1.5 Turntable-First Asset & Look-Dev Gate, Build with zero-slop VFX & strict guards, 12-Step Technical Gate, Fresh-Context Reference-Anchored Triple Critics, Max-3-Round Polish Loop). Use whenever building, upgrading, or polishing any gameplay, rendering, asset, HUD, audio, or multiplayer feature in BloodGame.
 ---
 
-# BloodGame — Loop v2.1: 5-Stage Deep-Craft Triple-Critic Feature Loop
+# BloodGame — Loop v2.2: Deep-Craft Visual-First Triple-Critic Feature Loop
 
-Follow these 5 stages in exact order. **Never skip Stage 1 or Stage 4. Never self-grade.**
+Follow these stages in exact order. **Never skip Stage 1, Stage 1.5, or Stage 4. Never self-grade.**
 
 ## Stage 1 — Feature Spec & Living World Matrix (`docs/features/<slug>.md`)
 1. Read `docs/references/*.jpg` (all 3 approved Top-1% visual benchmarks), `docs/ART_BIBLE.md`, `docs/LIVING_WORLD.md`, `docs/QUALITY_BAR.md`, `docs/PERFORMANCE_BUDGETS.md`, and `docs/features/_TEMPLATE.md`.
@@ -22,24 +22,28 @@ Follow these 5 stages in exact order. **Never skip Stage 1 or Stage 4. Never sel
    - Verification pack (Blood invariants + turntable assets + Playwright scenario angles + exact **6-frame state-transition filmstrip**)
 3. Set status to `In Build`.
 
+## Stage 1.5 — Visual Asset & Look-Dev Turntable Gate (BEFORE Coding!)
+1. Read `.agents/skills/bloodgame-art-asset/SKILL.md` and `docs/ART_BIBLE.md` §5.1.
+2. Shortlist **top-quality** artist-made CC0/CC-BY models (real PBR bark/foliage/trim, detailed vehicles with sculpted lights/brakes/diffusers), HDRIs (cloudy pure-sky for sunset), and crisp PBR texture sets in `assets/manifest.json`.
+3. Fetch (`node assets/scripts/fetch_cc0_assets.mjs`), normalize in headless Blender 5.3, register every `.glb` in `assets/asset-budgets.json`, and run `verify-assets.mjs` + `verify-turntable.mjs`.
+4. **Visually inspect ALL `web/test-artifacts/turntables/*.png` via `read_file` BEFORE writing any `sim/` or `web/src/` code.** Reject/replace weak silhouettes, cartoon trunks, missing brakes/lights, or bad grounding immediately.
+
 ## Stage 2 — Build (Vertical, Complete, Blood-First)
 Execute in clean dependency order:
-1. **Assets, PBR & HDRI** (read `.agents/skills/bloodgame-art-asset/SKILL.md`):
-   - **Never** blind-`bmesh` sculpt hero vehicles, characters, or organic foliage.
-   - Register CC0 HDRIs, PBR sets, and artist-made 3D models in `assets/manifest.json` and run `node assets/scripts/fetch_cc0_assets.mjs`.
-   - Normalize/upgrade via headless Blender 5.3, register every `.glb` in `assets/asset-budgets.json`, and verify on the standalone **HDRI Studio Turntable** (`web/test-artifacts/turntables/<asset>.png`).
-2. **Blood Brain (`sim/sim.blood` & `sim/sim_tests.blood`)**:
-   - Implement simulation rules, edge cases, camera dynamics, snapshot serialization, and deterministic audio/FX event hooks in Blood.
+1. **Blood Brain (`sim/sim.blood` & `sim/sim_tests.blood`)**:
+   - Implement simulation rules, edge cases, camera dynamics, snapshot serialization (shared `SNAPSHOT_FLOATS` incl. `sim_root`), and deterministic audio/FX event hooks in Blood.
+   - Zero static polish props — every roadside/playable prop is interactive/destructible + repairable.
    - Keep hot tick + snapshot write/apply allocation-free (`@budget(max_heap_allocs: 0)`).
    - Write unit tests covering happy path, determinism, edge cases, and snapshot round-trip.
-3. **Dumb Projector (`web/src/`)**:
-   - Read flat WASM buffers and project into pre-allocated `THREE.InstancedMesh` pools + HDRI/PMREM lighting + selective bloom + Web Audio SFX playback + clean Vice Coast HUD.
+2. **Dumb Projector (`web/src/`)**:
+   - Read flat WASM buffers via cached views and project into pre-allocated `THREE.InstancedMesh` pools using shared `POOL_CAP` constants (never silently drop instances!).
+   - Follow `docs/ART_BIBLE.md` §5.1: cloudy HDRI `scene.background` + PMREM IBL, texel-snapped tight shadows + contact AO on all presets, `luminanceThreshold >= 1.50` bloom, pinpoint `THREE.Points` night stars, organic VFX textures (no opaque water balls, no square puddles, no curb-clipping headlight planes).
+   - Single Client SFX path (`skipDiscreteEvents = true` on `audio.updateFromTelemetry`), distinct typed `control` events, dispose raw HDRIs after PMREM bake & GLB textures on unload, zero per-frame allocations in `renderFrame()`.
    - **Zero gameplay or physics logic in TypeScript.**
-   - Respect `low` / `medium` / `high` presets (`docs/PERFORMANCE_BUDGETS.md`) and `.dispose()` resources cleanly.
-4. **Feature Playwright Scenario (`web/tests/scenarios/<NN>-<slug>.mjs`)**:
-   - Import shared helpers (`loadPerfBudgets`, `createFilmstrip`, `createBaselineCompare`, `assert`) from `../lib/harness.mjs`.
+3. **Feature Playwright Scenario (`web/tests/scenarios/<NN>-<slug>.mjs`)**:
+   - Import shared helpers (`loadPerfBudgets`, `createFilmstrip`, `createBaselineCompare`, `assert`, `assertDeltaGreater`) from `../lib/harness.mjs`.
    - Produce `01-hero-3quarter.png`, `02-closeup-detail.png`, `03-overview.png`, `04-filmstrip.png` (6 labeled frames across motion/transitions/VFX), and `05-baseline-compare.png` (if a baseline exists).
-   - Assert real gameplay/audio/budget deltas and `0` console/page/request errors.
+   - Assert real relative delta VFX/gameplay/audio/budget checks (`assertDeltaGreater`) and `0` console/page/request errors.
 
 ## Stage 3 — Technical Gate (12 Steps)
 Run the single fail-fast verification pipeline from the repo root:

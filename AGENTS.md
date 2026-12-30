@@ -1,4 +1,4 @@
-# BloodGame — Agent Guide (Loop v2.1)
+# BloodGame — Agent Guide (Loop v2.2)
 
 ## Architecture: Blood Brain + Dumb Three.js Projector + P2P Listen-Server + Reference-Anchored Stylized PBR
 
@@ -74,7 +74,7 @@ Fail-fast pipeline:
 
 ## Clean-Slate Benchmark Workflow
 
-Start every disposable Loop v2.1 experiment cleanly from the permanent baseline tag (`loop-v2.1-core`):
+Start every disposable Loop v2.2 experiment cleanly from the permanent baseline tag (`loop-v2.2-core`):
 
 ```powershell
 pwsh -File scripts/new-loop-experiment.ps1 -Name vice-coast-slice
@@ -86,11 +86,12 @@ Keep loop improvements (`docs/`, `.agents/skills/`, `verify.ps1`, `web/tests/`) 
 npm --prefix web run baseline:update
 ```
 
-## Mandatory 5-Stage Feature Loop (v2.1) & Zero Self-Grading Rule
+## Mandatory Visual-First Feature Loop (v2.2) & Zero Self-Grading Rule
 
 Every feature or visual upgrade **must** run through [.agents/skills/bloodgame-feature-loop/SKILL.md](.agents/skills/bloodgame-feature-loop/SKILL.md):
 1. **Spec + Living World Matrix** (`docs/features/<NN>-<slug>.md`; decompose multi-system features into deep vertical sub-slices)
-2. **Build** (CC0/CC-BY Manifest + Turntable -> Blood Living World Brain + tests -> Dumb Projector + Web Audio -> State-Transition Scenario + 6-frame filmstrip)
+1.5. **Visual Asset & Look-Dev Turntable Gate** (shortlist high-craft CC0/CC-BY models & cloudy HDRIs -> Blender normalize -> `verify-assets.mjs` + `verify-turntable.mjs` -> inspect ALL turntables via `read_file` *before* writing code!)
+2. **Build** (Blood Living World Brain + tests -> Dumb Projector w/ shared `POOL_CAP`s, zero-slop VFX & single Client SFX path -> State-Transition Scenario w/ `assertDeltaGreater` + 6-frame filmstrip)
 3. **Technical Gate** (`pwsh -File verify.ps1` exits `0` across all 12 steps)
 4. **Independent Fresh-Context TRIPLE Critics** ([docs/CRITIC_RUBRIC.md](docs/CRITIC_RUBRIC.md)) — **NEVER self-grade.** Parallel subagents: (1) Visual Director Critic (reads ALL 3 `docs/references/*.jpg` **first** + turntables + gameplay PNGs), (2) Gameplay & Architecture Critic, (3) Living World & Interactivity Critic. Pass gate: ALL 3 return `averageScore >= 8.0`, no dimension `< 7`, `criticalDefects: []`.
 5. **Polish Loop (max 3 rounds)** — fix all cited defects, re-run `verify.ps1`, re-invoke 3 brand-new fresh Critics. Escalate after 3 failed rounds.

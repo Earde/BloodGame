@@ -3,6 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { validateBytes } from 'gltf-validator'
 import { NodeIO } from '@gltf-transform/core'
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const webRoot = path.resolve(__dirname, '..')
@@ -34,7 +35,7 @@ function transformPoint(m, x, y, z) {
 async function main() {
   assert(fs.existsSync(budgetsPath), `Missing ${budgetsPath}`)
   const config = JSON.parse(fs.readFileSync(budgetsPath, 'utf8'))
-  const io = new NodeIO()
+  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS)
   const results = []
 
   for (const spec of config.assets) {
@@ -79,11 +80,9 @@ async function main() {
     }
 
     const nodes = root.listNodes()
-    const visitedMeshes = new Set()
     for (const node of nodes) {
       const mesh = node.getMesh()
       if (!mesh) continue
-      visitedMeshes.add(mesh)
       const worldMat = node.getWorldMatrix()
       for (const prim of mesh.listPrimitives()) {
         const pos = prim.getAttribute('POSITION')

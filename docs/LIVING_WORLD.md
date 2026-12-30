@@ -56,3 +56,11 @@ No Living World feature passes verification unless its Playwright scenario prove
 - Unit tests in `sim/sim_tests.blood` covering every state transition, edge case, recovery cooldown, and Host → Client snapshot round-trip.
 - A **6-frame labeled filmstrip** (`04-filmstrip.png`) visually proving state progression across time (e.g., Day OFF → Night ON → Shoot/Ram → Falling/Broken → Repairing → Repaired & Re-lit).
 - Deterministic telemetry & Web Audio SFX counter assertions matching every triggered interaction.
+
+## 6. Loop v2.2 Core Invariants (Learned from Slice 1)
+
+1. **No static polish props:** Never introduce unreactive dummy props (e.g., static bollards, crates, or barriers) during build or polish. Every placed roadside/playable prop MUST be interactive/destructible + repairable — or omitted.
+2. **Shared pool-cap parity:** Every `THREE.InstancedMesh` pool MUST share one `POOL_CAP` constant between `makePool(..., POOL_CAP)` and its write guard (`if (idx < POOL_CAP)`) so zero instances are silently dropped.
+3. **Single Client SFX path + distinct typed events:** Clients play discrete one-shot SFX **solely** from reliable `control` channel events (`skipDiscreteEvents = true` inside `audio.updateFromTelemetry()`), calling `audio.syncCounters()` on first snapshot (zero double-SFX!). Emit distinct typed events per prop class (never conflate `lamp_repaired` with `hydrant_repaired`/`prop_repaired`).
+4. **Relative delta assertions:** P2P and scenario VFX checks MUST use `assertDeltaGreater(after, baseline, minDelta, label)` from `web/tests/lib/harness.mjs` — never static constants lower than the idle baseline count.
+5. **Resource hygiene & zero-alloc render loop:** Dispose raw equirectangular HDRIs immediately after `pmrem.fromEquirectangular(...)`, dispose embedded GLB texture maps on `beforeunload`, pre-allocate `THREE.Color`/vector/status temporaries, and cache WASM `Float32Array` views keyed on `memory.buffer`.

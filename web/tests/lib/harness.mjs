@@ -32,6 +32,14 @@ export function assert(cond, msg) {
   if (!cond) throw new Error(`ASSERTION FAILED: ${msg}`)
 }
 
+export function assertDeltaGreater(after, baseline, minDelta, label) {
+  const delta = after - baseline
+  assert(
+    delta >= minDelta,
+    `${label}: expected delta >= ${minDelta} above baseline (${baseline}), got ${after} (delta=${delta})`,
+  )
+}
+
 export function loadPerfBudgets() {
   const budgetPath = path.join(TESTS_DIR, 'perf-budgets.json')
   assert(fs.existsSync(budgetPath), `Missing perf budgets config at ${budgetPath}`)

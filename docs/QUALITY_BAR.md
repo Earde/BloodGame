@@ -58,6 +58,8 @@ Every feature adds or updates:
 ## Quick Checklist Before Invoking Triple Critics
 
 - [ ] `docs/features/<slug>.md` is complete (incl. Living World Depth Matrix) and up to date
+- [ ] All `.glb` assets visually passed the **Stage 1.5 HDRI Studio Turntable Gate** before coding
+- [ ] Shared `POOL_CAP` constants, single Client SFX path (zero double-SFX), zero static polish props, and zero-alloc `renderFrame()` checked
 - [ ] `pwsh -File verify.ps1` exited `0` (all 12 steps green)
 - [ ] Both `high` and `low` preset behavior checked (once presets exist)
 - [ ] All PNGs (incl. state-transition filmstrip & turntables) exist in `web/test-artifacts/` and are ready for independent review

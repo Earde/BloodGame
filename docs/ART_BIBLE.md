@@ -83,3 +83,17 @@ Any of the following is unacceptable and must be rejected by the Visual Director
 8. **Unreadable or cluttered HUD/UI** (low contrast text, overlapping debug walls obscuring the hero vehicle, cheap unstyled system text).
 9. **Heading / camera / control mismatch** (headlights on the wrong end, car sliding sideways unnaturally, camera clipping through walls or blocking the action).
 10. **Zero programmer-art / zero blind `bmesh` hero sculpting** (hero vehicles, characters, or organic foliage built by stacking raw boxes/cylinders in Python instead of using artist-made CC0 3D models + PBR textures & HDRIs).
+
+### 5.1 Mandatory Visual Craft & Look-Dev Standards (Loop v2.2)
+
+Lessons locked into the Loop Core after Slice 1:
+
+1. **Turntable-First Asset Gate (Stage 1.5):** Every hero vehicle, foliage, prop, and landmark `.glb` MUST pass `verify-assets.mjs` **and** be visually inspected on the HDRI Studio Turntable (`web/test-artifacts/turntables/*.png`) *before* writing simulation or rendering code. Immediately reject smooth plastic noodle trunks, untextured foliage, or bland vehicles lacking lights/diffusers/brakes.
+2. **Silky Shadows & Ground Contact AO:** Directional shadow camera frustums MUST stay tightly fitted and texel-snapped around the local player (`±22–26m`, `bias=-0.00025`, `normalBias=0.015`, `2048` `PCFSoftShadowMap` on `high` / `1024` `PCFShadowMap` on `medium`) — zero staircase shadow aliasing beside vehicles. Render baked/radial ground contact AO under every vehicle on **all** presets (`low`, `medium`, `high`).
+3. **Real Cloudy Sky, Pinpoint Stars & Seamless Horizon:** Golden Hour/Day skies use real cloudy pure-sky HDRI backgrounds (`scene.background`) paired with PMREM IBL — never flat gradient bands. Night skies use crisp `1–2px` `THREE.Points` pinpoint stars (`sizeAttenuation: false`) — never `floor()` block grids or oversized blurry circles. Ocean/park planes extend far past fog and blend seamlessly to the horizon with zero hard rectangular corners.
+4. **Specular & Selective Bloom Discipline:** Keep `BloomEffect` `luminanceThreshold >= 1.50` so sunlight on clearcoat paint or alloy rims **never** clips into blown-out white-pink patches. Drive only intentional HDR emissives (taillights, brake lights, headlights, amber streetlamp bulbs, neon) above threshold.
+5. **Zero Programmer-Art VFX:**
+   - **Puddles & Light Pools:** Organic feathered radial alpha textures clamped cleanly to the supporting surface (never hard-edged rectangular quads overhanging curbs).
+   - **Water Geysers:** Elongated translucent spray streaks + soft radial mist plumes anchored directly at the sheared nozzle (never opaque solid spheres).
+   - **Drift Smoke & Skid Marks:** Soft billowing multi-lobe alpha plumes spawned from rear tires only on real slip/braking + fading dark rubber skid marks on asphalt.
+   - **Headlight Beams:** Road-clamped shader falloff beams that never slice through raised curbs onto sidewalks or beaches.
