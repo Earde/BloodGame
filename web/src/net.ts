@@ -90,17 +90,8 @@ interface HostPeerSlot {
 }
 
 export type WorldEvent =
-  | { type: 'lamp_damaged'; seq: number }
-  | { type: 'lamp_broken'; seq: number }
-  | { type: 'lamp_repaired'; seq: number }
-  | { type: 'hydrant_burst'; seq: number }
-  | { type: 'hydrant_repaired'; seq: number }
-  | { type: 'bench_broken'; seq: number }
-  | { type: 'bench_repaired'; seq: number }
-  | { type: 'curb_scrape'; seq: number }
-  | { type: 'shot_fired'; seq: number }
-  | { type: 'crash_hit'; seq: number }
-  | { type: 'spark'; seq: number }
+  | { type: 'wall_bump'; seq: number }
+  | { type: 'reset'; seq: number }
   | { type: 'time_changed'; timeOfDay: number }
 
 export interface P2PCallbacks {
@@ -128,6 +119,7 @@ export class P2PNet {
   private readonly signaling: SignalingTransport | null = null
   private readonly hostPeers = new Map<string, HostPeerSlot>()
   private readonly usedSlots = new Set<number>([0])
+  private readonly inputBuf = new Uint32Array(2)
   private clientPc: RTCPeerConnection | null = null
   private clientStateDc: RTCDataChannel | null = null
   private clientControlDc: RTCDataChannel | null = null
@@ -196,9 +188,21 @@ export class P2PNet {
 
   getStatus(): NetStatus {
     return this.fillStatus({
-      mode: this.mode, room: this.room, signal: this.signal, peerId: this.peerId, localPlayerId: this.localPlayerId,
-      connected: false, peerCount: 0, iceState: this.iceState, dataChannelState: this.dataChannelState,
-      snapshotsSent: 0, snapshotsReceived: 0, inputsSent: 0, inputsReceived: 0, worldEventsSent: 0, worldEventsReceived: 0,
+      mode: this.mode,
+      room: this.room,
+      signal: this.signal,
+      peerId: this.peerId,
+      localPlayerId: this.localPlayerId,
+      connected: false,
+      peerCount: 0,
+      iceState: this.iceState,
+      dataChannelState: this.dataChannelState,
+      snapshotsSent: 0,
+      snapshotsReceived: 0,
+      inputsSent: 0,
+      inputsReceived: 0,
+      worldEventsSent: 0,
+      worldEventsReceived: 0,
     })
   }
 
@@ -259,7 +263,9 @@ export class P2PNet {
     this.hostPeers.set(remotePeerId, slot)
 
     pc.onicecandidate = (ev) => {
-      if (ev.candidate) this.signaling?.send({ room: this.room, from: this.peerId, to: remotePeerId, kind: 'ice', payload: ev.candidate.toJSON() })
+      if (ev.candidate) {
+        this.signaling?.send({ room: this.room, from: this.peerId, to: remotePeerId, kind: 'ice', payload: ev.candidate.toJSON() })
+      }
     }
     pc.oniceconnectionstatechange = () => {
       this.iceState = pc.iceConnectionState
@@ -321,7 +327,9 @@ export class P2PNet {
     const pc = new RTCPeerConnection(this.rtcConfig)
     this.clientPc = pc
     pc.onicecandidate = (ev) => {
-      if (ev.candidate) this.signaling?.send({ room: this.room, from: this.peerId, to: hostPeerId, kind: 'ice', payload: ev.candidate.toJSON() })
+      if (ev.candidate) {
+        this.signaling?.send({ room: this.room, from: this.peerId, to: hostPeerId, kind: 'ice', payload: ev.candidate.toJSON() })
+      }
     }
     pc.oniceconnectionstatechange = () => {
       this.iceState = pc.iceConnectionState
@@ -343,18 +351,12 @@ export class P2PNet {
         this.clientControlDc = dc
         dc.onmessage = (msg: MessageEvent<string>) => {
           try {
-            const data = JSON.parse(msg.data) as { type: string; playerId?: number }
+            const data = JSON.parse(msg.data) as { type: string; playerId?: number; seq?: number; timeOfDay?: number }
             if (data.type === 'assign' && typeof data.playerId === 'number') {
               this.localPlayerId = data.playerId
               this.callbacks.onAssignedPlayer?.(data.playerId)
               this.callbacks.onStatusChange?.()
-            } else if (
-              data.type === 'lamp_damaged' || data.type === 'lamp_broken' || data.type === 'lamp_repaired' ||
-              data.type === 'hydrant_burst' || data.type === 'hydrant_repaired' ||
-              data.type === 'bench_broken' || data.type === 'bench_repaired' ||
-              data.type === 'curb_scrape' || data.type === 'shot_fired' ||
-              data.type === 'crash_hit' || data.type === 'spark' || data.type === 'time_changed'
-            ) {
+            } else if (data.type === 'wall_bump' || data.type === 'reset' || data.type === 'time_changed') {
               this.worldEventsReceived++
               this.callbacks.onWorldEvent?.(data as WorldEvent)
             }
@@ -396,7 +398,9 @@ export class P2PNet {
     if (this.mode !== 'client' || this.disposed) return
     if (!this.clientStateDc || this.clientStateDc.readyState !== 'open') return
     this.clientInputSeq++
-    this.clientStateDc.send(new Uint32Array([this.clientInputSeq >>> 0, inputBits >>> 0]).buffer)
+    this.inputBuf[0] = this.clientInputSeq >>> 0
+    this.inputBuf[1] = inputBits >>> 0
+    this.clientStateDc.send(this.inputBuf)
     this.inputsSent++
   }
 

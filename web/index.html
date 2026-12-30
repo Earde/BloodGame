@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>BloodGame — Vice Coast v2</title>
+    <title>BloodGame — Core Sandbox v3.0</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23b51118'/%3E%3C/svg%3E" />
     <style>
       * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -45,11 +45,6 @@
         background: rgba(255, 166, 108, 0.26); border-color: rgba(255, 206, 146, 0.72); color: #fff6ea;
         box-shadow: inset 0 0 8px rgba(255, 174, 110, 0.22);
       }
-      #reticle {
-        position: fixed; top: 46%; left: 50%; width: 12px; height: 12px; transform: translate(-50%, -50%);
-        border: 1.5px solid rgba(255, 214, 153, 0.52); border-radius: 50%; pointer-events: none;
-        opacity: 0; transition: opacity 0.2s ease;
-      }
       #perf-pill {
         position: fixed; top: 10px; right: 10px; padding: 3px 8px; border-radius: 6px;
         background: rgba(8, 14, 28, 0.58); border: 1px solid rgba(255, 210, 157, 0.16);
@@ -77,14 +72,10 @@
   </head>
   <body>
     <canvas id="scene"></canvas>
-    <div id="reticle"></div>
     <div id="hud">
-      <div class="hud-brand"><span>VICE COAST</span><span class="hud-badge" id="hud-net">SOLO</span></div>
+      <div class="hud-brand"><span>CORE SANDBOX</span><span class="hud-badge" id="hud-net">SOLO</span></div>
       <div class="hud-grid">
         <span class="hud-k">TIME</span><span class="hud-v" id="hud-time">17:36 · GOLDEN</span>
-        <span class="hud-k">LAMPS</span><span class="hud-v" id="hud-lamps">0 LIT · 0 DOWN</span>
-        <span class="hud-k">HYDRANTS</span><span class="hud-v" id="hud-hydrants">3 OK · 0 JET</span>
-        <span class="hud-k">BENCHES</span><span class="hud-v" id="hud-benches">4 OK · 0 DOWN</span>
         <span class="hud-k">PLAYERS</span><span class="hud-v" id="hud-players">1</span>
       </div>
       <div class="hud-controls-row">
@@ -99,7 +90,7 @@
     </div>
     <div id="perf-pill">0 draws · 60 fps</div>
     <div id="speed-pill"><span id="hud-speed-num">0</span><span id="hud-speed-unit">KM/H</span></div>
-    <div id="controls">WASD Drive · Space / Click Shoot · T Time · M Mute · R Reset</div>
+    <div id="controls">WASD Drive · T Time · M Mute · R Reset</div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

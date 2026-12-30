@@ -40,18 +40,21 @@ $maxWasmBytes = 512 * 1024
 New-Item -ItemType Directory -Path (Split-Path $wasmOut -Parent) -Force | Out-Null
 New-Item -ItemType Directory -Path $assetsOutDir -Force | Out-Null
 
-Invoke-Step "1/12 Fetch/verify CC0 assets & HDRIs (manifest)" {
+Invoke-Step "1/13 Fetch/verify CC0 assets & HDRIs (manifest)" {
     node $fetchScript
 }
 
-Invoke-Step "2/12 Headless Blender build (all assets -> GLB)" {
+Invoke-Step "2/13 Headless Blender build (all assets -> GLB)" {
     & $blenderExe --background --factory-startup --python-exit-code 1 --python $assetsScript -- --out-dir $assetsOutDir
 }
 
 Push-Location $webDir
 try {
-    Invoke-Step "3/12 glTF asset gate (validator + budgets)" {
+    Invoke-Step "3/13 glTF asset gate (validator + budgets)" {
         node tests/verify-assets.mjs
+    }
+    Invoke-Step "4/13 Dead-resource & shader uniform gate" {
+        node tests/verify-resources.mjs
     }
 } finally {
     Pop-Location
@@ -59,10 +62,10 @@ try {
 
 Push-Location $simDir
 try {
-    Invoke-Step "4/12 blood check (sim)" { blood check }
-    Invoke-Step "5/12 blood lint (sim)" { blood lint }
-    Invoke-Step "6/12 blood test (sim)" { blood test }
-    Invoke-Step "7/12 blood build wasm32 (sim -> web/public/sim.wasm)" {
+    Invoke-Step "5/13 blood check (sim)" { blood check }
+    Invoke-Step "6/13 blood lint (sim)" { blood lint }
+    Invoke-Step "7/13 blood test (sim)" { blood test }
+    Invoke-Step "8/13 blood build wasm32 (sim -> web/public/sim.wasm)" {
         blood build sim.root --target wasm32-unknown-unknown --emit cdylib -o $wasmOut
     }
 } finally {
@@ -80,21 +83,21 @@ if ($wasmSize -ge $maxWasmBytes) {
 
 Push-Location $webDir
 try {
-    Invoke-Step "8/12 npm typecheck & build (web + turntable)" {
+    Invoke-Step "9/13 npm typecheck & build (web + turntable)" {
         npm run typecheck
         if ($LASTEXITCODE -ne 0) { return }
         npm run build
     }
-    Invoke-Step "9/12 HDRI Studio Turntable verification" {
+    Invoke-Step "10/13 HDRI Studio Turntable verification" {
         node tests/verify-turntable.mjs
     }
-    Invoke-Step "10/12 Playwright visual & telemetry verification (solo)" {
+    Invoke-Step "11/13 Playwright visual & telemetry verification (solo)" {
         node tests/verify-visual.mjs
     }
-    Invoke-Step "11/12 Playwright 2-tab P2P WebRTC E2E verification" {
+    Invoke-Step "12/13 Playwright 2-tab P2P WebRTC E2E verification" {
         node tests/verify-p2p.mjs
     }
-    Invoke-Step "12/12 Playwright feature scenarios & filmstrip verification" {
+    Invoke-Step "13/13 Playwright feature scenarios & filmstrip verification" {
         node tests/verify-scenarios.mjs
     }
 } finally {

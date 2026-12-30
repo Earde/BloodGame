@@ -1,4 +1,4 @@
-# BloodGame — Independent Fresh-Context Triple-Critic Rubric (Loop v2.1)
+# BloodGame — Independent Fresh-Context Triple-Critic Rubric (Loop v3.0)
 
 > **HARD RULE — ZERO SELF-GRADING:** The agent that implemented a feature may **NEVER** approve its own work or declare a feature "done." After `pwsh -File verify.ps1` exits `0`, it MUST invoke **three fresh-context read-only subagents** (`TypeName: "research"`) in parallel to act as independent Critics:
 > 1. **Visual Director Critic**
@@ -31,6 +31,7 @@ A review **PASSES** only if **ALL** of the following hold for **all three** Crit
 If **any** Critic returns `FAIL`, the feature enters the **Polish Loop** (max 3 rounds).
 
 ### Automatic `criticalDefects` Triggers (Instant FAIL)
+- **Orphaned/dead assets or dead shader uniforms** failing `web/tests/verify-resources.mjs` (unreferenced `.glb`/`.hdr`/texture files or declared uniforms never read in GLSL).
 - **Any static/non-interactive playable prop** that violates `docs/LIVING_WORLD.md` (e.g., a streetlamp that stays permanently lit in daylight or cannot be broken/repaired).
 - **Any hollow, unenterable fake building shell** anywhere in the world (zero fake buildings ever).
 - **Any cloned/soulless NPC** lacking distinct identity/appearance/reactive behavior when NPCs are part of the feature.
@@ -57,6 +58,10 @@ If **any** Critic returns `FAIL`, the feature enters the **Polish Loop** (max 3 
 - `docs/references/ref-03-street-overview.jpg`
 - `docs/ART_BIBLE.md`
 - `docs/features/<slug>.md` (the active feature spec)
+- **LookDev AOV & Calibration Diagnostics:**
+  - `web/test-artifacts/lookdev/aov-contact-sheet.png` (`reference | beauty | clay | value | roughness`)
+  - `web/test-artifacts/lookdev/05-calibration.png` (LookDev Calibration Spheres)
+  - `web/test-artifacts/lookdev/metrics.json` (`colorEntropyBits`, `dominantColorShare`, `edgeDensity`, `luminanceContrast`)
 - **ALL** HDRI Studio Turntable sheets: `web/test-artifacts/turntables/*.png`
 - **Every** generated gameplay PNG in `web/test-artifacts/`:
   - Solo: `01-start-chase.png`, `02-after-chase.png`, `03-after-side-wheel.png`, `04-after-overview.png`
@@ -79,17 +84,18 @@ If **any** Critic returns `FAIL`, the feature enters the **Polish Loop** (max 3 
 - `AGENTS.md`
 - `docs/QUALITY_BAR.md`
 - `docs/PERFORMANCE_BUDGETS.md`
+- `docs/SHADER_COOKBOOK.md`
 - `web/tests/perf-budgets.json`
 - `assets/manifest.json`
 - `docs/features/<slug>.md`
 - Changed code files in `sim/`, `web/src/`, `assets/scripts/`, `web/tests/`
-- Telemetry JSON reports: `web/test-artifacts/telemetry.json`, `web/test-artifacts/p2p-telemetry.json`, `web/test-artifacts/turntables/turntable-summary.json`, `web/test-artifacts/scenarios-summary.json`, and `web/test-artifacts/scenarios/<name>/report.json`
+- Telemetry JSON reports: `web/test-artifacts/telemetry.json`, `web/test-artifacts/p2p-telemetry.json`, `web/test-artifacts/turntables/turntable-summary.json`, `web/test-artifacts/scenarios-summary.json`, `web/test-artifacts/scenarios/<name>/report.json`, and `web/tests/verify-resources.mjs` pass output
 
 **6 Scoring Dimensions (1–10 each):**
 1. **Blood-First Architecture & Zero TS Logic** — All gameplay/physics/camera/state/audio-triggers live in `sim/`; `web/` is strictly dumb projection, Web Audio playback, and WebRTC transport?
 2. **Simulation Feel, Determinism & Edge Cases** — Fixed-timestep safety, clean clamping/collisions/reset, zero hidden nondeterminism, `@budget(max_heap_allocs: 0)` intact?
 3. **P2P Sync & Convergence** — New state properly serialized in the snapshot ABI, stale packets rejected, Host/Client converge cleanly within `perf-budgets.json`?
-4. **Performance, Asset Pipeline & Preset Budget Compliance** — `sim.wasm < 512 KiB`, draw calls/triangles/VRAM/per-asset sanity caps (`maxSingleAssetBytes` + `assets/asset-budgets.json`, no obsolete 15 MB total cap), culling discipline across presets (`low`/`medium`/`high`), zero blind `bmesh` hero assets, manifest-reproducible assets, zero per-frame JS allocs in render loop, clean `.dispose()` hygiene?
+4. **Performance, Asset Pipeline & Preset Budget Compliance** — `sim.wasm < 512 KiB`, draw calls/triangles/VRAM/per-asset sanity caps (`maxSingleAssetBytes` + `assets/asset-budgets.json`, no obsolete 15 MB total cap), culling discipline across presets (`low`/`medium`/`high`), `verify-resources.mjs` clean (zero orphaned assets, zero dead uniforms), `CSM`/`N8AO`/`LUT3D` preset compliance (`low`: raw ACES; `medium`: 2×1024 CSM + half-res N8AO + LUT3D + SMAA; `high`: 3×2048 CSM + half-res N8AO + Vignette + LUT3D + SMAA), safe `chainOnBeforeCompile` usage (never clobbering CSM's `onBeforeCompile`), zero blind `bmesh` hero assets, manifest-reproducible assets, zero per-frame JS allocs in render loop, clean `.dispose()` hygiene?
 5. **Game Feel & Web Audio Hook Completeness** — Camera dynamics, transitions/VFX hooks, HUD feedback, and deterministic audio event/telemetry hooks present and cleanly wired?
 6. **Test & Scenario Verification Rigor** — Do unit tests, turntable checks, and Playwright scenarios genuinely exercise the feature and catch real bugs (no rubber-stamp assertions, no weakened bars)?
 
@@ -161,6 +167,11 @@ Each Critic MUST return **strict JSON** (no polite hedging, no hand-waving):
 >
 > Then read `docs/ART_BIBLE.md`, `docs/CRITIC_RUBRIC.md`, and the active feature spec `docs/features/<slug>.md`.
 >
+> Then inspect the LookDev AOV contact sheet (`reference | beauty | clay | value | roughness`), calibration spheres, and image metrics:
+> - `c:\Users\EardeBearda\source\repos\BloodGame\web\test-artifacts\lookdev\aov-contact-sheet.png`
+> - `c:\Users\EardeBearda\source\repos\BloodGame\web\test-artifacts\lookdev\05-calibration.png`
+> - `c:\Users\EardeBearda\source\repos\BloodGame\web\test-artifacts\lookdev\metrics.json`
+>
 > Then inspect ALL HDRI Studio Turntable sheets via `read_file`:
 > - `c:\Users\EardeBearda\source\repos\BloodGame\web\test-artifacts\turntables\*.png` [list exact filenames]
 >
@@ -172,12 +183,12 @@ Each Critic MUST return **strict JSON** (no polite hedging, no hand-waving):
 ### Gameplay & Architecture Critic (`TypeName: "research"`, `Role: "Gameplay Architecture Critic"`)
 > You are an independent senior Game Engineer & Systems Architect Critic for BloodGame. Do NOT modify files. Judge ruthlessly — verify claims directly against code, manifest, and JSON telemetry.
 >
-> Read `c:\Users\EardeBearda\source\repos\BloodGame\AGENTS.md`, `docs\QUALITY_BAR.md`, `docs\PERFORMANCE_BUDGETS.md`, `docs\CRITIC_RUBRIC.md`, `web\tests\perf-budgets.json`, `assets\manifest.json`, and `docs\features\<slug>.md`.
+> Read `c:\Users\EardeBearda\source\repos\BloodGame\AGENTS.md`, `docs\QUALITY_BAR.md`, `docs\PERFORMANCE_BUDGETS.md`, `docs\SHADER_COOKBOOK.md`, `docs\CRITIC_RUBRIC.md`, `web\tests\perf-budgets.json`, `assets\manifest.json`, and `docs\features\<slug>.md`.
 >
 > Inspect the changed files: [list exact changed file paths]
-> Inspect telemetry reports: [list telemetry.json, p2p-telemetry.json, turntables/turntable-summary.json, scenarios-summary.json, scenario report.json paths]
+> Inspect telemetry reports: [list telemetry.json, p2p-telemetry.json, turntables/turntable-summary.json, scenarios-summary.json, scenario report.json, and verify-resources.mjs clean status]
 >
-> Verify zero gameplay logic in TS, zero blind bmesh hero assets, zero weakened budgets/tests, real verification coverage, P2P convergence, audio/juice hooks, and preset compliance. Score the 6 Gameplay & Architecture dimensions (1–10). Pass requires averageScore >= 8.0, no dimension < 7, and zero criticalDefects. Return ONLY the strict JSON verdict object defined in `CRITIC_RUBRIC.md`.
+> Verify zero gameplay logic in TS, zero blind bmesh hero assets, zero weakened budgets/tests, `verify-resources.mjs` clean (zero dead assets/uniforms), `CSM`/`N8AO`/`LUT3D` preset compliance, safe `chainOnBeforeCompile` usage, zero per-frame allocations, real verification coverage, P2P convergence, and audio/juice hooks. Score the 6 Gameplay & Architecture dimensions (1–10). Pass requires averageScore >= 8.0, no dimension < 7, and zero criticalDefects. Return ONLY the strict JSON verdict object defined in `CRITIC_RUBRIC.md`.
 
 ### Living World & Interactivity Critic (`TypeName: "research"`, `Role: "Living World Critic"`)
 > You are an independent senior Game Designer & Living-World QA Critic for BloodGame. Do NOT modify files. Judge ruthlessly — reject shallow placeholders, fake unenterable buildings, static props, and unverified state claims.

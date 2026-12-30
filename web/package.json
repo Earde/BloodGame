@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@gltf-transform/extensions": "^4.5.1",
+    "n8ao": "^2.1.2",
     "postprocessing": "^6.39.6",
     "three": "^0.175.0"
   },

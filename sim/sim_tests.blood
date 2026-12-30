@@ -1,16 +1,13 @@
 namespace sim
 
-test "initial scene emits grounded car 10 smart lamps 3 hydrants 4 benches and ocean" {
+test "initial scene emits grounded car flat asphalt track and painted markers with zero legacy props" {
     let w = World.new(42u32)
     let count = w.instance_count()
-    assert count >= 70u64
+    assert count >= 30u64
 
     let car_count: u64 = 0u64
-    let lamp_count: u64 = 0u64
-    let hydrant_count: u64 = 0u64
-    let bench_count: u64 = 0u64
-    let cliff_count: u64 = 0u64
-    let ocean_count: u64 = 0u64
+    let road_count: u64 = 0u64
+    let box_count: u64 = 0u64
     let i: u64 = 0u64
     while i < count {
         let base = i * INSTANCE_STRIDE
@@ -18,437 +15,253 @@ test "initial scene emits grounded car 10 smart lamps 3 hydrants 4 benches and o
         if kind == MESH_CAR {
             assert std.f32.abs(w.instances[base + 2u64]) < 0.001f32
             car_count += 1u64
-        } else if kind == MESH_LAMP_POLE {
-            lamp_count += 1u64
-        } else if kind == MESH_HYDRANT {
-            hydrant_count += 1u64
-        } else if kind == MESH_BENCH {
-            bench_count += 1u64
-        } else if kind == MESH_CLIFF {
-            cliff_count += 1u64
-        } else if kind == MESH_OCEAN {
-            ocean_count += 1u64
+        } else if kind == MESH_ROAD {
+            road_count += 1u64
+        } else if kind == MESH_BOX {
+            box_count += 1u64
+        } else {
+            assert false
         }
         i += 1u64
     }
     assert car_count == 1u64
-    assert lamp_count == NUM_LAMPS
-    assert hydrant_count == NUM_HYDRANTS
-    assert bench_count == NUM_BENCHES
-    assert cliff_count >= 3u64
-    assert ocean_count == 1u64
+    assert road_count == 1u64
+    assert box_count >= 28u64
 }
 
-test "world clock turns streetlamps off by day and automatically on at night" {
+test "driving forward steering left and braking update vehicle motion and braking flag" {
     let w = World.new(42u32)
-    set_time_of_day(mut w, 13.0f32)
-    assert w.lamps_lit_count == 0u32
+    let z0 = w.car_z
+    let x0 = w.car_x
 
-    set_time_of_day(mut w, 18.6f32)
-    assert lamp_night_factor(w.clock.time_of_day) > 0.4f32
-    assert lamp_night_factor(w.clock.time_of_day) < 0.6f32
-
-    set_time_of_day(mut w, 21.5f32)
-    assert w.lamps_lit_count == 10u32
-}
-
-test "shooting smart lamp twice damages with flicker then topples along promenade" {
-    let w = World.new(42u32)
-    set_time_of_day(mut w, 21.5f32)
-
-    let lamp = w.lamps[6]
-    let p = w.players[0]
-    p.x = -6.2f32
-    p.z = 30.0f32
-    p.yaw = std.f32.atan2(p.x - lamp.x, p.z - lamp.z)
-    w.players[0] = p
-
-    step_tick(mut w, INPUT_FIRE, 0.016f32)
-    assert w.sfx_shot_seq == 1u32
-    assert w.sfx_spark_seq == 1u32
-    assert w.sfx_lamp_damage_seq == 1u32
-    assert w.sfx_lamp_break_seq == 0u32
-    assert w.lamps[6].hp == 1
-    assert w.lamps[6].state == LAMP_INTACT
-    assert w.lamps[6].flicker_timer > 0.0f32
-
-    for _ in 0u64..4u64 {
-        step_tick(mut w, 0u32, 0.1f32)
+    for _ in 0u64..40u64 {
+        step_tick(mut w, INPUT_THROTTLE, 0.016f32)
     }
-    step_tick(mut w, INPUT_FIRE, 0.016f32)
-    assert w.sfx_shot_seq == 2u32
-    assert w.sfx_lamp_break_seq == 1u32
-    assert w.lamps[6].state == LAMP_FALLING
-    assert w.lamps_broken_count == 1u32
-    assert w.lamps_lit_count == 9u32
-    // Verify fall_yaw stays primarily along promenade ±Z so pole NEVER clips seawall at ±12.6m!
-    assert std.f32.abs(std.f32.sin(w.lamps[6].fall_yaw)) < 0.5f32
-}
+    assert w.car_z < z0 - 3.0f32
+    assert w.car_speed > 8.0f32
 
-test "tightened aim corridor misses shots far off-axis" {
-    let w = World.new(42u32)
-    let p = w.players[0]
-    p.x = -6.2f32
-    p.z = 30.0f32
-    p.yaw = 0.0f32
-    w.players[0] = p
-
-    // Perpendicular offset to lamp at x=-7.85 is 1.65m (> 1.15m corridor).
-    step_tick(mut w, INPUT_FIRE, 0.016f32)
-    assert w.sfx_shot_seq == 1u32
-    assert w.lamps[6].hp == 2
-    assert w.sfx_lamp_damage_seq == 0u32
-}
-
-test "ramming smart lamp breaks it knocks car clear and emits crash sfx" {
-    let w = World.new(42u32)
-    set_time_of_day(mut w, 21.5f32)
-
-    let p = w.players[0]
-    p.x = -6.1f32
-    p.z = 21.6f32
-    p.yaw = 0.0f32
-    p.speed = 14.0f32
-    w.players[0] = p
-
-    step_tick(mut w, INPUT_THROTTLE, 0.016f32)
-    assert w.sfx_crash_seq == 1u32
-    assert w.sfx_spark_seq == 1u32
-    assert w.lamps[6].state == LAMP_FALLING
-    assert w.car_speed < 10.0f32
-}
-
-test "shooting smart fire hydrant bursts shifted water geyser and eases repair" {
-    let w = World.new(42u32)
-    let h = w.hydrants[0]
-    let p = w.players[0]
-    p.x = -6.2f32
-    p.z = 20.0f32
-    p.yaw = std.f32.atan2(p.x - h.x, p.z - h.z)
-    w.players[0] = p
-
-    step_tick(mut w, INPUT_FIRE, 0.016f32)
-    assert set_player_input(mut w, 0u32, 0u32)
-    assert w.hydrants[0].state == HYDRANT_GEYSER
-    assert w.hydrants_broken_count == 1u32
-    assert w.sfx_water_seq == 1u32
-
-    // Verify water jet origin matches sheared hydrant shifted position (-7.95 - 0.18 = -8.13) right at nozzle height.
-    let water_checked = false
-    let wi: u64 = 0u64
-    while wi < MAX_WATER {
-        if w.water[wi].active {
-            assert std.f32.abs(w.water[wi].x - (h.x - 0.18f32)) < 0.15f32
-            assert w.water[wi].y < LAMP_BASE_Y + 0.55f32
-            water_checked = true
-        }
-        wi += 1u64
+    let speed_before_steer = w.car_speed
+    for _ in 0u64..25u64 {
+        step_tick(mut w, INPUT_THROTTLE | INPUT_LEFT, 0.016f32)
     }
-    assert water_checked
+    assert w.car_x < x0 - 0.5f32
+    assert w.car_yaw > 0.1f32
+    assert speed_before_steer > 8.0f32
 
-    // Advance into HYDRANT_REPAIRING (15.0s delay -> 1.2s eased rise); count stays honest (1) until INTACT.
-    for _ in 0u64..152u64 {
-        step_world(mut w, 0.1f32)
-    }
-    assert w.hydrants[0].state == HYDRANT_REPAIRING
-    assert w.hydrants_broken_count == 1u32
-    assert w.sfx_hydrant_repair_seq == 0u32
-
-    // Finish eased repair.
-    for _ in 0u64..15u64 {
-        step_world(mut w, 0.1f32)
-    }
-    assert w.hydrants[0].state == HYDRANT_INTACT
-    assert w.hydrants_broken_count == 0u32
-    assert w.sfx_hydrant_repair_seq == 1u32
-    assert w.sfx_bench_repair_seq == 0u32
-    assert w.sfx_lamp_repair_seq == 0u32
-}
-
-test "shooting smart bench uses 4-state lifecycle with wood splinters and eased repair" {
-    let w = World.new(42u32)
-    let b = w.benches[0]
-    let p = w.players[0]
-    p.x = -5.5f32
-    p.z = b.z
-    p.yaw = std.f32.atan2(p.x - b.x, p.z - b.z)
-    w.players[0] = p
-
-    step_tick(mut w, INPUT_FIRE, 0.016f32)
-    assert set_player_input(mut w, 0u32, 0u32)
-    assert w.benches[0].state == BENCH_FALLING
-    assert w.benches_broken_count == 1u32
-    assert w.sfx_bench_break_seq == 1u32
-
-    // Verify wood splinters emit warm cedar-tan RGB and FLAG_NONE (non-emissive).
-    let wood_seen = false
-    let i: u64 = 0u64
-    while i < w.instance_count() {
-        let base = i * INSTANCE_STRIDE
-        if w.instances[base] == MESH_SPARK {
-            assert w.instances[base + 13u64] == FLAG_NONE
-            assert std.f32.abs(w.instances[base + 10u64] - 0.76f32) < 0.01f32
-            assert std.f32.abs(w.instances[base + 11u64] - 0.50f32) < 0.01f32
-            assert std.f32.abs(w.instances[base + 12u64] - 0.26f32) < 0.01f32
-            wood_seen = true
-        }
-        i += 1u64
-    }
-    assert wood_seen
-
-    // After 0.6s it transitions to BENCH_BROKEN.
-    for _ in 0u64..6u64 { step_world(mut w, 0.1f32) }
-    assert w.benches[0].state == BENCH_BROKEN
-    assert w.benches[0].fall_angle == BENCH_MAX_FALL_RAD
-
-    // After 14.2s more it transitions to BENCH_REPAIRING; count stays honest (1) until INTACT.
-    for _ in 0u64..142u64 { step_world(mut w, 0.1f32) }
-    assert w.benches[0].state == BENCH_REPAIRING
-    assert w.benches_broken_count == 1u32
-    assert w.benches[0].fall_angle > 0.0f32 && w.benches[0].fall_angle < BENCH_MAX_FALL_RAD
-
-    // Complete 1.2s eased rise back to BENCH_INTACT.
-    for _ in 0u64..15u64 { step_world(mut w, 0.1f32) }
-    assert w.benches[0].state == BENCH_INTACT
-    assert w.benches_broken_count == 0u32
-    assert w.sfx_bench_repair_seq == 1u32
-    assert w.sfx_hydrant_repair_seq == 0u32
-}
-
-test "ramming curbside smart bench topples it with crash sfx shake and wood burst" {
-    let w = World.new(42u32)
-    let b = w.benches[0]
-    let p = w.players[0]
-    p.x = -6.2f32
-    p.z = b.z
-    p.speed = 12.0f32
-    w.players[0] = p
-
-    step_tick(mut w, INPUT_THROTTLE, 0.016f32)
-    assert w.benches[0].state == BENCH_FALLING
-    assert w.sfx_bench_break_seq == 1u32
-    assert w.sfx_crash_seq == 1u32
-    assert w.impact_shake >= 0.35f32
-}
-
-test "car to car collision emits crash spark sfx and impact shake" {
-    let w = World.new(42u32)
-    assert spawn_player(mut w, 1u32)
-    let p0 = w.players[0]
-    p0.x = -0.8f32
-    p0.z = 10.0f32
-    p0.speed = 8.0f32
-    w.players[0] = p0
-
-    let p1 = w.players[1]
-    p1.x = 0.8f32
-    p1.z = 10.0f32
-    p1.speed = 0.0f32
-    w.players[1] = p1
-
-    step_world(mut w, 0.016f32)
-    assert w.sfx_crash_seq == 1u32
-    assert w.sfx_spark_seq == 1u32
-    assert w.impact_shake >= 0.50f32
-}
-
-test "straight driving emits zero smoke while hard braking packs braking flag and smoke fade" {
-    let w = World.new(42u32)
-    let p = w.players[0]
-    p.speed = 20.0f32
-    w.players[0] = p
-
-    step_tick(mut w, INPUT_THROTTLE, 0.016f32)
-    let straight_smoke: u64 = 0u64
-    let i: u64 = 0u64
-    while i < w.instance_count() {
-        let base = i * INSTANCE_STRIDE
-        if w.instances[base] == MESH_SMOKE { straight_smoke += 1u64 }
-        if w.instances[base] == MESH_CAR {
-            assert w.instances[base + 13u64] == FLAG_SHINY
-        }
-        i += 1u64
-    }
-    assert straight_smoke == 0u64
-
-    // Step one more tick to land on even tick with hard braking.
+    let speed_before_brake = w.car_speed
     step_tick(mut w, INPUT_BRAKE, 0.016f32)
-    step_tick(mut w, INPUT_BRAKE, 0.016f32)
-    let brake_smoke: u64 = 0u64
+    assert w.players[0].braking
+    assert w.car_speed < speed_before_brake
+
     let saw_braking_car = false
-    let j: u64 = 0u64
-    while j < w.instance_count() {
-        let base = j * INSTANCE_STRIDE
-        let k = w.instances[base]
-        if k == MESH_SMOKE {
-            assert std.f32.abs(w.instances[base + 10u64] - 0.92f32) < 0.01f32
-            assert w.instances[base + 13u64] > 0.0f32 && w.instances[base + 13u64] <= 1.0f32
-            brake_smoke += 1u64
-        } else if k == MESH_CAR {
+    let i: u64 = 0u64
+    while i < w.instance_count() {
+        let base = i * INSTANCE_STRIDE
+        if w.instances[base] == MESH_CAR {
             assert w.instances[base + 13u64] == (FLAG_SHINY + FLAG_BRAKING)
             saw_braking_car = true
         }
-        j += 1u64
+        i += 1u64
     }
-    assert brake_smoke >= 1u64
     assert saw_braking_car
 }
 
-test "lit night scene emits dual sidewalk and road lamp pools per lamp" {
+test "world clock wraps negative overflow and non-finite inputs cleanly" {
+    assert std.f32.abs(wrap_hours(-49.5f32) - 22.5f32) < 0.001f32
+    assert std.f32.abs(wrap_hours(100.25f32) - 4.25f32) < 0.001f32
+    assert std.f32.abs(wrap_hours(std.f32.INFINITY) - DEFAULT_TIME_OF_DAY) < 0.001f32
+    assert std.f32.abs(wrap_hours(0.0f32 / 0.0f32) - DEFAULT_TIME_OF_DAY) < 0.001f32
+
     let w = World.new(42u32)
+    set_time_of_day(mut w, 13.0f32)
+    assert night_factor(w.clock.time_of_day) == 0.0f32
+    set_time_of_day(mut w, 18.6f32)
+    assert night_factor(w.clock.time_of_day) > 0.4f32 && night_factor(w.clock.time_of_day) < 0.6f32
     set_time_of_day(mut w, 21.5f32)
-    let pools: u64 = 0u64
-    let i: u64 = 0u64
-    while i < w.instance_count() {
-        if w.instances[i * INSTANCE_STRIDE] == MESH_LAMP_POOL {
-            pools += 1u64
-        }
-        i += 1u64
-    }
-    assert pools == NUM_LAMPS * 2u64
+    assert night_factor(w.clock.time_of_day) == 1.0f32
 }
 
-test "braking at speed emits dark asphalt skid marks" {
+test "straight driving emits zero smoke while hard braking emits dual rear smoke and skid marks" {
     let w = World.new(42u32)
     let p = w.players[0]
     p.speed = 20.0f32
     w.players[0] = p
 
+    step_tick(mut w, INPUT_THROTTLE, 0.016f32)
+    assert w.active_smoke_count == 0u32
+    assert w.active_skid_count == 0u32
+
+    // Step onto an even tick while braking at high speed.
     step_tick(mut w, INPUT_BRAKE, 0.016f32)
-    let skid_count: u64 = 0u64
+    step_tick(mut w, INPUT_BRAKE, 0.016f32)
+    assert w.active_smoke_count >= 2u32
+    assert w.active_skid_count >= 2u32
+
+    let smoke_instances: u64 = 0u64
+    let skid_instances: u64 = 0u64
     let i: u64 = 0u64
     while i < w.instance_count() {
-        if w.instances[i * INSTANCE_STRIDE] == MESH_SKID {
-            skid_count += 1u64
+        let base = i * INSTANCE_STRIDE
+        let k = w.instances[base]
+        if k == MESH_SMOKE {
+            assert w.instances[base + 13u64] > 0.0f32 && w.instances[base + 13u64] <= 1.0f32
+            smoke_instances += 1u64
+        } else if k == MESH_SKID {
+            assert w.instances[base + 13u64] > 0.0f32 && w.instances[base + 13u64] <= 1.0f32
+            skid_instances += 1u64
         }
         i += 1u64
     }
-    assert skid_count >= 2u64
+    assert smoke_instances >= 2u64
+    assert skid_instances >= 2u64
 }
 
-test "broken lamp blacks out auto-repairs and resyncs with world clock" {
+test "drifting turn emits dual smoke skid marks and increments tire_slip_frames" {
     let w = World.new(42u32)
-    set_time_of_day(mut w, 21.5f32)
-
     let p = w.players[0]
-    p.x = -6.1f32
-    p.z = 21.6f32
-    p.speed = 14.0f32
+    p.speed = 26.0f32
     w.players[0] = p
-    step_tick(mut w, INPUT_THROTTLE, 0.05f32)
-    assert set_player_input(mut w, 0u32, 0u32)
-    assert w.lamps[6].state == LAMP_FALLING
 
-    for _ in 0u64..10u64 { step_world(mut w, 0.1f32) }
-    assert w.lamps[6].state == LAMP_BROKEN
-    for _ in 0u64..120u64 { step_world(mut w, 0.1f32) }
-    assert w.lamps[6].state == LAMP_REPAIRING
-    for _ in 0u64..22u64 { step_world(mut w, 0.1f32) }
-    assert w.lamps[6].state == LAMP_INTACT
-    assert w.sfx_lamp_repair_seq == 1u32
-    assert w.lamps_lit_count == 10u32
+    for _ in 0u64..16u64 {
+        step_tick(mut w, INPUT_THROTTLE | INPUT_LEFT, 0.016f32)
+    }
+    assert w.sfx_tire_slip_frames >= 1u32
+    assert w.active_smoke_count >= 2u32
+    assert w.active_skid_count >= 4u32
 }
 
-test "multiplayer snapshot round-trip converges players clock props vfx and sfx" {
+test "track boundary clamps vehicle position and emits wall_bump sfx and shake" {
+    let w = World.new(42u32)
+    let p = w.players[0]
+    p.x = ROAD_HALF_DRIVE_X - 0.1f32
+    p.yaw = -1.5707963f32 // facing +X toward right boundary
+    p.speed = 18.0f32
+    w.players[0] = p
+
+    step_tick(mut w, INPUT_THROTTLE, 0.016f32)
+    assert w.players[0].x == ROAD_HALF_DRIVE_X
+    assert w.sfx_wall_bump_seq == 1u32
+    assert w.impact_shake >= 0.18f32
+    assert w.players[0].speed < 18.0f32
+}
+
+test "multiplayer snapshot round-trip converges players clock and sfx counters" {
     let host = World.new(42u32)
     set_time_of_day(mut host, 21.5f32)
     assert spawn_player(mut host, 1u32)
+    assert set_player_input(mut host, 0u32, INPUT_THROTTLE | INPUT_LEFT)
+    assert set_player_input(mut host, 1u32, INPUT_THROTTLE | INPUT_RIGHT)
 
-    let hp0 = host.players[0]
-    hp0.x = -6.1f32
-    hp0.z = 21.6f32
-    hp0.speed = 14.0f32
-    host.players[0] = hp0
-    set_player_input(mut host, 0u32, INPUT_THROTTLE)
-    step_world(mut host, 0.016f32)
-    set_player_input(mut host, 0u32, 0u32)
+    for _ in 0u64..24u64 {
+        step_world(mut host, 0.016f32)
+    }
 
-    let hp1 = host.players[1]
-    let h0 = host.hydrants[0]
-    hp1.x = -6.2f32
-    hp1.z = 20.0f32
-    hp1.yaw = std.f32.atan2(hp1.x - h0.x, hp1.z - h0.z)
-    host.players[1] = hp1
-    set_player_input(mut host, 1u32, INPUT_FIRE)
-    step_world(mut host, 0.016f32)
-    set_player_input(mut host, 1u32, 0u32)
-
-    let snap: [f32; 167] = [0.0f32; 167]
-    assert write_snapshot(host, mut snap) == 167u32
+    let snap: [f32; 92] = [0.0f32; 92]
+    assert write_snapshot(host, mut snap) == 92u32
 
     let client = World.new(42u32)
     assert set_local_player(mut client, 1u32)
     assert apply_snapshot(mut client, snap) == 1u32
 
     assert client.tick == host.tick
-    assert client.lamps[6].state == host.lamps[6].state
-    assert client.hydrants[0].state == HYDRANT_GEYSER
-    assert client.sfx_crash_seq == host.sfx_crash_seq
-    assert client.sfx_shot_seq == host.sfx_shot_seq
-    assert client.sfx_water_seq == host.sfx_water_seq
-    assert client.sfx_lamp_break_seq == host.sfx_lamp_break_seq
-
-    let c_water: u64 = 0u64
-    let c_sparks: u64 = 0u64
-    let i: u64 = 0u64
-    while i < client.instance_count() {
-        let k = client.instances[i * INSTANCE_STRIDE]
-        if k == MESH_WATER { c_water += 1u64 }
-        else if k == MESH_SPARK { c_sparks += 1u64 }
-        i += 1u64
-    }
-    assert c_water >= 1u64
-    assert c_sparks >= 1u64
+    assert std.f32.abs(client.clock.time_of_day - host.clock.time_of_day) < 0.001f32
+    assert std.f32.abs(client.players[0].x - host.players[0].x) < 0.001f32
+    assert std.f32.abs(client.players[1].z - host.players[1].z) < 0.001f32
+    assert client.sfx_tire_slip_frames == host.sfx_tire_slip_frames
+    assert client.sfx_wall_bump_seq == host.sfx_wall_bump_seq
 }
 
-test "stale out-of-order nan duplicate-tick and old-epoch tick-0 snapshots are handled" {
+test "apply_snapshot rejects NaN Inf stale and clamps out-of-range fields" {
     let host = World.new(42u32)
     let client = World.new(42u32)
-    let snap0: [f32; 167] = [0.0f32; 167]
-    assert write_snapshot(host, mut snap0) == 167u32
 
-    for _ in 0u64..10u64 { step_tick(mut host, INPUT_THROTTLE, 0.016f32) }
-    let snap_early: [f32; 167] = [0.0f32; 167]
-    assert write_snapshot(host, mut snap_early) == 167u32
+    for _ in 0u64..15u64 {
+        step_tick(mut host, INPUT_THROTTLE, 0.016f32)
+    }
+    let snap: [f32; 92] = [0.0f32; 92]
+    assert write_snapshot(host, mut snap) == 92u32
 
-    for _ in 0u64..20u64 { step_tick(mut host, INPUT_THROTTLE, 0.016f32) }
-    let snap_late: [f32; 167] = [0.0f32; 167]
-    assert write_snapshot(host, mut snap_late) == 167u32
+    // NaN tick rejected.
+    let s_nan_tick = snap
+    s_nan_tick[1] = 0.0f32 / 0.0f32
+    assert apply_snapshot(mut client, s_nan_tick) == 0u32
+    assert client.tick == 0u64
 
-    assert apply_snapshot(mut client, snap_late) == 1u32
-    let z30 = client.car_z
-    assert apply_snapshot(mut client, snap_early) == 0u32
-    assert apply_snapshot(mut client, snap0) == 0u32
-    assert client.car_z == z30
+    // +Inf player float rejected.
+    let s_inf_player = snap
+    s_inf_player[SNAPSHOT_HEADER_FLOATS + 1u64] = std.f32.INFINITY
+    assert apply_snapshot(mut client, s_inf_player) == 0u32
+    assert client.tick == 0u64
 
-    // Duplicate-tick guard accepts cleanly as no-op without modifying state.
-    let snap_dup = snap_late
-    snap_dup[4u64 + 3u64] = -99.0f32
-    assert apply_snapshot(mut client, snap_dup) == 1u32
-    assert client.car_z == z30
+    // +Inf clock rejected.
+    let s_inf_clock = snap
+    s_inf_clock[SNAPSHOT_CLOCK_OFFSET] = std.f32.INFINITY
+    assert apply_snapshot(mut client, s_inf_clock) == 0u32
+    assert client.tick == 0u64
 
-    // NaN tick guard rejects packet outright.
-    let snap_nan = snap_late
-    snap_nan[1] = 0.0f32 / 0.0f32
-    assert apply_snapshot(mut client, snap_nan) == 0u32
-    assert client.car_z == z30
+    // NaN sfx float rejected.
+    let s_nan_sfx = snap
+    s_nan_sfx[SNAPSHOT_FX_OFFSET + 2u64] = 0.0f32 / 0.0f32
+    assert apply_snapshot(mut client, s_nan_sfx) == 0u32
+    assert client.tick == 0u64
 
-    // +Infinity tick and epoch guards reject packet outright.
-    let snap_inf = snap_late
-    snap_inf[1] = std.f32.INFINITY
-    assert apply_snapshot(mut client, snap_inf) == 0u32
-    let snap_inf_epoch = snap_late
-    snap_inf_epoch[SNAPSHOT_FX_OFFSET + 0u64] = std.f32.INFINITY
-    assert apply_snapshot(mut client, snap_inf_epoch) == 0u32
-    assert client.car_z == z30
+    // Out-of-range valid finite floats get safely clamped.
+    let s_clamp = snap
+    s_clamp[SNAPSHOT_HEADER_FLOATS + 1u64] = 9999.0f32
+    s_clamp[SNAPSHOT_HEADER_FLOATS + 7u64] = 999.0f32
+    s_clamp[SNAPSHOT_FX_OFFSET + 1u64] = 5.0f32
+    s_clamp[SNAPSHOT_FX_OFFSET + 2u64] = -12.0f32
+    assert apply_snapshot(mut client, s_clamp) == 1u32
+    assert client.players[0].x == ROAD_HALF_DRIVE_X
+    assert client.players[0].speed == MAX_ABS_SPEED
+    assert client.impact_shake == 1.0f32
+    assert client.sfx_wall_bump_seq == 0u32
+
+    // Stale tick rejected.
+    let s_stale = snap
+    s_stale[1] = 2.0f32
+    assert apply_snapshot(mut client, s_stale) == 0u32
+    assert client.tick == 15u64
+}
+
+test "reset increments reset_epoch and sfx_reset_seq and syncs cleanly over snapshot" {
+    let host = World.new(42u32)
+    let client = World.new(42u32)
+
+    for _ in 0u64..12u64 {
+        step_tick(mut host, INPUT_THROTTLE, 0.016f32)
+    }
+    let snap1: [f32; 92] = [0.0f32; 92]
+    assert write_snapshot(host, mut snap1) == 92u32
+    assert apply_snapshot(mut client, snap1) == 1u32
+    assert client.tick == 12u64
 
     host.reset(42u32)
     assert host.reset_epoch == 1u32
-    let snap_reset: [f32; 167] = [0.0f32; 167]
-    assert write_snapshot(host, mut snap_reset) == 167u32
+    assert host.sfx_reset_seq == 1u32
+    assert host.tick == 0u64
+
+    let snap_reset: [f32; 92] = [0.0f32; 92]
+    assert write_snapshot(host, mut snap_reset) == 92u32
     assert apply_snapshot(mut client, snap_reset) == 1u32
     assert client.reset_epoch == 1u32
+    assert client.sfx_reset_seq == 1u32
     assert client.tick == 0u64
+}
+
+test "step_player snaps pitch roll and slip subnormals cleanly to zero at rest" {
+    let w = World.new(42u32)
+    let p = w.players[0]
+    p.pitch = 5.0e-5f32
+    p.roll = -5.0e-5f32
+    p.slip = 5.0e-5f32
+    w.players[0] = p
+
+    step_tick(mut w, 0u32, 0.016f32)
+    assert w.players[0].pitch == 0.0f32
+    assert w.players[0].roll == 0.0f32
+    assert w.players[0].slip == 0.0f32
+    assert w.players[0].y == 0.0f32
 }
 
 @budget(max_heap_allocs: 0)
@@ -468,7 +281,7 @@ test "hot multiplayer tick and snapshot sync perform zero heap allocations" {
     assert set_player_input(mut host, 1u32, INPUT_THROTTLE | INPUT_RIGHT)
     assert set_local_player(mut client, 1u32)
 
-    let snap: [f32; 167] = [0.0f32; 167]
+    let snap: [f32; 92] = [0.0f32; 92]
     step_world(mut host, 0.016f32)
     let _ = write_snapshot(host, mut snap)
     let _ = apply_snapshot(mut client, snap)
@@ -481,154 +294,18 @@ test "hot multiplayer tick and snapshot sync perform zero heap allocations" {
 test "c abi export lifecycle works end to end" {
     let h = sim_create(42u32)
     assert h != 0u64
-    assert sim_snapshot_floats() == 167u32
+    assert sim_snapshot_floats() == 92u32
     assert sim_set_time_of_day(h, 2150u32) == 1u32
     assert sim_add_player(h, 1u32) == 1u32
     assert sim_set_player_input(h, 0u32, INPUT_THROTTLE) == 1u32
     assert sim_step_world(h, 16u32) == 1u32
 
-    let tel: [f32; 35] = [0.0f32; 35]
-    assert sim_write_telemetry(h, mut tel) == 35u32
-    assert tel[13] == 10.0f32
+    let tel: [f32; 24] = [0.0f32; 24]
+    assert sim_write_telemetry(h, mut tel) == 24u32
+    assert tel[16] == 1.0f32
 
-    let snap: [f32; 167] = [0.0f32; 167]
-    assert sim_write_snapshot(h, mut snap) == 167u32
+    let snap: [f32; 92] = [0.0f32; 92]
+    assert sim_write_snapshot(h, mut snap) == 92u32
     assert snap[0] == SNAPSHOT_MAGIC
     assert sim_destroy(h) == 1u32
-}
-
-test "client spawns non-lamp spark burst at serialized last_spark origin not stale shot endpoint" {
-    let host = World.new(42u32)
-    let client = World.new(42u32)
-    assert spawn_player(mut host, 1u32)
-
-    // Set a stale distant shot endpoint on host.
-    host.shot_x1 = 0.0f32
-    host.shot_y1 = 0.95f32
-    host.shot_z1 = -35.0f32
-
-    // Trigger car-to-car collision spark burst at (0.0, 0.55, 10.0).
-    let hp0 = host.players[0]
-    hp0.x = -0.8f32
-    hp0.z = 10.0f32
-    hp0.speed = 8.0f32
-    host.players[0] = hp0
-
-    let hp1 = host.players[1]
-    hp1.x = 0.8f32
-    hp1.z = 10.0f32
-    hp1.speed = 0.0f32
-    host.players[1] = hp1
-
-    let snap0: [f32; 167] = [0.0f32; 167]
-    assert write_snapshot(host, mut snap0) == 167u32
-    assert apply_snapshot(mut client, snap0) == 1u32
-
-    step_world(mut host, 0.016f32)
-    assert host.sfx_spark_seq == 1u32
-    assert std.f32.abs(host.last_spark_z - 10.0f32) < 0.5f32
-
-    let snap1: [f32; 167] = [0.0f32; 167]
-    assert write_snapshot(host, mut snap1) == 167u32
-    assert apply_snapshot(mut client, snap1) == 1u32
-
-    let found_near_crash = false
-    let i: u64 = 0u64
-    while i < MAX_SPARKS {
-        if client.sparks[i].active {
-            assert std.f32.abs(client.sparks[i].z - 10.0f32) < 2.0f32
-            found_near_crash = true
-        }
-        i += 1u64
-    }
-    assert found_near_crash
-}
-
-test "non-intact hydrants and benches push car inward from valid in-bounds road positions" {
-    let w = World.new(42u32)
-    let h = w.hydrants[0]
-    h.state = HYDRANT_GEYSER
-    w.hydrants[0] = h
-    let b = w.benches[0]
-    b.state = BENCH_BROKEN
-    b.fall_angle = BENCH_MAX_FALL_RAD
-    w.benches[0] = b
-
-    // Drive straight alongside sheared hydrant at (-7.95, 10.5) from valid in-bounds curb edge x=-6.25 (stub_r=1.92m -> push out to x=-6.03m).
-    let p = w.players[0]
-    p.x = -ROAD_HALF_DRIVE_X
-    p.z = h.z + 0.18f32
-    p.yaw = 0.0f32
-    p.speed = 10.0f32
-    w.players[0] = p
-    step_tick(mut w, INPUT_THROTTLE, 0.016f32)
-    assert w.players[0].x > -6.08f32
-    assert w.players[0].x <= ROAD_HALF_DRIVE_X
-    assert w.players[0].speed < 10.0f32
-
-    // Drive straight alongside broken bench at (-8.15, 15.0) from valid in-bounds curb edge x=-6.25 (stub_r=2.02m -> push out to x=-6.13m).
-    let p2 = w.players[0]
-    p2.x = -ROAD_HALF_DRIVE_X
-    p2.z = b.z + 0.18f32
-    p2.yaw = 0.0f32
-    p2.speed = 10.0f32
-    w.players[0] = p2
-    step_tick(mut w, INPUT_THROTTLE, 0.016f32)
-    assert w.players[0].x > -6.18f32
-    assert w.players[0].x <= ROAD_HALF_DRIVE_X
-    assert w.players[0].speed < 10.0f32
-
-    // Verify broken bench stays elevated on top of sidewalk (y > LAMP_BASE_Y) with zero clipping.
-    let bench_checked = false
-    let bi: u64 = 0u64
-    while bi < w.instance_count() {
-        let base = bi * INSTANCE_STRIDE
-        if w.instances[base] == MESH_BENCH && w.instances[base + 5u64] > 1.0f32 {
-            assert w.instances[base + 2u64] > LAMP_BASE_Y + 0.08f32
-            bench_checked = true
-        }
-        bi += 1u64
-    }
-    assert bench_checked
-}
-
-test "apply_snapshot rejects non-finite player floats and clamps out-of-range prop states" {
-    let host = World.new(42u32)
-    let client = World.new(42u32)
-    step_tick(mut host, INPUT_THROTTLE, 0.016f32)
-    let snap: [f32; 167] = [0.0f32; 167]
-    assert write_snapshot(host, mut snap) == 167u32
-
-    let bad_player = snap
-    bad_player[SNAPSHOT_HEADER_FLOATS + 1u64] = std.f32.INFINITY
-    assert apply_snapshot(mut client, bad_player) == 0u32
-    assert client.tick == 0u64
-
-    let bad_state = snap
-    bad_state[SNAPSHOT_LAMPS_OFFSET] = 99.0f32
-    bad_state[SNAPSHOT_HYDRANTS_OFFSET] = 42.0f32
-    bad_state[SNAPSHOT_BENCHES_OFFSET] = -7.0f32
-    assert apply_snapshot(mut client, bad_state) == 1u32
-    assert client.lamps[0].state == LAMP_REPAIRING
-    assert client.hydrants[0].state == HYDRANT_REPAIRING
-    assert client.benches[0].state == BENCH_INTACT
-    assert client.hydrants_broken_count == 1u32
-}
-
-test "step_player snaps pitch and roll subnormals cleanly to zero at rest" {
-    let w = World.new(42u32)
-    let p = w.players[0]
-    p.pitch = 5.0e-5f32
-    p.roll = -5.0e-5f32
-    w.players[0] = p
-    step_tick(mut w, 0u32, 0.016f32)
-    assert w.players[0].pitch == 0.0f32
-    assert w.players[0].roll == 0.0f32
-    assert w.players[0].y == ground_height_at(w.players[0].x)
-}
-
-test "wrap_hours handles large negative and non-finite inputs cleanly" {
-    assert std.f32.abs(wrap_hours(-49.5f32) - 22.5f32) < 0.001f32
-    assert std.f32.abs(wrap_hours(100.25f32) - 4.25f32) < 0.001f32
-    assert std.f32.abs(wrap_hours(std.f32.INFINITY) - 17.6f32) < 0.001f32
 }

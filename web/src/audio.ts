@@ -1,33 +1,13 @@
 import type { SimTelemetry } from './wasm'
 
-export type AudioEventKind =
-  | 'shot'
-  | 'crash'
-  | 'spark'
-  | 'lamp_repair'
-  | 'lamp_damage'
-  | 'lamp_break'
-  | 'hydrant_repair'
-  | 'bench_break'
-  | 'bench_repair'
-  | 'curb_scrape'
-  | 'water'
+export type AudioEventKind = 'wall_bump' | 'reset'
 
 export interface AudioTelemetry {
   unlocked: boolean
   muted: boolean
   firedCounts: {
-    shot: number
-    crash: number
-    spark: number
-    lampRepair: number
-    lampDamage: number
-    lampBreak: number
-    hydrantRepair: number
-    benchBreak: number
-    benchRepair: number
-    curbScrape: number
-    water: number
+    wallBump: number
+    reset: number
     tireSlipFrames: number
   }
 }
@@ -40,30 +20,12 @@ export class AudioEngine {
   private skidGain: GainNode | null = null
   private muted = false
 
-  private lastCrashSeq = 0
-  private lastShotSeq = 0
-  private lastSparkSeq = 0
-  private lastRepairSeq = 0
-  private lastHydrantRepairSeq = 0
-  private lastBenchRepairSeq = 0
-  private lastLampDamageSeq = 0
-  private lastLampBreakSeq = 0
-  private lastBenchBreakSeq = 0
-  private lastCurbScrapeSeq = 0
-  private lastWaterSeq = 0
+  private lastWallBumpSeq = 0
+  private lastResetSeq = 0
 
   private firedCounts = {
-    shot: 0,
-    crash: 0,
-    spark: 0,
-    lampRepair: 0,
-    lampDamage: 0,
-    lampBreak: 0,
-    hydrantRepair: 0,
-    benchBreak: 0,
-    benchRepair: 0,
-    curbScrape: 0,
-    water: 0,
+    wallBump: 0,
+    reset: 0,
     tireSlipFrames: 0,
   }
 
@@ -127,88 +89,29 @@ export class AudioEngine {
   }
 
   syncCounters(tel: SimTelemetry): void {
-    this.lastCrashSeq = tel.sfx.crashSeq
-    this.lastShotSeq = tel.sfx.shotSeq
-    this.lastSparkSeq = tel.sfx.sparkSeq
-    this.lastRepairSeq = tel.sfx.repairSeq
-    this.lastHydrantRepairSeq = tel.sfx.hydrantRepairSeq
-    this.lastBenchRepairSeq = tel.sfx.benchRepairSeq
-    this.lastLampDamageSeq = tel.sfx.lampDamageSeq
-    this.lastLampBreakSeq = tel.sfx.lampBreakSeq
-    this.lastBenchBreakSeq = tel.sfx.benchBreakSeq
-    this.lastCurbScrapeSeq = tel.sfx.curbScrapeSeq
-    this.lastWaterSeq = tel.sfx.waterSeq
+    this.lastWallBumpSeq = tel.sfx.wallBumpSeq
+    this.lastResetSeq = tel.sfx.resetSeq
   }
 
   updateFromTelemetry(tel: SimTelemetry, skipDiscreteEvents = false): void {
     if (skipDiscreteEvents) {
       this.syncCounters(tel)
     } else {
-      if (tel.sfx.shotSeq > this.lastShotSeq) {
-        this.firedCounts.shot += tel.sfx.shotSeq - this.lastShotSeq
-        this.lastShotSeq = tel.sfx.shotSeq
-        this.playShot()
-      } else if (tel.sfx.shotSeq < this.lastShotSeq) this.lastShotSeq = tel.sfx.shotSeq
+      if (tel.sfx.wallBumpSeq > this.lastWallBumpSeq) {
+        this.firedCounts.wallBump += tel.sfx.wallBumpSeq - this.lastWallBumpSeq
+        this.lastWallBumpSeq = tel.sfx.wallBumpSeq
+        this.playWallBump()
+      } else if (tel.sfx.wallBumpSeq < this.lastWallBumpSeq) {
+        this.lastWallBumpSeq = tel.sfx.wallBumpSeq
+      }
 
-      if (tel.sfx.crashSeq > this.lastCrashSeq) {
-        this.firedCounts.crash += tel.sfx.crashSeq - this.lastCrashSeq
-        this.lastCrashSeq = tel.sfx.crashSeq
-        this.playCrash()
-      } else if (tel.sfx.crashSeq < this.lastCrashSeq) this.lastCrashSeq = tel.sfx.crashSeq
-
-      if (tel.sfx.sparkSeq > this.lastSparkSeq) {
-        this.firedCounts.spark += tel.sfx.sparkSeq - this.lastSparkSeq
-        this.lastSparkSeq = tel.sfx.sparkSeq
-        this.playSpark()
-      } else if (tel.sfx.sparkSeq < this.lastSparkSeq) this.lastSparkSeq = tel.sfx.sparkSeq
-
-      if (tel.sfx.lampDamageSeq > this.lastLampDamageSeq) {
-        this.firedCounts.lampDamage += tel.sfx.lampDamageSeq - this.lastLampDamageSeq
-        this.lastLampDamageSeq = tel.sfx.lampDamageSeq
-        this.playLampDamage()
-      } else if (tel.sfx.lampDamageSeq < this.lastLampDamageSeq) this.lastLampDamageSeq = tel.sfx.lampDamageSeq
-
-      if (tel.sfx.lampBreakSeq > this.lastLampBreakSeq) {
-        this.firedCounts.lampBreak += tel.sfx.lampBreakSeq - this.lastLampBreakSeq
-        this.lastLampBreakSeq = tel.sfx.lampBreakSeq
-        this.playCrash()
-      } else if (tel.sfx.lampBreakSeq < this.lastLampBreakSeq) this.lastLampBreakSeq = tel.sfx.lampBreakSeq
-
-      if (tel.sfx.benchBreakSeq > this.lastBenchBreakSeq) {
-        this.firedCounts.benchBreak += tel.sfx.benchBreakSeq - this.lastBenchBreakSeq
-        this.lastBenchBreakSeq = tel.sfx.benchBreakSeq
-        this.playWoodBreak()
-      } else if (tel.sfx.benchBreakSeq < this.lastBenchBreakSeq) this.lastBenchBreakSeq = tel.sfx.benchBreakSeq
-
-      if (tel.sfx.curbScrapeSeq > this.lastCurbScrapeSeq) {
-        this.firedCounts.curbScrape += tel.sfx.curbScrapeSeq - this.lastCurbScrapeSeq
-        this.lastCurbScrapeSeq = tel.sfx.curbScrapeSeq
-        this.playCurbScrape()
-      } else if (tel.sfx.curbScrapeSeq < this.lastCurbScrapeSeq) this.lastCurbScrapeSeq = tel.sfx.curbScrapeSeq
-
-      if (tel.sfx.repairSeq > this.lastRepairSeq) {
-        this.firedCounts.lampRepair += tel.sfx.repairSeq - this.lastRepairSeq
-        this.lastRepairSeq = tel.sfx.repairSeq
-        this.playLampRepair()
-      } else if (tel.sfx.repairSeq < this.lastRepairSeq) this.lastRepairSeq = tel.sfx.repairSeq
-
-      if (tel.sfx.hydrantRepairSeq > this.lastHydrantRepairSeq) {
-        this.firedCounts.hydrantRepair += tel.sfx.hydrantRepairSeq - this.lastHydrantRepairSeq
-        this.lastHydrantRepairSeq = tel.sfx.hydrantRepairSeq
-        this.playHydrantRepair()
-      } else if (tel.sfx.hydrantRepairSeq < this.lastHydrantRepairSeq) this.lastHydrantRepairSeq = tel.sfx.hydrantRepairSeq
-
-      if (tel.sfx.benchRepairSeq > this.lastBenchRepairSeq) {
-        this.firedCounts.benchRepair += tel.sfx.benchRepairSeq - this.lastBenchRepairSeq
-        this.lastBenchRepairSeq = tel.sfx.benchRepairSeq
-        this.playBenchRepair()
-      } else if (tel.sfx.benchRepairSeq < this.lastBenchRepairSeq) this.lastBenchRepairSeq = tel.sfx.benchRepairSeq
-
-      if (tel.sfx.waterSeq > this.lastWaterSeq) {
-        this.firedCounts.water += tel.sfx.waterSeq - this.lastWaterSeq
-        this.lastWaterSeq = tel.sfx.waterSeq
-        this.playWater()
-      } else if (tel.sfx.waterSeq < this.lastWaterSeq) this.lastWaterSeq = tel.sfx.waterSeq
+      if (tel.sfx.resetSeq > this.lastResetSeq) {
+        this.firedCounts.reset += tel.sfx.resetSeq - this.lastResetSeq
+        this.lastResetSeq = tel.sfx.resetSeq
+        this.playResetChime()
+      } else if (tel.sfx.resetSeq < this.lastResetSeq) {
+        this.lastResetSeq = tel.sfx.resetSeq
+      }
     }
 
     if (tel.fx.tireSlip > 0.35) this.firedCounts.tireSlipFrames++
@@ -225,17 +128,13 @@ export class AudioEngine {
   }
 
   recordRemoteEvent(kind: AudioEventKind): void {
-    if (kind === 'shot') { this.firedCounts.shot++; this.playShot() }
-    else if (kind === 'crash') { this.firedCounts.crash++; this.playCrash() }
-    else if (kind === 'spark') { this.firedCounts.spark++; this.playSpark() }
-    else if (kind === 'lamp_damage') { this.firedCounts.lampDamage++; this.playLampDamage() }
-    else if (kind === 'lamp_break') { this.firedCounts.lampBreak++; this.playCrash() }
-    else if (kind === 'bench_break') { this.firedCounts.benchBreak++; this.playWoodBreak() }
-    else if (kind === 'curb_scrape') { this.firedCounts.curbScrape++; this.playCurbScrape() }
-    else if (kind === 'lamp_repair') { this.firedCounts.lampRepair++; this.playLampRepair() }
-    else if (kind === 'hydrant_repair') { this.firedCounts.hydrantRepair++; this.playHydrantRepair() }
-    else if (kind === 'bench_repair') { this.firedCounts.benchRepair++; this.playBenchRepair() }
-    else if (kind === 'water') { this.firedCounts.water++; this.playWater() }
+    if (kind === 'wall_bump') {
+      this.firedCounts.wallBump++
+      this.playWallBump()
+    } else if (kind === 'reset') {
+      this.firedCounts.reset++
+      this.playResetChime()
+    }
   }
 
   private playTone(freqStart: number, freqEnd: number, duration: number, type: OscillatorType, gainPeak: number): void {
@@ -277,19 +176,22 @@ export class AudioEngine {
     src.stop(now + duration + 0.02)
   }
 
-  playShot(): void { this.playNoise(0.09, 1800, 0.16); this.playTone(210, 58, 0.11, 'triangle', 0.14) }
-  playCrash(): void { this.playNoise(0.24, 520, 0.22); this.playTone(140, 38, 0.26, 'sawtooth', 0.18) }
-  playSpark(): void { this.playNoise(0.18, 4200, 0.11); this.playTone(1650, 420, 0.12, 'square', 0.04) }
-  playLampDamage(): void { this.playNoise(0.11, 3100, 0.09); this.playTone(920, 540, 0.15, 'triangle', 0.07) }
-  playLampRepair(): void { this.playTone(520, 1040, 0.26, 'sine', 0.08); this.playTone(1040, 1560, 0.20, 'triangle', 0.03) }
-  playHydrantRepair(): void { this.playNoise(0.18, 1200, 0.07); this.playTone(180, 95, 0.14, 'triangle', 0.09) }
-  playBenchRepair(): void { this.playNoise(0.09, 680, 0.08); this.playTone(280, 440, 0.16, 'triangle', 0.07) }
-  playCurbScrape(): void { this.playNoise(0.22, 2400, 0.12); this.playTone(320, 210, 0.16, 'sawtooth', 0.05) }
-  playWoodBreak(): void { this.playNoise(0.14, 980, 0.16); this.playTone(170, 62, 0.14, 'triangle', 0.11) }
-  playWater(): void { this.playNoise(0.32, 950, 0.12) }
+  playWallBump(): void {
+    this.playNoise(0.20, 620, 0.20)
+    this.playTone(135, 38, 0.22, 'sawtooth', 0.16)
+  }
+
+  playResetChime(): void {
+    this.playTone(520, 780, 0.18, 'sine', 0.07)
+    this.playTone(780, 1040, 0.16, 'triangle', 0.04)
+  }
 
   getTelemetry(): AudioTelemetry {
-    return { unlocked: Boolean(this.ctx && this.ctx.state === 'running'), muted: this.muted, firedCounts: { ...this.firedCounts } }
+    return {
+      unlocked: Boolean(this.ctx && this.ctx.state === 'running'),
+      muted: this.muted,
+      firedCounts: { ...this.firedCounts },
+    }
   }
 
   dispose(): void {

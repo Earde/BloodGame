@@ -1,11 +1,11 @@
 ---
 name: bloodgame-art-asset
-description: Reproducible Top-1% Stylized PBR 3D asset, PBR texture & HDRI pipeline for BloodGame (Poly Haven API manifest, modular Blender 5.3 builders, per-asset --only/--asset fast iteration, and hard Stage 1.5 HDRI Studio Turntable Critic gate). Use whenever sourcing, importing, normalizing, texturing, or budgeting .glb, HDRI, or PBR texture assets.
+description: Reproducible Top-1% Stylized PBR 3D asset, PBR texture & HDRI pipeline for BloodGame (Poly Haven API manifest, modular Blender 5.3 builders, Blender QA sanity checks, foliage spherical normals, enterable architecture, per-asset --only/--asset fast iteration, and hard Stage 1.5 HDRI Studio Turntable Critic gate). Use whenever sourcing, importing, normalizing, texturing, or budgeting .glb, HDRI, or PBR texture assets.
 ---
 
-# BloodGame — Loop v2.3 Stylized PBR Asset & HDRI Pipeline
+# BloodGame — Loop v3.0 Stylized PBR Asset & HDRI Pipeline
 
-Read `docs/ART_BIBLE.md`, `docs/references/`, and `docs/PERFORMANCE_BUDGETS.md` **before** sourcing or building any asset.
+Read `docs/ART_BIBLE.md`, `docs/SHADER_COOKBOOK.md`, `docs/LIVING_WORLD.md`, `docs/references/`, and `docs/PERFORMANCE_BUDGETS.md` **before** sourcing or building any asset.
 
 ## 1. Hard Rule: ZERO Blind `bmesh` Hero Sculpting
 
@@ -39,6 +39,17 @@ node web/tests/verify-turntable.mjs --asset sports_car.glb
 - Never rely on deprecated `Material.use_nodes = True` unconditionally; use `ensure_node_tree(mat)` from `blender_utils.py`.
 - Never run aggressive `remove_doubles()` on unscaled closed organic meshes (`rock_07`, `boulder_01`) — it collapses geometry.
 - Keep material slots minimal (1 material = 1 draw call per instanced pool), power-of-two textures (`512–1024` for props, `1024–2048` max for roads/hero trim sheets), and per-asset sanity caps (`<= 8 MB` in `assets/asset-budgets.json`, scaling total world via culling/streaming).
+
+### Distilled Blender QA Rules (Verify Before Export)
+- **Dielectric Albedo Luminance Sanity:** Keep non-metallic base color textures/factors inside **sRGB `50–200`** (no pure `#000` black rubber/asphalt or clipped `#FFF` stucco/walls; see `docs/SHADER_COOKBOOK.md` §2).
+- **Normal Map Blue Channel Sanity:** Set normal maps strictly to **`Non-Color` color space** (tangent-space OpenGL `nor_gl`) and verify blue-channel mean **`> 200`** (0–255 scale) so normals aren't accidentally sRGB-encoded, inverted, or blank/flat-crushed.
+- **Geometry & Transform Integrity:** Zero z-fighting or back-to-back coplanar faces (offset trim/decals clearly and delete occluded interior duplicates), zero flipped normals (`Recalculate Outside` / verify face orientation), and **zero unapplied or negative scales** (`scale == (1, 1, 1)` applied before export — negative scales flip winding & normals in glTF/WebGL2).
+- **UV Coverage Sanity:** Ensure meshes carry valid non-degenerate UVs within expected texel density (no collapsed zero-area islands, extreme stretching, or unintentional overlap on baked/unique sheets).
+- **Foliage Spherical / Dome Normal Transfer:** Transfer palm-crown and shrub vertex normals from a smooth enclosing sphere/dome (slightly upward-biased toward `+Z` in Blender / `+Y` in glTF) so foliage reads as cohesive sunlit volumes rather than flat dark cards (`docs/SHADER_COOKBOOK.md` §5).
+- **Enterable Architecture Requirements (`docs/LIVING_WORLD.md`):** Zero fake unenterable buildings ever. Every building `.glb` must have:
+  - An **open, real interior shell** (inner walls, floor, ceiling, window openings with proper thickness — no hollow single-sided facades).
+  - **Separate openable/breakable door meshes** hinged and sized flush inside the doorway opening (never welded into the wall mesh).
+  - **Interior furniture / storytelling props** visible through windows and playable upon entry.
 
 ## 3. Asset Budget Gate (`assets/asset-budgets.json`)
 

@@ -1,33 +1,13 @@
 export const INSTANCE_STRIDE = 14
-export const TELEMETRY_FLOATS = 35
+export const TELEMETRY_FLOATS = 24
 export const MAX_PLAYERS = 8
-export const NUM_HYDRANTS = 3
-export const NUM_BENCHES = 4
-export const SNAPSHOT_FLOATS = 167
+export const SNAPSHOT_FLOATS = 92
 export const PLAYER_TELEMETRY_FLOATS = 6
 
 export const MESH_BOX = 0
-export const MESH_WHEEL = 1
 export const MESH_CAR = 2
-export const MESH_LAMP_POLE = 3
-export const MESH_LAMP_BULB = 4
-export const MESH_PALM = 5
-export const MESH_HYDRANT = 6
-export const MESH_SPARK = 7
 export const MESH_SMOKE = 8
-export const MESH_TRACER = 9
 export const MESH_ROAD = 10
-export const MESH_SIDEWALK = 11
-export const MESH_SAND = 12
-export const MESH_OCEAN = 13
-export const MESH_LAMP_POOL = 14
-export const MESH_GRASS = 15
-export const MESH_WATER = 16
-export const MESH_PUDDLE = 17
-export const MESH_ROCK = 18
-export const MESH_SHRUB = 19
-export const MESH_BENCH = 20
-export const MESH_CLIFF = 21
 export const MESH_SKID = 22
 
 export const FLAG_EMISSIVE = 1
@@ -38,7 +18,6 @@ export const INPUT_THROTTLE = 1
 export const INPUT_BRAKE = 2
 export const INPUT_LEFT = 4
 export const INPUT_RIGHT = 8
-export const INPUT_FIRE = 16
 
 export interface PlayerState {
   id: number
@@ -55,11 +34,6 @@ export interface SimTelemetry {
   vehicle: { x: number; y: number; z: number; yaw: number; speed: number }
   world: {
     timeOfDay: number
-    lampsLit: number
-    lampsBroken: number
-    lampsRepairing: number
-    hydrantsBroken: number
-    benchesBroken: number
   }
   fx: {
     engineRpm: number
@@ -68,19 +42,13 @@ export interface SimTelemetry {
     headlightIntensity: number
     camFov: number
     impactShake: number
+    activeSmoke: number
+    activeSkids: number
   }
   sfx: {
-    crashSeq: number
-    shotSeq: number
-    sparkSeq: number
-    repairSeq: number
-    hydrantRepairSeq: number
-    benchRepairSeq: number
-    lampDamageSeq: number
-    lampBreakSeq: number
-    benchBreakSeq: number
-    curbScrapeSeq: number
-    waterSeq: number
+    wallBumpSeq: number
+    resetSeq: number
+    tireSlipFrames: number
   }
   tick: number
   memoryBytes: number
@@ -180,7 +148,7 @@ export class SimBridge {
       this.instCapFloats = 0
       this.instView = null
     }
-    let next = 512 * INSTANCE_STRIDE
+    let next = 256 * INSTANCE_STRIDE
     while (next < floatCount) next *= 2
     this.instPtr = this.allocBytes(next * 4)
     this.instCapFloats = next
@@ -310,28 +278,17 @@ export class SimBridge {
     target.vehicle.speed = buf[10]
     target.tick = Math.round(buf[11])
     target.world.timeOfDay = buf[12]
-    target.world.lampsLit = Math.round(buf[13])
-    target.world.lampsBroken = Math.round(buf[14])
-    target.world.lampsRepairing = Math.round(buf[15])
-    target.fx.engineRpm = buf[16]
-    target.fx.tireSlip = buf[17]
-    target.fx.braking = buf[18] > 0.5
-    target.fx.headlightIntensity = buf[19]
-    target.fx.camFov = buf[20]
-    target.sfx.crashSeq = Math.round(buf[21])
-    target.sfx.shotSeq = Math.round(buf[22])
-    target.sfx.sparkSeq = Math.round(buf[23])
-    target.sfx.repairSeq = Math.round(buf[24])
-    target.fx.impactShake = buf[25]
-    target.world.hydrantsBroken = Math.round(buf[26])
-    target.sfx.waterSeq = Math.round(buf[27])
-    target.world.benchesBroken = Math.round(buf[28])
-    target.sfx.hydrantRepairSeq = Math.round(buf[29])
-    target.sfx.benchRepairSeq = Math.round(buf[30])
-    target.sfx.lampDamageSeq = Math.round(buf[31])
-    target.sfx.lampBreakSeq = Math.round(buf[32])
-    target.sfx.benchBreakSeq = Math.round(buf[33])
-    target.sfx.curbScrapeSeq = Math.round(buf[34])
+    target.fx.engineRpm = buf[13]
+    target.fx.tireSlip = buf[14]
+    target.fx.braking = buf[15] > 0.5
+    target.fx.headlightIntensity = buf[16]
+    target.fx.camFov = buf[17]
+    target.fx.impactShake = buf[18]
+    target.sfx.wallBumpSeq = Math.round(buf[19])
+    target.sfx.resetSeq = Math.round(buf[20])
+    target.sfx.tireSlipFrames = Math.round(buf[21])
+    target.fx.activeSmoke = Math.round(buf[22])
+    target.fx.activeSkids = Math.round(buf[23])
     target.memoryBytes = this.ex.memory.buffer.byteLength
     return target
   }
@@ -340,20 +297,21 @@ export class SimBridge {
     return this.readTelemetryInto({
       camera: { pos: [0, 0, 0], target: [0, 0, 0] },
       vehicle: { x: 0, y: 0, z: 0, yaw: 0, speed: 0 },
-      world: { timeOfDay: 0, lampsLit: 0, lampsBroken: 0, lampsRepairing: 0, hydrantsBroken: 0, benchesBroken: 0 },
-      fx: { engineRpm: 0, tireSlip: 0, braking: false, headlightIntensity: 0, camFov: 56, impactShake: 0 },
+      world: { timeOfDay: 0 },
+      fx: {
+        engineRpm: 0,
+        tireSlip: 0,
+        braking: false,
+        headlightIntensity: 0,
+        camFov: 56,
+        impactShake: 0,
+        activeSmoke: 0,
+        activeSkids: 0,
+      },
       sfx: {
-        crashSeq: 0,
-        shotSeq: 0,
-        sparkSeq: 0,
-        repairSeq: 0,
-        hydrantRepairSeq: 0,
-        benchRepairSeq: 0,
-        lampDamageSeq: 0,
-        lampBreakSeq: 0,
-        benchBreakSeq: 0,
-        curbScrapeSeq: 0,
-        waterSeq: 0,
+        wallBumpSeq: 0,
+        resetSeq: 0,
+        tireSlipFrames: 0,
       },
       tick: 0,
       memoryBytes: 0,
