@@ -3,63 +3,103 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>BloodGame — Proof of Loop</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23dc2626'/%3E%3C/svg%3E" />
+    <title>BloodGame — Vice Coast v2</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23b51118'/%3E%3C/svg%3E" />
     <style>
       * { box-sizing: border-box; margin: 0; padding: 0; }
-      html, body { width: 100%; height: 100%; overflow: hidden; background: #101824; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      html, body {
+        width: 100%; height: 100%; overflow: hidden; background: #071124;
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #f4f7fb;
+      }
       canvas { display: block; width: 100%; height: 100%; }
       #hud {
-        position: fixed;
-        top: 16px;
-        left: 16px;
-        padding: 10px 14px;
-        border-radius: 8px;
-        background: rgba(12, 18, 28, 0.72);
-        color: #f1f5f9;
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        backdrop-filter: blur(6px);
-        font-size: 13px;
-        line-height: 1.5;
-        pointer-events: none;
-        min-width: 240px;
+        position: fixed; top: 8px; left: 8px; display: flex; flex-direction: column; gap: 2.5px;
+        padding: 4px 7px 5px; border-radius: 6px;
+        background: linear-gradient(165deg, rgba(10, 16, 30, 0.70), rgba(14, 18, 34, 0.58));
+        border: 1px solid rgba(255, 198, 132, 0.24);
+        border-top: 2px solid rgba(255, 154, 102, 0.78);
+        backdrop-filter: blur(10px); min-width: 138px;
+        box-shadow: 0 6px 20px rgba(4, 8, 18, 0.34);
       }
-      #hud .title {
-        font-weight: 700;
-        color: #fbbf24;
-        margin-bottom: 4px;
-        letter-spacing: 0.03em;
+      .hud-brand {
+        display: flex; align-items: center; justify-content: space-between; gap: 6px;
+        font-size: 8.5px; font-weight: 800; letter-spacing: 0.14em; color: #ffd6a6;
+        text-shadow: 0 1px 6px rgba(255, 152, 92, 0.32);
       }
-      #hud .row { display: flex; justify-content: space-between; gap: 16px; }
-      #hud .k { color: #94a3b8; }
-      #hud .v { color: #f8fafc; font-variant-numeric: tabular-nums; }
+      .hud-badge {
+        padding: 1px 4px; border-radius: 3px; font-size: 7px; letter-spacing: 0.08em;
+        background: rgba(255, 156, 104, 0.18); border: 1px solid rgba(255, 196, 138, 0.28);
+        color: #fff2e0; font-weight: 700;
+      }
+      .hud-grid { display: grid; grid-template-columns: auto auto; gap: 0.5px 8px; font-size: 8px; font-variant-numeric: tabular-nums; line-height: 1.24; }
+      .hud-k { color: #96b0ce; font-size: 7px; letter-spacing: 0.08em; }
+      .hud-v { text-align: right; font-weight: 600; color: #f6f9ff; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 8px; }
+      .hud-controls-row { display: flex; gap: 3px; padding-top: 2.5px; border-top: 1px solid rgba(255, 214, 170, 0.12); }
+      .hud-btn {
+        flex: 1; appearance: none; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.06);
+        color: #dde8f6; font-size: 7px; font-weight: 700; letter-spacing: 0.06em; padding: 2px 3px; border-radius: 3.5px; cursor: pointer;
+        transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      }
+      .hud-btn:hover { background: rgba(255, 210, 157, 0.16); border-color: rgba(255, 210, 157, 0.42); }
+      .hud-btn.active {
+        background: rgba(255, 166, 108, 0.26); border-color: rgba(255, 206, 146, 0.72); color: #fff6ea;
+        box-shadow: inset 0 0 8px rgba(255, 174, 110, 0.22);
+      }
+      #reticle {
+        position: fixed; top: 46%; left: 50%; width: 12px; height: 12px; transform: translate(-50%, -50%);
+        border: 1.5px solid rgba(255, 214, 153, 0.52); border-radius: 50%; pointer-events: none;
+        opacity: 0; transition: opacity 0.2s ease;
+      }
+      #perf-pill {
+        position: fixed; top: 10px; right: 10px; padding: 3px 8px; border-radius: 6px;
+        background: rgba(8, 14, 28, 0.58); border: 1px solid rgba(255, 210, 157, 0.16);
+        backdrop-filter: blur(8px); color: #b8cbe0;
+        font-size: 9px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; pointer-events: none;
+      }
+      #speed-pill {
+        position: fixed; bottom: 12px; right: 12px; display: flex; align-items: baseline; gap: 5px;
+        padding: 5px 11px 6px; border-radius: 9px;
+        background: linear-gradient(165deg, rgba(10, 16, 30, 0.74), rgba(14, 18, 34, 0.62));
+        border: 1px solid rgba(255, 198, 132, 0.28);
+        border-bottom: 2px solid rgba(255, 128, 88, 0.68);
+        backdrop-filter: blur(10px); pointer-events: none;
+        box-shadow: 0 6px 20px rgba(4, 8, 18, 0.36);
+      }
+      #hud-speed-num { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; color: #fff; line-height: 1; }
+      #hud-speed-unit { font-size: 9px; font-weight: 700; color: #ffc88a; letter-spacing: 0.08em; }
       #controls {
-        position: fixed;
-        bottom: 16px;
-        left: 16px;
-        padding: 6px 10px;
-        border-radius: 6px;
-        background: rgba(12, 18, 28, 0.62);
-        color: #cbd5e1;
-        font-size: 12px;
-        pointer-events: none;
+        position: fixed; bottom: 12px; left: 10px; padding: 3.5px 9px; border-radius: 6px;
+        background: rgba(8, 14, 28, 0.58); border: 1px solid rgba(255, 210, 157, 0.16);
+        backdrop-filter: blur(8px); color: #d6e4f4; font-size: 9px; letter-spacing: 0.02em; pointer-events: none;
       }
+      @media (max-width: 720px) { #hud { top: 8px; left: 8px; padding: 4px 6px; min-width: 140px; } #controls, #perf-pill { display: none; } }
     </style>
   </head>
   <body>
     <canvas id="scene"></canvas>
+    <div id="reticle"></div>
     <div id="hud">
-      <div class="title">BLOOD WASM · PROOF OF LOOP</div>
-      <div class="row"><span class="k">NET</span><span class="v" id="hud-net">SOLO</span></div>
-      <div class="row"><span class="k">PLAYERS</span><span class="v" id="hud-players">1</span></div>
-      <div class="row"><span class="k">TICK</span><span class="v" id="hud-tick">0</span></div>
-      <div class="row"><span class="k">SPEED</span><span class="v" id="hud-speed">0.0 m/s</span></div>
-      <div class="row"><span class="k">POS (X,Z)</span><span class="v" id="hud-pos">0.0, 0.0</span></div>
-      <div class="row"><span class="k">INSTANCES</span><span class="v" id="hud-inst">0</span></div>
-      <div class="row"><span class="k">DRAW CALLS</span><span class="v" id="hud-draws">0</span></div>
-      <div class="row"><span class="k">FPS</span><span class="v" id="hud-fps">0</span></div>
+      <div class="hud-brand"><span>VICE COAST</span><span class="hud-badge" id="hud-net">SOLO</span></div>
+      <div class="hud-grid">
+        <span class="hud-k">TIME</span><span class="hud-v" id="hud-time">17:36 · GOLDEN</span>
+        <span class="hud-k">LAMPS</span><span class="hud-v" id="hud-lamps">0 LIT · 0 DOWN</span>
+        <span class="hud-k">HYDRANTS</span><span class="hud-v" id="hud-hydrants">3 OK · 0 JET</span>
+        <span class="hud-k">BENCHES</span><span class="hud-v" id="hud-benches">4 OK · 0 DOWN</span>
+        <span class="hud-k">PLAYERS</span><span class="hud-v" id="hud-players">1</span>
+      </div>
+      <div class="hud-controls-row">
+        <button class="hud-btn" id="btn-time" type="button">TIME (T)</button>
+        <button class="hud-btn" id="btn-mute" type="button">SFX ON</button>
+      </div>
+      <div class="hud-controls-row" id="quality-bar">
+        <button class="hud-btn" data-quality="low" type="button">LOW</button>
+        <button class="hud-btn" data-quality="medium" type="button">MED</button>
+        <button class="hud-btn" data-quality="high" type="button">HIGH</button>
+      </div>
     </div>
-    <div id="controls">WASD / Arrows: Drive · R: Reset</div>
+    <div id="perf-pill">0 draws · 60 fps</div>
+    <div id="speed-pill"><span id="hud-speed-num">0</span><span id="hud-speed-unit">KM/H</span></div>
+    <div id="controls">WASD Drive · Space / Click Shoot · T Time · M Mute · R Reset</div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

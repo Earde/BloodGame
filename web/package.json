@@ -14,6 +14,7 @@
     "verify:visual": "node tests/verify-visual.mjs",
     "verify:p2p": "node tests/verify-p2p.mjs",
     "verify:scenarios": "node tests/verify-scenarios.mjs",
+    "lookdev": "node tests/capture-lookdev.mjs",
     "baseline:update": "node tests/update-baseline.mjs"
   },
   "dependencies": {

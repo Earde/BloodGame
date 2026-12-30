@@ -15,3 +15,7 @@ web/test-artifacts/
 
 # Blood local state
 .blood/
+
+# Python bytecode cache
+__pycache__/
+*.pyc

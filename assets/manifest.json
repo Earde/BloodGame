@@ -1,48 +1,137 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "note": "Reproducible CC0 asset manifest for BloodGame. Register HDRIs, PBR texture sets, and artist-made CC0 3D models here and run `node assets/scripts/fetch_cc0_assets.mjs`.",
+  "note": "Reproducible CC0/CC-BY asset manifest for BloodGame Visual v2. Run `node assets/scripts/fetch_cc0_assets.mjs`.",
   "hdris": [
     {
-      "id": "belfast_sunset_puresky",
+      "id": "qwantani_sunset_puresky",
       "source": "polyhaven",
       "resolution": "1k",
       "format": "hdr",
       "license": "CC0-1.0",
-      "outFile": "web/public/assets/env/belfast_sunset_puresky_1k.hdr",
-      "purpose": "Vice Coast Golden Hour sky & PMREM IBL reflections (game + studio turntable)"
+      "outFile": "web/public/assets/env/qwantani_sunset_puresky_1k.hdr",
+      "purpose": "Vice Coast Golden Hour vivid coral-amber sunset sky background & PMREM IBL"
+    },
+    {
+      "id": "rogland_clear_night",
+      "source": "polyhaven",
+      "resolution": "1k",
+      "format": "hdr",
+      "license": "CC0-1.0",
+      "outFile": "web/public/assets/env/rogland_clear_night_1k.hdr",
+      "purpose": "Vice Coast Night deep starry sky background & PMREM IBL"
     }
   ],
   "textures": [
     {
-      "id": "asphalt_06",
+      "id": "asphalt_02",
       "source": "polyhaven",
       "resolution": "1k",
       "maps": ["Diffuse", "nor_gl", "arm"],
       "format": "jpg",
       "license": "CC0-1.0",
-      "outDir": "web/public/assets/textures/asphalt_06",
-      "purpose": "Weathered asphalt road PBR set"
+      "outDir": "web/public/assets/textures/asphalt_02",
+      "purpose": "Weathered dark asphalt with crisp grit & fine cracks"
     },
     {
-      "id": "brushed_concrete",
+      "id": "concrete_tiles_02",
       "source": "polyhaven",
       "resolution": "1k",
       "maps": ["Diffuse", "nor_gl", "arm"],
       "format": "jpg",
       "license": "CC0-1.0",
-      "outDir": "web/public/assets/textures/brushed_concrete",
-      "purpose": "Sidewalk & curb concrete PBR set"
+      "outDir": "web/public/assets/textures/concrete_tiles_02",
+      "purpose": "Tiled coastal promenade sidewalks with mortar seams"
     },
     {
-      "id": "beige_wall_001",
+      "id": "coast_sand_01",
       "source": "polyhaven",
       "resolution": "1k",
       "maps": ["Diffuse", "nor_gl", "arm"],
       "format": "jpg",
       "license": "CC0-1.0",
-      "outDir": "web/public/assets/textures/beige_wall_001",
-      "purpose": "Art Deco sunlit stucco base PBR set"
+      "outDir": "web/public/assets/textures/coast_sand_01",
+      "purpose": "Golden coastal beach sand PBR set"
+    },
+    {
+      "id": "leafy_grass",
+      "source": "polyhaven",
+      "resolution": "1k",
+      "maps": ["Diffuse", "nor_gl", "arm"],
+      "format": "jpg",
+      "license": "CC0-1.0",
+      "outDir": "web/public/assets/textures/leafy_grass",
+      "purpose": "Coastal park grass & turf PBR set"
+    },
+    {
+      "id": "palm_tree_bark",
+      "source": "polyhaven",
+      "resolution": "1k",
+      "maps": ["Diffuse", "nor_gl", "arm"],
+      "format": "jpg",
+      "license": "CC0-1.0",
+      "outDir": "web/public/assets/textures/palm_tree_bark",
+      "purpose": "Ringed fibrous bark PBR maps baked onto palm_tree.glb trunk"
     }
   ],
-  "models": []
+  "models": [
+    {
+      "id": "ferrari_458",
+      "source": "url",
+      "url": "https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/models/gltf/ferrari.glb",
+      "sourceUrl": "https://sketchfab.com/models/57bf6cc56931426e87494f554df1dab6",
+      "license": "CC-BY-4.0 (vicent091036 via Three.js)",
+      "outFile": "assets/sources/ferrari.glb",
+      "purpose": "Hero sculpted Ferrari 458 Spider convertible normalized into sports_car.glb"
+    },
+    {
+      "id": "ferrari_ao",
+      "source": "url",
+      "url": "https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/models/gltf/ferrari_ao.png",
+      "sourceUrl": "https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf",
+      "license": "CC-BY-4.0 (Three.js)",
+      "outFile": "web/public/assets/textures/ferrari_ao.png",
+      "purpose": "Baked ground contact AO texture under hero vehicles"
+    },
+    {
+      "id": "street_lamp_01",
+      "source": "polyhaven",
+      "resolution": "1k",
+      "license": "CC0-1.0",
+      "outDir": "assets/sources/street_lamp_01",
+      "purpose": "Artist-made streetlamp normalized into street_lamp.glb"
+    },
+    {
+      "id": "palm_tree_1",
+      "source": "url",
+      "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/main/public/glb/nature_pack/PalmTree_1.glb",
+      "sourceUrl": "https://quaternius.com/",
+      "license": "CC0-1.0 (Quaternius)",
+      "outFile": "assets/sources/PalmTree_1.glb",
+      "purpose": "Smoothed, layered canopy palm upgraded with Poly Haven palm_tree_bark PBR"
+    },
+    {
+      "id": "calathea_orbifolia_01",
+      "source": "polyhaven",
+      "resolution": "1k",
+      "license": "CC0-1.0",
+      "outDir": "assets/sources/calathea_orbifolia_01",
+      "purpose": "Lush tropical broad-leaf coastal shrub normalized into coastal_shrub.glb"
+    },
+    {
+      "id": "modular_street_seating",
+      "source": "polyhaven",
+      "resolution": "1k",
+      "license": "CC0-1.0",
+      "outDir": "assets/sources/modular_street_seating",
+      "purpose": "Destructible slatted outdoor street bench normalized into coastal_bench.glb"
+    },
+    {
+      "id": "boulder_01",
+      "source": "polyhaven",
+      "resolution": "1k",
+      "license": "CC0-1.0",
+      "outDir": "assets/sources/boulder_01",
+      "purpose": "Volumetric 3D coastal boulder normalized into coast_rock.glb and stepped coastal_cliff.glb headland"
+    }
+  ]
 }

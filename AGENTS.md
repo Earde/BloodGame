@@ -1,4 +1,4 @@
-# BloodGame — Agent Guide (Loop v2.2)
+# BloodGame — Agent Guide (Loop v2.3)
 
 ## Architecture: Blood Brain + Dumb Three.js Projector + P2P Listen-Server + Reference-Anchored Stylized PBR
 
@@ -16,6 +16,7 @@
   - Reads flat `Float32Array` buffers straight from WASM linear memory ([web/src/wasm.ts](web/src/wasm.ts)).
   - Copies matrices and colors into pre-allocated `THREE.InstancedMesh` pools ([web/src/main.ts](web/src/main.ts)). Do **not** add gameplay logic or physics in TypeScript.
   - Standalone HDRI Studio Turntable viewer lives at [web/turntable.html](web/turntable.html) / [web/src/turntable.ts](web/src/turntable.ts).
+  - Fast ~8s look-dev capture runs via `npm --prefix web run lookdev` ([web/tests/capture-lookdev.mjs](web/tests/capture-lookdev.mjs)) -> `web/test-artifacts/lookdev/*.png`.
   - [web/src/net.ts](web/src/net.ts) runs a Host-authoritative **WebRTC DataChannel** star topology (`state` unreliable/unordered + `control` reliable) with pluggable `http` (SSE/POST) or `broadcast` signaling and Blob Web Worker ticking.
 - **Deterministic Debug Harness (`window.__GAME_DEBUG__` & `window.__TURNTABLE__`)** drives automated turntable, solo, 2-tab P2P, and feature-scenario browser verification.
 
@@ -60,21 +61,21 @@ pwsh -File verify.ps1
 
 Fail-fast pipeline:
 1. Fetch/verify CC0 HDRIs, PBR textures & models from `assets/manifest.json` (`node assets/scripts/fetch_cc0_assets.mjs`)
-2. Headless Blender build: `assets/scripts/build_sports_car.py` -> `web/public/assets/sports_car.glb`
-3. glTF asset gate: `node tests/verify-assets.mjs` (Khronos `gltf-validator` + bounds/triangles/COLOR_0 budgets)
+2. Headless Blender build: `assets/scripts/build_all_assets.py` (modular `build_vehicle.py`, `build_foliage_coast.py`, `build_street_props.py`; supports `--only <file.glb,...>`) -> `web/public/assets/*.glb`
+3. glTF asset gate: `node tests/verify-assets.mjs` (supports `--asset <file.glb,...>`; Khronos `gltf-validator` + bounds/triangles/COLOR_0 budgets)
 4. `blood check` in `sim/`
 5. `blood lint` in `sim/`
 6. `blood test` in `sim/`
 7. `blood build sim.root --target wasm32-unknown-unknown --emit cdylib -o web/public/sim.wasm` (`< 512 KiB`)
 8. `npm run typecheck` + `npm run build` in `web/` (app + `turntable.html`)
-9. HDRI Studio Turntable gate: `node tests/verify-turntable.mjs` (4-angle HDRI contact sheet per `.glb`)
+9. HDRI Studio Turntable gate: `node tests/verify-turntable.mjs` (supports `--asset <file.glb,...>`; 4-angle HDRI contact sheet per `.glb`)
 10. Solo visual & telemetry verification: `node tests/verify-visual.mjs`
 11. 2-tab P2P WebRTC E2E verification: `node tests/verify-p2p.mjs`
 12. Feature scenarios & 6-frame filmstrips: `node tests/verify-scenarios.mjs`
 
 ## Clean-Slate Benchmark Workflow
 
-Start every disposable Loop v2.2 experiment cleanly from the permanent baseline tag (`loop-v2.2-core`):
+Start every disposable Loop v2.3 experiment cleanly from the permanent baseline tag (`loop-v2.3-core`):
 
 ```powershell
 pwsh -File scripts/new-loop-experiment.ps1 -Name vice-coast-slice
@@ -86,15 +87,15 @@ Keep loop improvements (`docs/`, `.agents/skills/`, `verify.ps1`, `web/tests/`) 
 npm --prefix web run baseline:update
 ```
 
-## Mandatory Visual-First Feature Loop (v2.2) & Zero Self-Grading Rule
+## Mandatory Multi-Subagent Visual-First Feature Loop (v2.3) & Zero Self-Grading Rule
 
 Every feature or visual upgrade **must** run through [.agents/skills/bloodgame-feature-loop/SKILL.md](.agents/skills/bloodgame-feature-loop/SKILL.md):
 1. **Spec + Living World Matrix** (`docs/features/<NN>-<slug>.md`; decompose multi-system features into deep vertical sub-slices)
-1.5. **Visual Asset & Look-Dev Turntable Gate** (shortlist high-craft CC0/CC-BY models & cloudy HDRIs -> Blender normalize -> `verify-assets.mjs` + `verify-turntable.mjs` -> inspect ALL turntables via `read_file` *before* writing code!)
-2. **Build** (Blood Living World Brain + tests -> Dumb Projector w/ shared `POOL_CAP`s, zero-slop VFX & single Client SFX path -> State-Transition Scenario w/ `assertDeltaGreater` + 6-frame filmstrip)
+1.5. **Parallel Asset Specialists & Hard Turntable Critic** (disjoint modular `build_*.py` specialists iterating `--only` / `--asset` -> full `verify-assets.mjs` + `verify-turntable.mjs` -> fresh-context Turntable Critic requires `>= 8.0/10` per asset *before* Stage 2!)
+2. **Split Specialist Build** (Wave A: `Blood Sim & P2P Engineer` -> Wave B: parallel `Lighting/Environment Specialist` & `VFX/Shader Specialist` iterating fast via `npm --prefix web run lookdev` -> State-Transition Scenario w/ `assertDeltaGreater` + 6-frame filmstrip)
 3. **Technical Gate** (`pwsh -File verify.ps1` exits `0` across all 12 steps)
 4. **Independent Fresh-Context TRIPLE Critics** ([docs/CRITIC_RUBRIC.md](docs/CRITIC_RUBRIC.md)) — **NEVER self-grade.** Parallel subagents: (1) Visual Director Critic (reads ALL 3 `docs/references/*.jpg` **first** + turntables + gameplay PNGs), (2) Gameplay & Architecture Critic, (3) Living World & Interactivity Critic. Pass gate: ALL 3 return `averageScore >= 8.0`, no dimension `< 7`, `criticalDefects: []`.
-5. **Polish Loop (max 3 rounds)** — fix all cited defects, re-run `verify.ps1`, re-invoke 3 brand-new fresh Critics. Escalate after 3 failed rounds.
+5. **Polish Loop (max 3 rounds)** — route cited defects to owning specialist, iterate fast (`--asset` / `lookdev`), re-run `verify.ps1`, re-invoke 3 brand-new fresh Critics. Escalate after 3 failed rounds.
 
 ## Rules for Agents & Loops
 
