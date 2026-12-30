@@ -58,6 +58,59 @@ function attachInstanceOpacityShader(mat: THREE.MeshBasicMaterial, cacheKey: str
   })
 }
 
+function attachSmokePlumeShader(mat: THREE.MeshBasicMaterial, cacheKey: string): void {
+  chainOnBeforeCompile(mat, cacheKey, (shader) => {
+    shader.vertexShader = [
+      'attribute float aOpacity;',
+      'varying float vInstOpacity;',
+      'varying float vWorldY;',
+      'varying vec2 vSmokeUv;',
+      '',
+    ].join('\n') + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      [
+        '#include <begin_vertex>',
+        'vInstOpacity = aOpacity;',
+        'vSmokeUv = uv;',
+        'vec4 wpSmoke = vec4(transformed, 1.0);',
+        '#ifdef USE_INSTANCING',
+        '  wpSmoke = instanceMatrix * wpSmoke;',
+        '#endif',
+        'wpSmoke = modelMatrix * wpSmoke;',
+        'vWorldY = wpSmoke.y;',
+      ].join('\n'),
+    )
+    shader.fragmentShader = [
+      'varying float vInstOpacity;',
+      'varying float vWorldY;',
+      'varying vec2 vSmokeUv;',
+      '',
+    ].join('\n') + shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      [
+        '#ifdef USE_MAP',
+        '  vec4 smokeTexel = texture2D( map, vMapUv );',
+        '  float billow = clamp(smokeTexel.r, 0.0, 1.0);',
+        '  float edgeRim = smoothstep(0.14, 0.48, length(vSmokeUv - vec2(0.5)));',
+        '  float rimLift = smoothstep(0.16, 1.10, vWorldY);',
+        '  vec3 coolBase = vec3(0.76, 0.78, 0.83);',
+        '  vec3 warmTop = vec3(1.0, 0.91, 0.80);',
+        '  vec3 smokeRgb = mix(coolBase, warmTop, clamp(billow * 0.82 + rimLift * (0.20 + 0.30 * edgeRim), 0.0, 1.0));',
+        '  diffuseColor.rgb *= smokeRgb;',
+        '  diffuseColor.a *= smokeTexel.a;',
+        '#endif',
+      ].join('\n'),
+    ).replace(
+      '#include <opaque_fragment>',
+      [
+        'float groundFade = smoothstep(0.02, 0.42, vWorldY);',
+        'diffuseColor.a *= vInstOpacity * groundFade;',
+        '#include <opaque_fragment>',
+      ].join('\n'),
+    )
+  })
+}
+
 export function createVfxSlice(
   ctx: SliceContext,
   sharedDiscGeo: THREE.BufferGeometry,
@@ -90,7 +143,7 @@ export function createVfxSlice(
     opacity: 0.68,
     side: THREE.DoubleSide,
   })
-  attachInstanceOpacityShader(smokeMat, 'bloodgame-smoke-opacity-v3')
+  attachSmokePlumeShader(smokeMat, 'bloodgame-smoke-groundfade-v4')
   const smokePool = createMeshPool(smokeGeo, smokeMat, CAP_SMOKE, { scene })
 
   const pools = [skidPool, smokePool]

@@ -65,7 +65,7 @@ def _build_role_materials() -> dict[str, bpy.types.Material]:
         "car_body": make_clearcoat_paint_mat("mat_car_body", (1.0, 1.0, 1.0, 1.0), 0.20, 0.32),
         "car_glass": make_tinted_glass_mat("mat_car_glass", (0.04, 0.08, 0.14, 0.54), 0.04, 0.28),
         "car_tires": make_matte_dielectric_mat("mat_car_tires", (0.015, 0.017, 0.022, 1.0), 0.88, 0.0),
-        "car_rims": make_satin_alloy_mat("mat_car_rims", (0.52, 0.56, 0.62, 1.0), 0.28, 0.86),
+        "car_rims": make_satin_alloy_mat("mat_car_rims", (0.52, 0.56, 0.62, 1.0), 0.34, 0.86),
         "car_trim": make_matte_dielectric_mat("mat_car_trim", (0.018, 0.020, 0.024, 1.0), 0.78, 0.18),
         "car_headlights": make_emissive_mat(
             "mat_car_headlights", (1.0, 0.94, 0.80, 1.0), 0.10, (1.0, 0.92, 0.76, 1.0), 3.2
@@ -397,6 +397,15 @@ def build_sports_car(out_dir: str) -> None:
 
         if role == "car_body":
             apply_edge_split(joined, angle_deg=40.0)
+            bpy.ops.object.select_all(action="DESELECT")
+            joined.select_set(True)
+            bpy.context.view_layer.objects.active = joined
+            wn = joined.modifiers.new(name="SmoothPanelNormals", type="WEIGHTED_NORMAL")
+            wn.mode = "FACE_AREA"
+            wn.weight = 50
+            wn.thresh = 0.01
+            wn.keep_sharp = True
+            bpy.ops.object.modifier_apply(modifier=wn.name)
         elif role == "car_headlights":
             for v in joined.data.vertices:
                 if v.co.y > 1.78:

@@ -266,9 +266,14 @@
       },
       {
         "exports": [
+          "TIME_PRESETS",
+          "bindKeyboardControls",
           "createWorkerTicker",
+          "installDebugApi",
           "type:DebugTelemetry",
-          "type:GameDebugApi"
+          "type:GameDebugApi",
+          "type:InstallDebugApiOptions",
+          "type:KeyboardControlsOptions"
         ],
         "file": "web/src/app/debug-api.ts"
       },

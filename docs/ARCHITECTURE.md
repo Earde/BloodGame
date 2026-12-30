@@ -1,4 +1,4 @@
-# BloodGame — Agent-First Architecture Contract (Loop v3.1)
+# BloodGame — Agent-First Architecture Contract (Loop v3.2)
 
 > **Core Principle:** Every system is organized as thin, reusable primitives + isolated vertical slices + minimal composition roots. AI agents read `docs/ARCHITECTURE.md` and `docs/CODEBASE_MAP.json` **first**, reuse existing primitives, and edit only the disjoint slice files they own.
 
@@ -125,7 +125,7 @@ Adding a new vertical slice (e.g. `lamps` — destructible streetlamps):
    node web/tests/verify-architecture.mjs
    ```
 
-## 5. Machine-Enforced Budgets & Parallel Ownership
+## 5. Machine-Enforced Budgets & Recursive Parallel Ownership
 
 Budgets live in [web/tests/arch-budgets.json](../web/tests/arch-budgets.json) and are enforced as **Step 1/14** of `pwsh -File verify.ps1`:
 - Production files (`.blood`, `.ts`, `.py`, `.mjs`): `<= 450` SLOC
@@ -133,6 +133,8 @@ Budgets live in [web/tests/arch-budgets.json](../web/tests/arch-budgets.json) an
 - Test/scenario files (`*_tests.blood`, `web/tests/scenarios/*.mjs`, `web/tests/test-*.mjs`): `<= 800` SLOC
 - Non-test Blood functions: `cc <= 30`, `exprs <= 1000`
 - Zero module cycles, zero cross-slice deps, zero core-to-game / slice-to-world / engine-to-slice / lib-to-slice imports, zero `@ts-ignore`, zero dead `.ts`/`.py` files, `blood lint --dead --entry=sim.root sim` exits `0`, 1:1 ABI parity, fresh `docs/CODEBASE_MAP.json`.
+
+For multi-asset or multi-slice builds, apply the **Loop v3.2 Recursive Multi-Agent Tree** ([RECURSIVE_AGENTS.md](RECURSIVE_AGENTS.md)): `D0 Coordinator` -> `D1 Domain Leads` -> `D2 Slice Leads` -> `D3 Micro-Specialists` (max depth 3). Every node owning `>= 2` independent assets, `>= 2` independent slices/files, or `> ~200` SLOC across distinct concerns fans out in parallel with strictly disjoint `OWNED_PATHS` / `FORBIDDEN_PATHS`, locked composition roots, local checks before bubble-up, and `<= 25`-line handoffs. Fresh-context `research` Critics remain flat under `D0`.
 
 | Specialist Role | Disjoint Owned Paths | Must NOT Touch |
 | --- | --- | --- |

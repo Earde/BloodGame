@@ -1,4 +1,4 @@
-# BloodGame — Agent Guide (Loop v3.1)
+# BloodGame — Agent Guide (Loop v3.2)
 
 ## Architecture: Agent-First Vertical Slices + Blood Brain + Dumb Three.js Projector + P2P Listen-Server
 
@@ -24,6 +24,7 @@
 
 Read the relevant contract **before** designing, building, or reviewing any feature:
 - **Agent-First Architecture & Reusable Primitives:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) & [docs/CODEBASE_MAP.json](docs/CODEBASE_MAP.json)
+- **Recursive Multi-Agent Tree (Loop v3.2):** [docs/RECURSIVE_AGENTS.md](docs/RECURSIVE_AGENTS.md)
 - **Top-1% Visual References:** [docs/references/](docs/references/)
 - **Art Direction:** [docs/ART_BIBLE.md](docs/ART_BIBLE.md)
 - **Shader & Post-Processing Cookbook:** [docs/SHADER_COOKBOOK.md](docs/SHADER_COOKBOOK.md)
@@ -35,7 +36,7 @@ Read the relevant contract **before** designing, building, or reviewing any feat
 - **Feature Spec Template:** [docs/features/_TEMPLATE.md](docs/features/_TEMPLATE.md)
 - **Skills:**
   - Architecture & Slice Workflow: [.agents/skills/bloodgame-architecture/SKILL.md](.agents/skills/bloodgame-architecture/SKILL.md)
-  - 5-Stage Feature Loop (v3.1): [.agents/skills/bloodgame-feature-loop/SKILL.md](.agents/skills/bloodgame-feature-loop/SKILL.md)
+  - 5-Stage Feature Loop (v3.2): [.agents/skills/bloodgame-feature-loop/SKILL.md](.agents/skills/bloodgame-feature-loop/SKILL.md)
   - 4-Layer Sequential LookDev: [.agents/skills/bloodgame-lookdev/SKILL.md](.agents/skills/bloodgame-lookdev/SKILL.md)
   - CC0 / HDRI / PBR Asset Pipeline: [.agents/skills/bloodgame-art-asset/SKILL.md](.agents/skills/bloodgame-art-asset/SKILL.md)
 
@@ -84,14 +85,14 @@ Fast architecture commands: `npm --prefix web run map`, `npm --prefix web run ve
 pwsh -File scripts/new-loop-experiment.ps1 -Name vice-coast-slice
 ```
 
-Defaults to `loop-v3.1-core`. Promote baselines only after Quad-Critic approval: `npm --prefix web run baseline:update`.
+Defaults to `loop-v3.2-core`. Promote baselines only after Quad-Critic approval: `npm --prefix web run baseline:update`.
 
-## Mandatory Multi-Subagent Quad-Critic Feature Loop (v3.1) & Zero Self-Grading Rule
+## Mandatory Recursive Multi-Agent Quad-Critic Feature Loop (v3.2) & Zero Self-Grading Rule
 
-Every feature or visual upgrade **must** run through [.agents/skills/bloodgame-feature-loop/SKILL.md](.agents/skills/bloodgame-feature-loop/SKILL.md):
+Every feature or visual upgrade **must** run through [.agents/skills/bloodgame-feature-loop/SKILL.md](.agents/skills/bloodgame-feature-loop/SKILL.md) and the `D0 -> D1 -> D2 -> D3` tree in [docs/RECURSIVE_AGENTS.md](docs/RECURSIVE_AGENTS.md) (max depth 3; **Never-Fill-Context Rule:** fan out whenever owning `>= 2` independent assets, `>= 2` slices/files, or `> ~200` SLOC; compact `<= 25`-line handoffs; root lock on composition roots; fresh-context `research` Critics stay flat under `D0`):
 1. **Spec + Reuse-First Audit + Living World Matrix** (`docs/features/<NN>-<slug>.md`, reading `docs/ARCHITECTURE.md` + `docs/CODEBASE_MAP.json` first)
-1.5. **Parallel Asset Slice Specialists & Hard Turntable Critic** (disjoint `assets/scripts/slices/<name>/` -> `>= 8.0/10` per asset *before* Stage 2)
-2. **Split Specialist Build** (Wave A: Blood Sim & P2P -> Wave B: disjoint Visual Slice Specialists never editing composition roots concurrently -> single integrator wiring -> `npm --prefix web run map` -> Scenario w/ `assertDeltaGreater`)
+1.5. **Recursive Asset Domain Leads & Hard Flat Turntable Critic** (`D1` domain leads -> `D2/D3` single-asset `assets/scripts/slices/<name>/` leaves -> flat `D0` Critic `>= 8.0/10` per asset *before* Stage 2)
+2. **Recursive Split Specialist Build** (Wave A: Blood Sim & P2P -> Wave B: disjoint Visual Slice Leads/Micro-Specialists never editing composition roots concurrently -> single `D0` integrator wiring -> `npm --prefix web run map` -> Scenario w/ `assertDeltaGreater`)
 3. **Technical Gate** (`pwsh -File verify.ps1` exits `0` across all 14 steps)
 4. **Independent Fresh-Context QUAD Critics** ([docs/CRITIC_RUBRIC.md](docs/CRITIC_RUBRIC.md)) — **NEVER self-grade.** Parallel subagents: (1) Visual Director, (2) Gameplay, P2P & Performance, (3) Living World & Interactivity, (4) Architecture & Reuse (text-only). ALL 4 must return `averageScore >= 8.0`, no dimension `< 7`, `criticalDefects: []`.
 5. **Anti-Regression Polish Loop (max 3 rounds)** — route defects to owning specialist; re-verify & re-invoke 4 brand-new fresh Critics; escalate after 3 failed rounds.

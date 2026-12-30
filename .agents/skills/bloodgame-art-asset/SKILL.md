@@ -3,7 +3,7 @@ name: bloodgame-art-asset
 description: Reproducible Top-1% Stylized PBR 3D asset, PBR texture & HDRI pipeline for BloodGame (Poly Haven API manifest, modular Blender 5.3 builders, Blender QA sanity checks, foliage spherical normals, enterable architecture, per-asset --only/--asset fast iteration, and hard Stage 1.5 HDRI Studio Turntable Critic gate). Use whenever sourcing, importing, normalizing, texturing, or budgeting .glb, HDRI, or PBR texture assets.
 ---
 
-# BloodGame — Loop v3.1 Stylized PBR Asset & HDRI Pipeline
+# BloodGame — Loop v3.2 Stylized PBR Asset & HDRI Pipeline
 
 Read `docs/ART_BIBLE.md`, `docs/SHADER_COOKBOOK.md`, `docs/LIVING_WORLD.md`, `docs/references/`, and `docs/PERFORMANCE_BUDGETS.md` **before** sourcing or building any asset.
 
@@ -18,12 +18,14 @@ Read `docs/ART_BIBLE.md`, `docs/SHADER_COOKBOOK.md`, `docs/LIVING_WORLD.md`, `do
 
 ## 2. Modular Blender 5.3 Builders (`assets/scripts/`)
 
-Keep builders split by domain so parallel Asset Specialist subagents never collide on one script:
+Keep builders split by domain and follow **`docs/RECURSIVE_AGENTS.md`** (`D0 -> D1 Asset Domain Lead -> D2/D3 single-asset micro-specialist`, max depth 3) so parallel agents never collide or fill one context window:
+- **Never-Fill-Context Rule:** Any `D1` Asset Domain Lead (Architecture, Street Furniture, Coastal Nature) covering `>= 2` independent `.glb` assets **must** spawn one `TypeName: "self"` micro-specialist per asset with disjoint `OWNED_PATHS` / `FORBIDDEN_PATHS`.
 - `assets/scripts/lib/blender_utils.py` — shared scene/bounds/decimation/export helpers.
 - `assets/scripts/lib/pbr_materials.py` — reusable Principled BSDF & mesh polish helpers.
 - `assets/scripts/slices/vehicle/sports_car.py` — hero vehicle slice (`sports_car.glb`).
 - `assets/scripts/slices/<name>/` — future isolated asset slices (e.g., foliage, architecture, street props; never import sibling slices).
-- `assets/scripts/build_all_assets.py` — thin orchestrator supporting `--only <file1.glb,file2.glb>`.
+- `assets/scripts/build_all_assets.py` — thin orchestrator (locked during parallel fan-out; wired once by `D0` Integrator) supporting `--only <file1.glb,file2.glb>`.
+- **Local Gate Before Bubble-Up:** Leaves run `--only <file.glb>` + `verify-assets.mjs --asset <file.glb>`; `D1` Leads run `verify-turntable.mjs --asset <list>`, inspect PNGs, and may run an optional fast `research` Domain Visual Pre-Critic before returning a `<= 25`-line handoff to `D0`.
 
 ### Fast Single-Asset Iteration (~6s per asset)
 ```powershell
@@ -71,4 +73,4 @@ This renders `front34`, `side`, `rear34`, and `top34` of every budgeted `.glb` i
 - `web/test-artifacts/turntables/<asset>.png`
 - `web/test-artifacts/turntables/turntable-summary.json`
 
-**Hard Stage 1.5 Gate:** Launch a fresh-context `research` **Turntable Critic** inspecting **all** turntable PNGs side-by-side with `docs/references/ref-01-hero-3quarter.jpg` and `ref-03-street-overview.jpg`. Every asset must score `>= 8.0 / 10` with zero silhouette, normal, z-fighting, alpha-cutout, or ground-contact defects before Stage 2 scene build begins.
+**Hard Stage 1.5 Gate:** `D0` launches a **flat** fresh-context `research` **Turntable Critic** (never nested under a `D1` Lead) inspecting **all** turntable PNGs side-by-side with `docs/references/ref-01-hero-3quarter.jpg` and `ref-03-street-overview.jpg`. Every asset must score `>= 8.0 / 10` with zero silhouette, normal, z-fighting, alpha-cutout, or ground-contact defects before Stage 2 scene build begins.

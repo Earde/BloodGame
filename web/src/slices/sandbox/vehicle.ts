@@ -96,8 +96,8 @@ export async function createVehicleSlice(
     roughness: 0.28,
     metalness: 0.14,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.06,
-    envMapIntensity: 0.85,
+    clearcoatRoughness: 0.10,
+    envMapIntensity: 0.78,
   })
   const carGlassMat = new THREE.MeshPhysicalMaterial({
     color: '#2c4460',
@@ -116,9 +116,9 @@ export async function createVehicleSlice(
   })
   const carRimsMat = new THREE.MeshStandardMaterial({
     color: '#a2aab8',
-    roughness: 0.26,
-    metalness: 0.88,
-    envMapIntensity: 0.85,
+    roughness: 0.34,
+    metalness: 0.84,
+    envMapIntensity: 0.68,
   })
   const carTrimMat = new THREE.MeshStandardMaterial({
     color: '#20242c',
@@ -243,8 +243,11 @@ export async function createVehicleSlice(
       carHeadlightPool.setMatrixAt(cc, tmpMat)
       carTaillightPool.setMatrixAt(cc, tmpMat)
       const isBraking = (flags & FLAG_BRAKING) !== 0
-      const tb = isBraking ? tlBrakeBoost : tlBaseBoost
-      tmpColor.setRGB(tb, isBraking ? 0.015 : 0.01, isBraking ? 0.015 : 0.01)
+      if (isBraking) {
+        tmpColor.setRGB(Math.max(tlBrakeBoost, 4.2), 0.04, 0.03)
+      } else {
+        tmpColor.setRGB(tlBaseBoost, 0.01, 0.01)
+      }
       carTaillightPool.setColorAt(cc, tmpColor)
       cc++
     }
@@ -299,7 +302,7 @@ export async function createVehicleSlice(
         carGlassMat.clearcoat = 0.0
       } else {
         carBodyMat.clearcoat = 1.0
-        carBodyMat.clearcoatRoughness = 0.06
+        carBodyMat.clearcoatRoughness = 0.10
         carGlassMat.clearcoat = 1.0
       }
     },

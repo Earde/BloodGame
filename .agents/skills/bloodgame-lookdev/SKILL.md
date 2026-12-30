@@ -3,7 +3,7 @@ name: bloodgame-lookdev
 description: BloodGame's 4-Layer Sequential LookDev workflow (Form/Clay -> Materials/Normal/Roughness -> Lighting/Value/Calibration/Grade -> Event-Driven VFX & Audio) plus AOV contact sheet and pixel-metric interpretation from capture-lookdev.mjs. Use during Stage 2 fast lookdev and Stage 5 visual polish whenever iterating on lighting, materials, shaders, post-processing, or VFX.
 ---
 
-# BloodGame — 4-Layer Sequential LookDev Workflow (Loop v3.1)
+# BloodGame — 4-Layer Sequential LookDev Workflow (Loop v3.2)
 
 Stop guessing why a scene feels flat by tweaking ten knobs at once. Work strictly **bottom-up through Layers A → D** using `npm --prefix web run lookdev` (`~8s` fast capture), inspecting outputs side-by-side against `docs/references/*.jpg` via `read_file`.
 
@@ -80,7 +80,9 @@ Use `capture-lookdev.mjs` metrics as **objective sanity checks** alongside visua
 | `edgeDensity` | Ratio of strong gradient/edge pixels | Crisp asset silhouettes, PBR normal detail, and trim lines (without noisy aliasing) | Too low -> blurry textures, flat materials, low asset density. Too high -> shimmering high-frequency noise, moiré, or broken `SMAA`/mipmaps. |
 | `luminanceContrast` | Spread / contrast ratio of scene luminance (`value` pass) | Clear dynamic range: crisp sunlit highlights + legible cool shadows | Too low -> hazy/washed-out gray image (lower fog/AO haze, boost sun key vs sky fill). Too high -> crushed pitch-black shadows or clipped blown highlights (check HDRI exposure, `LUT3D`, and emissive `<= 5.0`). |
 
-## Anti-Regression Polish Check
+## Anti-Regression Polish Check & Loop v3.2 Pre-Critic
+
+Follow `docs/RECURSIVE_AGENTS.md`: during Stage 2 or Stage 5 polish, each `D1` Render/LookDev Lead routes multi-file edits to disjoint `D2`/`D3` micro-specialists (`<= 250` SLOC each) and optionally runs a fast `TypeName: "research"` **Domain Visual Pre-Critic** against `docs/references/*.jpg` to catch glaring defects before Stage 3. *(The Pre-Critic never replaces the flat Stage 4 Quad Critics.)*
 
 Before handing off **any** LookDev or polish edit, run:
 ```powershell
