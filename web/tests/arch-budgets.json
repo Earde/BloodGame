@@ -1,0 +1,12 @@
+{
+  "maxProdSloc": 450,
+  "maxCompositionRootSloc": 300,
+  "maxTestSloc": 800,
+  "maxBloodFunctionCC": 30,
+  "maxBloodFunctionExprs": 1000,
+  "compositionRoots": [
+    "sim/game/world/world.blood",
+    "web/src/app/bootstrap.ts",
+    "assets/scripts/build_all_assets.py"
+  ]
+}

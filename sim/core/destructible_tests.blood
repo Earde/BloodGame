@@ -1,0 +1,37 @@
+namespace sim.core
+
+test "destructible transitions cleanly through intact falling broken repairing and back" {
+    let cfg = DestructibleConfig {
+        max_hp: 50.0f32,
+        fall_duration: 0.5f32,
+        broken_hold: 1.0f32,
+        repair_duration: 0.5f32,
+    }
+    let d = Destructible.new(cfg)
+    assert d.state == DESTRUCT_INTACT
+    assert d.fall_ease(cfg) == 0.0f32
+
+    assert !d.damage(20.0f32)
+    assert d.state == DESTRUCT_INTACT
+    assert d.damage(35.0f32)
+    assert d.state == DESTRUCT_FALLING
+
+    let ev1 = d.step(cfg, 0.25f32)
+    assert !ev1.broke
+    assert d.fall_ease(cfg) > 0.2f32 && d.fall_ease(cfg) < 0.3f32
+
+    let ev2 = d.step(cfg, 0.30f32)
+    assert ev2.broke
+    assert d.state == DESTRUCT_BROKEN
+    assert d.fall_ease(cfg) == 1.0f32
+
+    let ev3 = d.step(cfg, 1.0f32)
+    assert ev3.started_repair
+    assert d.state == DESTRUCT_REPAIRING
+
+    let ev4 = d.step(cfg, 0.5f32)
+    assert ev4.repaired
+    assert d.state == DESTRUCT_INTACT
+    assert d.hp == 50.0f32
+    assert d.repair_ease(cfg) == 1.0f32
+}

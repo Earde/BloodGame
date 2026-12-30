@@ -1,0 +1,214 @@
+namespace sim.world
+
+/// Deterministic Core Sandbox world state (composition root).
+pub struct World {
+    pub seed: u32 = 42u32
+    pub rng: sim.core.Rng = sim.core.Rng { state: 42u32 }
+    pub reset_epoch: u32 = 0u32
+    pub tick: u64 = 0u64
+    pub local_player_id: u32 = 0u32
+    pub clock: sim.core.WorldClock = sim.core.WorldClock { time_of_day: 17.6f32, clock_rate: 0.02f32 }
+    pub car_x: f32 = -2.2f32
+    pub car_y: f32 = 0.0f32
+    pub car_z: f32 = 24.0f32
+    pub car_yaw: f32 = 0.0f32
+    pub car_speed: f32 = 0.0f32
+    pub cam: CameraState = CameraState { x: -2.2f32, y: 3.1f32, z: 32.4f32, target_x: -2.2f32, target_y: 0.95f32, target_z: 20.4f32, fov: 56.0f32 }
+    pub impact_shake: f32 = 0.0f32
+    pub sfx_wall_bump_seq: u32 = 0u32
+    pub sfx_reset_seq: u32 = 0u32
+    pub sfx_tire_slip_frames: u32 = 0u32
+    pub players: Vec<sim.slices.vehicle.Player> = []
+    pub trails: sim.slices.vehicle.TrailPool = sim.slices.vehicle.TrailPool { smoke: [], skids: [], smoke_cursor: 0u64, skid_cursor: 0u64, active_smoke_count: 0u32, active_skid_count: 0u32 }
+    pub instances: Vec<f32> = []
+}
+
+priv fn make_initial_players() -> Vec<sim.slices.vehicle.Player> {
+    let players: Vec<sim.slices.vehicle.Player> = Vec.with_capacity<sim.slices.vehicle.Player>(sim.core.MAX_PLAYERS)
+    for i in 0u64..sim.core.MAX_PLAYERS {
+        let p = sim.slices.vehicle.make_player(i.to_u32(), i == 0u64)
+        players.push(move p)
+    }
+    players
+}
+
+pub fn World.new(seed: u32) -> World {
+    let w = World {
+        seed: seed,
+        rng: sim.core.Rng.new(seed),
+        reset_epoch: 0u32,
+        tick: 0u64,
+        local_player_id: 0u32,
+        clock: sim.core.WorldClock { time_of_day: sim.core.DEFAULT_TIME_OF_DAY, clock_rate: sim.core.DEFAULT_CLOCK_RATE },
+        car_x: -2.2f32,
+        car_y: 0.0f32,
+        car_z: 24.0f32,
+        car_yaw: 0.0f32,
+        car_speed: 0.0f32,
+        cam: CameraState { x: -2.2f32, y: 3.1f32, z: 32.4f32, target_x: -2.2f32, target_y: 0.95f32, target_z: 20.4f32, fov: 56.0f32 },
+        impact_shake: 0.0f32,
+        sfx_wall_bump_seq: 0u32,
+        sfx_reset_seq: 0u32,
+        sfx_tire_slip_frames: 0u32,
+        players: make_initial_players(),
+        trails: sim.slices.vehicle.TrailPool.new(),
+        instances: Vec.with_capacity<f32>(MAX_INSTANCES * sim.core.INSTANCE_STRIDE),
+    }
+    sync_local_car_mirror(mut w)
+    update_camera(mut w)
+    rebuild_instances(mut w)
+    w
+}
+
+pub fn World.reset(mut w: World, seed: u32) {
+    w.seed = seed
+    w.rng = sim.core.Rng.new(seed)
+    w.reset_epoch += 1u32
+    w.tick = 0u64
+    w.clock = sim.core.WorldClock { time_of_day: sim.core.DEFAULT_TIME_OF_DAY, clock_rate: sim.core.DEFAULT_CLOCK_RATE }
+    w.impact_shake = 0.0f32
+    w.sfx_wall_bump_seq = 0u32
+    w.sfx_reset_seq += 1u32
+    w.sfx_tire_slip_frames = 0u32
+    for i in 0u64..sim.core.MAX_PLAYERS {
+        let was_active = if i == 0u64 { true } else { w.players[i].active }
+        w.players[i] = sim.slices.vehicle.make_player(i.to_u32(), was_active)
+    }
+    w.trails.clear()
+    sync_local_car_mirror(mut w)
+    update_camera(mut w)
+    rebuild_instances(mut w)
+}
+
+pub fn set_time_of_day(mut w: World, hours: f32) {
+    w.clock.time_of_day = sim.core.wrap_hours(hours)
+    rebuild_instances(mut w)
+}
+
+pub fn spawn_player(mut w: World, player_id: u32) -> bool {
+    if player_id.to_u64() >= sim.core.MAX_PLAYERS {
+        return false
+    }
+    w.players[player_id.to_u64()] = sim.slices.vehicle.make_player(player_id, true)
+    sync_local_car_mirror(mut w)
+    update_camera(mut w)
+    rebuild_instances(mut w)
+    true
+}
+
+pub fn remove_player(mut w: World, player_id: u32) -> bool {
+    if player_id.to_u64() >= sim.core.MAX_PLAYERS {
+        return false
+    }
+    let idx = player_id.to_u64()
+    let p = w.players[idx]
+    p.active = false
+    p.input_bits = 0u32
+    p.speed = 0.0f32
+    p.slip = 0.0f32
+    p.braking = false
+    w.players[idx] = p
+    sync_local_car_mirror(mut w)
+    update_camera(mut w)
+    rebuild_instances(mut w)
+    true
+}
+
+pub fn set_local_player(mut w: World, player_id: u32) -> bool {
+    if player_id.to_u64() >= sim.core.MAX_PLAYERS {
+        return false
+    }
+    w.local_player_id = player_id
+    sync_local_car_mirror(mut w)
+    update_camera(mut w)
+    true
+}
+
+pub fn set_player_input(mut w: World, player_id: u32, input_bits: u32) -> bool {
+    if player_id.to_u64() >= sim.core.MAX_PLAYERS {
+        return false
+    }
+    let idx = player_id.to_u64()
+    let p = w.players[idx]
+    p.input_bits = input_bits
+    w.players[idx] = p
+    true
+}
+
+pub fn World.instance_count(w: World) -> u64 {
+    w.instances.len() / sim.core.INSTANCE_STRIDE
+}
+
+pub fn step_tick(mut w: World, input_bits: u32, dt_s: f32) {
+    let local_idx = w.local_player_id.to_u64()
+    if local_idx < sim.core.MAX_PLAYERS {
+        let lp = w.players[local_idx]
+        lp.input_bits = input_bits
+        w.players[local_idx] = lp
+    }
+    step_world(mut w, dt_s)
+}
+
+pub fn step_world(mut w: World, dt_s: f32) {
+    let dt = if std.f32.is_finite(dt_s) { sim.core.clamp_f32(dt_s, 0.001f32, 0.1f32) } else { 0.016f32 }
+    sim.core.step_clock(mut w.clock, dt)
+
+    if w.impact_shake > 0.0f32 {
+        w.impact_shake = sim.core.clamp_f32(w.impact_shake - dt * 2.4f32, 0.0f32, 1.0f32)
+    }
+
+    let even_smoke_gate = (w.tick % 2u64) == 0u64
+    let local_idx = w.local_player_id.to_u64()
+    for i in 0u64..sim.core.MAX_PLAYERS {
+        let p = w.players[i]
+        if p.active {
+            let prev_speed = p.speed
+            let ev = sim.slices.vehicle.step_player(mut p, dt)
+            w.players[i] = p
+
+            if ev.wall_bumped && sim.core.abs_f32(prev_speed) > 4.0f32 {
+                w.sfx_wall_bump_seq += 1u32
+                let bump_shake = sim.core.clamp_f32(sim.core.abs_f32(prev_speed) / sim.slices.vehicle.MAX_ABS_SPEED, 0.18f32, 0.65f32)
+                if w.impact_shake < bump_shake {
+                    w.impact_shake = bump_shake
+                }
+            }
+            sim.slices.vehicle.emit_player_trails(mut w.trails, mut w.rng, p, even_smoke_gate)
+            if ev.drifting && i == local_idx {
+                w.sfx_tire_slip_frames += 1u32
+            }
+        }
+    }
+
+    if sim.slices.vehicle.resolve_car_collisions(mut w.players) {
+        w.sfx_wall_bump_seq += 1u32
+        if w.impact_shake < 0.50f32 {
+            w.impact_shake = 0.50f32
+        }
+    }
+    sim.slices.vehicle.step_trails(mut w.trails, dt)
+
+    w.tick += 1u64
+    sync_local_car_mirror(mut w)
+    update_camera(mut w)
+    rebuild_instances(mut w)
+}
+
+priv fn sync_local_car_mirror(mut w: World) {
+    let idx = w.local_player_id.to_u64()
+    if idx < sim.core.MAX_PLAYERS {
+        let p = w.players[idx]
+        w.car_x = p.x
+        w.car_y = p.y
+        w.car_z = p.z
+        w.car_yaw = p.yaw
+        w.car_speed = p.speed
+    }
+}
+
+priv fn update_camera(mut w: World) {
+    let idx = w.local_player_id.to_u64()
+    if idx < sim.core.MAX_PLAYERS {
+        update_chase_camera(mut w.cam, w.players[idx], w.tick, w.impact_shake)
+    }
+}

@@ -40,20 +40,26 @@ $maxWasmBytes = 512 * 1024
 New-Item -ItemType Directory -Path (Split-Path $wasmOut -Parent) -Force | Out-Null
 New-Item -ItemType Directory -Path $assetsOutDir -Force | Out-Null
 
-Invoke-Step "1/13 Fetch/verify CC0 assets & HDRIs (manifest)" {
+Invoke-Step "1/14 Architecture, ABI & Codebase Map gate + self-test" {
+    node (Join-Path $webDir "tests\verify-architecture.mjs")
+    if ($LASTEXITCODE -ne 0) { return }
+    node (Join-Path $webDir "tests\test-verify-architecture.mjs")
+}
+
+Invoke-Step "2/14 Fetch/verify CC0 assets & HDRIs (manifest)" {
     node $fetchScript
 }
 
-Invoke-Step "2/13 Headless Blender build (all assets -> GLB)" {
+Invoke-Step "3/14 Headless Blender build (all assets -> GLB)" {
     & $blenderExe --background --factory-startup --python-exit-code 1 --python $assetsScript -- --out-dir $assetsOutDir
 }
 
 Push-Location $webDir
 try {
-    Invoke-Step "3/13 glTF asset gate (validator + budgets)" {
+    Invoke-Step "4/14 glTF asset gate (validator + budgets)" {
         node tests/verify-assets.mjs
     }
-    Invoke-Step "4/13 Dead-resource & shader uniform gate" {
+    Invoke-Step "5/14 Dead-resource & shader uniform gate" {
         node tests/verify-resources.mjs
     }
 } finally {
@@ -62,10 +68,14 @@ try {
 
 Push-Location $simDir
 try {
-    Invoke-Step "5/13 blood check (sim)" { blood check }
-    Invoke-Step "6/13 blood lint (sim)" { blood lint }
-    Invoke-Step "7/13 blood test (sim)" { blood test }
-    Invoke-Step "8/13 blood build wasm32 (sim -> web/public/sim.wasm)" {
+    Invoke-Step "6/14 blood check (sim)" { blood check }
+    Invoke-Step "7/14 blood lint + dead-code check (sim)" {
+        blood lint
+        if ($LASTEXITCODE -ne 0) { return }
+        blood lint --dead --entry=sim.root sim
+    }
+    Invoke-Step "8/14 blood test (sim)" { blood test }
+    Invoke-Step "9/14 blood build wasm32 (sim -> web/public/sim.wasm)" {
         blood build sim.root --target wasm32-unknown-unknown --emit cdylib -o $wasmOut
     }
 } finally {
@@ -83,21 +93,21 @@ if ($wasmSize -ge $maxWasmBytes) {
 
 Push-Location $webDir
 try {
-    Invoke-Step "9/13 npm typecheck & build (web + turntable)" {
+    Invoke-Step "10/14 npm typecheck & build (web + turntable)" {
         npm run typecheck
         if ($LASTEXITCODE -ne 0) { return }
         npm run build
     }
-    Invoke-Step "10/13 HDRI Studio Turntable verification" {
+    Invoke-Step "11/14 HDRI Studio Turntable verification" {
         node tests/verify-turntable.mjs
     }
-    Invoke-Step "11/13 Playwright visual & telemetry verification (solo)" {
+    Invoke-Step "12/14 Playwright visual & telemetry verification (solo)" {
         node tests/verify-visual.mjs
     }
-    Invoke-Step "12/13 Playwright 2-tab P2P WebRTC E2E verification" {
+    Invoke-Step "13/14 Playwright 2-tab P2P WebRTC E2E verification" {
         node tests/verify-p2p.mjs
     }
-    Invoke-Step "13/13 Playwright feature scenarios & filmstrip verification" {
+    Invoke-Step "14/14 Playwright feature scenarios & filmstrip verification" {
         node tests/verify-scenarios.mjs
     }
 } finally {

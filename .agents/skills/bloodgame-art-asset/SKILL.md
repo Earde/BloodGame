@@ -3,7 +3,7 @@ name: bloodgame-art-asset
 description: Reproducible Top-1% Stylized PBR 3D asset, PBR texture & HDRI pipeline for BloodGame (Poly Haven API manifest, modular Blender 5.3 builders, Blender QA sanity checks, foliage spherical normals, enterable architecture, per-asset --only/--asset fast iteration, and hard Stage 1.5 HDRI Studio Turntable Critic gate). Use whenever sourcing, importing, normalizing, texturing, or budgeting .glb, HDRI, or PBR texture assets.
 ---
 
-# BloodGame — Loop v3.0 Stylized PBR Asset & HDRI Pipeline
+# BloodGame — Loop v3.1 Stylized PBR Asset & HDRI Pipeline
 
 Read `docs/ART_BIBLE.md`, `docs/SHADER_COOKBOOK.md`, `docs/LIVING_WORLD.md`, `docs/references/`, and `docs/PERFORMANCE_BUDGETS.md` **before** sourcing or building any asset.
 
@@ -19,10 +19,10 @@ Read `docs/ART_BIBLE.md`, `docs/SHADER_COOKBOOK.md`, `docs/LIVING_WORLD.md`, `do
 ## 2. Modular Blender 5.3 Builders (`assets/scripts/`)
 
 Keep builders split by domain so parallel Asset Specialist subagents never collide on one script:
-- `assets/scripts/blender_utils.py` — shared scene/bounds/decimation/PBR/export helpers.
-- `assets/scripts/build_vehicle.py` — hero vehicle (`sports_car.glb`).
-- `assets/scripts/build_foliage_coast.py` — foliage & coastline (`palm_tree.glb`, `coastal_shrub.glb`, `coast_rock.glb`, `coastal_cliff.glb`).
-- `assets/scripts/build_street_props.py` — interactive street props (`street_lamp.glb`, `fire_hydrant.glb`, `coastal_bench.glb`).
+- `assets/scripts/lib/blender_utils.py` — shared scene/bounds/decimation/export helpers.
+- `assets/scripts/lib/pbr_materials.py` — reusable Principled BSDF & mesh polish helpers.
+- `assets/scripts/slices/vehicle/sports_car.py` — hero vehicle slice (`sports_car.glb`).
+- `assets/scripts/slices/<name>/` — future isolated asset slices (e.g., foliage, architecture, street props; never import sibling slices).
 - `assets/scripts/build_all_assets.py` — thin orchestrator supporting `--only <file1.glb,file2.glb>`.
 
 ### Fast Single-Asset Iteration (~6s per asset)

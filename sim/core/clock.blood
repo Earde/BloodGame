@@ -1,0 +1,40 @@
+namespace sim.core
+
+pub const DEFAULT_TIME_OF_DAY: f32 = 17.6f32
+pub const DEFAULT_CLOCK_RATE: f32 = 0.02f32
+
+/// Deterministic world clock primitive.
+@derive(Copy)
+pub struct WorldClock {
+    pub time_of_day: f32 = 17.6f32
+    pub clock_rate: f32 = 0.02f32
+}
+
+/// Safely wraps any hour value into `[0.0, 24.0)`, guarding against NaN/Inf.
+pub fn wrap_hours(h: f32) -> f32 {
+    if !std.f32.is_finite(h) {
+        return DEFAULT_TIME_OF_DAY
+    }
+    let out = h - std.f32.floor(h / 24.0f32) * 24.0f32
+    if !std.f32.is_finite(out) || out >= 24.0f32 || out < 0.0f32 { 0.0f32 } else { out }
+}
+
+/// Computes dusk/night headlight & sky blend factor in `[0.0, 1.0]` from `time_of_day`.
+pub fn night_factor(time_of_day: f32) -> f32 {
+    let h = wrap_hours(time_of_day)
+    if h >= 19.0f32 || h < 5.5f32 {
+        1.0f32
+    } else if h >= 18.2f32 {
+        (h - 18.2f32) / 0.8f32
+    } else if h < 6.3f32 {
+        1.0f32 - (h - 5.5f32) / 0.8f32
+    } else {
+        0.0f32
+    }
+}
+
+/// Advances the world clock by `dt` seconds and wraps cleanly into `[0.0, 24.0)`.
+pub fn step_clock(mut c: WorldClock, dt: f32) {
+    let safe_dt = sanitize_f32(dt, 0.0f32)
+    c.time_of_day = wrap_hours(c.time_of_day + c.clock_rate * safe_dt)
+}

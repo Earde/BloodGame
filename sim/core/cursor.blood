@@ -1,0 +1,122 @@
+namespace sim.core
+
+/// Zero-alloc bounded writer for flat instance buffers.
+/// Returns `false` without mutating `buf` if adding one instance would exceed `max_instances`.
+pub fn push_instance(
+    mut buf: Vec<f32>,
+    max_instances: u64,
+    kind: f32,
+    px: f32, py: f32, pz: f32,
+    yaw: f32, pitch: f32, roll: f32,
+    sx: f32, sy: f32, sz: f32,
+    r: f32, g: f32, b: f32,
+    flags: f32,
+) -> bool {
+    if buf.len() + INSTANCE_STRIDE > max_instances * INSTANCE_STRIDE {
+        return false
+    }
+    buf.push(kind)
+    buf.push(px)
+    buf.push(py)
+    buf.push(pz)
+    buf.push(yaw)
+    buf.push(pitch)
+    buf.push(roll)
+    buf.push(sx)
+    buf.push(sy)
+    buf.push(sz)
+    buf.push(r)
+    buf.push(g)
+    buf.push(b)
+    buf.push(flags)
+    true
+}
+
+/// Zero-alloc sequential cursor over flat `f32` snapshot buffers.
+@derive(Copy)
+pub struct FloatCursor {
+    pub pos: u64 = 0u64
+}
+
+pub fn FloatCursor.new(start: u64) -> FloatCursor {
+    FloatCursor { pos: start }
+}
+
+pub fn FloatCursor.write_f32(mut c: FloatCursor, mut out: [f32], v: f32) -> bool {
+    if c.pos >= out.len() {
+        return false
+    }
+    out[c.pos] = v
+    c.pos += 1u64
+    true
+}
+
+pub fn FloatCursor.read_f32(mut c: FloatCursor, data: [f32]) -> (bool, f32) {
+    if c.pos >= data.len() {
+        return (false, 0.0f32)
+    }
+    let v = data[c.pos]
+    c.pos += 1u64
+    (std.f32.is_finite(v), v)
+}
+
+pub fn FloatCursor.read_clamped_f32(mut c: FloatCursor, data: [f32], lo: f32, hi: f32) -> (bool, f32) {
+    let (ok, v) = c.read_f32(data)
+    if !ok {
+        return (false, lo)
+    }
+    (true, clamp_f32(v, lo, hi))
+}
+
+pub fn FloatCursor.read_u32(mut c: FloatCursor, data: [f32]) -> (bool, u32) {
+    let (ok, v) = c.read_f32(data)
+    if !ok {
+        return (false, 0u32)
+    }
+    (true, decode_nonneg_u32(v))
+}
+
+pub fn FloatCursor.write_destructible(mut c: FloatCursor, mut out: [f32], d: Destructible) -> bool {
+    if c.pos + 3u64 > out.len() {
+        return false
+    }
+    let _ = c.write_f32(mut out, d.state.to_f32())
+    let _ = c.write_f32(mut out, d.hp)
+    let _ = c.write_f32(mut out, d.timer)
+    true
+}
+
+pub fn FloatCursor.read_destructible(mut c: FloatCursor, data: [f32], cfg: DestructibleConfig) -> (bool, Destructible) {
+    let (ok_s, s_raw) = c.read_u32(data)
+    let max_hp = if cfg.max_hp > 0.0f32 { cfg.max_hp } else { 1.0f32 }
+    let (ok_hp, hp) = c.read_clamped_f32(data, 0.0f32, max_hp)
+    let (ok_t, timer) = c.read_clamped_f32(data, 0.0f32, 600.0f32)
+    if !(ok_s && ok_hp && ok_t) {
+        return (false, Destructible.new(cfg))
+    }
+    let state = if s_raw <= DESTRUCT_REPAIRING { s_raw } else { DESTRUCT_INTACT }
+    (true, Destructible { state: state, hp: hp, timer: timer })
+}
+
+pub fn FloatCursor.write_interactable(mut c: FloatCursor, mut out: [f32], it: Interactable) -> bool {
+    if c.pos + 4u64 > out.len() {
+        return false
+    }
+    let _ = c.write_f32(mut out, it.state.to_f32())
+    let _ = c.write_f32(mut out, it.timer)
+    let _ = c.write_f32(mut out, it.radius)
+    let _ = c.write_f32(mut out, it.uses.to_f32())
+    true
+}
+
+pub fn FloatCursor.read_interactable(mut c: FloatCursor, data: [f32]) -> (bool, Interactable) {
+    let (ok_s, s_raw) = c.read_u32(data)
+    let (ok_t, timer) = c.read_clamped_f32(data, 0.0f32, 600.0f32)
+    let (ok_r, radius) = c.read_clamped_f32(data, 0.05f32, 100.0f32)
+    let (ok_u, uses) = c.read_u32(data)
+    if !(ok_s && ok_t && ok_r && ok_u) {
+        return (false, Interactable.new(2.5f32))
+    }
+    let state = if s_raw <= INTERACT_COOLDOWN { s_raw } else { INTERACT_IDLE }
+    (true, Interactable { state: state, timer: timer, radius: radius, uses: uses })
+}

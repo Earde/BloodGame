@@ -1,23 +1,13 @@
-export const INSTANCE_STRIDE = 14
-export const TELEMETRY_FLOATS = 24
-export const MAX_PLAYERS = 8
-export const SNAPSHOT_FLOATS = 92
-export const PLAYER_TELEMETRY_FLOATS = 6
+import {
+  INSTANCE_STRIDE,
+  MAX_PLAYERS,
+  PLAYER_TELEMETRY_FLOATS,
+} from './abi'
 
-export const MESH_BOX = 0
-export const MESH_CAR = 2
-export const MESH_SMOKE = 8
-export const MESH_ROAD = 10
-export const MESH_SKID = 22
-
-export const FLAG_EMISSIVE = 1
-export const FLAG_SHINY = 2
-export const FLAG_BRAKING = 4
-
-export const INPUT_THROTTLE = 1
-export const INPUT_BRAKE = 2
-export const INPUT_LEFT = 4
-export const INPUT_RIGHT = 8
+export interface WorldAbiConfig {
+  telemetryFloats: number
+  snapshotFloats: number
+}
 
 export interface PlayerState {
   id: number
@@ -71,6 +61,8 @@ interface BloodSimExports {
   sim_step_world: (handle: bigint, dtMs: number) => number
   sim_instance_count: (handle: bigint) => number
   sim_snapshot_floats: () => number
+  sim_instance_stride: () => number
+  sim_telemetry_floats: () => number
   sim_write_instances: (handle: bigint, ptr: number, len: number) => number
   sim_write_telemetry: (handle: bigint, ptr: number, len: number) => number
   sim_write_player_telemetry: (handle: bigint, playerId: number, ptr: number, len: number) => number
@@ -81,12 +73,13 @@ interface BloodSimExports {
 export class SimBridge {
   private readonly ex: BloodSimExports
   private readonly handle: bigint
+  private readonly telemetryFloats: number
+  private readonly snapFloats: number
   private instPtr = 0
   private instCapFloats = 0
   private readonly telPtr: number
   private readonly playerTelPtr: number
   private readonly snapPtr: number
-  private readonly snapFloats: number
   private cachedBuffer: ArrayBufferLike | null = null
   private telView: Float32Array | null = null
   private playerTelView: Float32Array | null = null
@@ -96,19 +89,28 @@ export class SimBridge {
   private readonly instResult: { count: number; data: Float32Array } = { count: 0, data: new Float32Array(0) }
   private disposed = false
 
-  private constructor(ex: BloodSimExports, handle: bigint) {
+  private constructor(ex: BloodSimExports, handle: bigint, abi: WorldAbiConfig) {
     this.ex = ex
     this.handle = handle
-    this.telPtr = this.allocBytes(TELEMETRY_FLOATS * 4)
-    this.playerTelPtr = this.allocBytes(PLAYER_TELEMETRY_FLOATS * 4)
+    this.telemetryFloats = abi.telemetryFloats
     this.snapFloats = ex.sim_snapshot_floats() >>> 0
-    if (this.snapFloats !== SNAPSHOT_FLOATS) {
-      throw new Error(`Snapshot ABI mismatch: WASM=${this.snapFloats}, TS=${SNAPSHOT_FLOATS}`)
+    if (this.snapFloats !== abi.snapshotFloats) {
+      throw new Error(`Snapshot ABI mismatch: WASM=${this.snapFloats}, TS=${abi.snapshotFloats}`)
     }
+    const wasmStride = ex.sim_instance_stride() >>> 0
+    if (wasmStride !== INSTANCE_STRIDE) {
+      throw new Error(`Instance stride ABI mismatch: WASM=${wasmStride}, TS=${INSTANCE_STRIDE}`)
+    }
+    const wasmTelFloats = ex.sim_telemetry_floats() >>> 0
+    if (wasmTelFloats !== abi.telemetryFloats) {
+      throw new Error(`Telemetry ABI mismatch: WASM=${wasmTelFloats}, TS=${abi.telemetryFloats}`)
+    }
+    this.telPtr = this.allocBytes(this.telemetryFloats * 4)
+    this.playerTelPtr = this.allocBytes(PLAYER_TELEMETRY_FLOATS * 4)
     this.snapPtr = this.allocBytes(this.snapFloats * 4)
   }
 
-  static async load(url = './sim.wasm', seed = 42): Promise<SimBridge> {
+  static async load(url: string, seed: number, abi: WorldAbiConfig): Promise<SimBridge> {
     const resp = await fetch(url)
     if (!resp.ok) throw new Error(`Failed to fetch ${url}: ${resp.status} ${resp.statusText}`)
     const bytes = await resp.arrayBuffer()
@@ -121,7 +123,7 @@ export class SimBridge {
     if (typeof ex.__wasm_call_ctors === 'function') ex.__wasm_call_ctors()
     const handle = ex.sim_create(seed >>> 0)
     if (handle === 0n) throw new Error('sim_create returned null handle (0n)')
-    return new SimBridge(ex, handle)
+    return new SimBridge(ex, handle, abi)
   }
 
   private allocBytes(byteLength: number): number {
@@ -134,7 +136,7 @@ export class SimBridge {
     const buf = this.ex.memory.buffer
     if (buf === this.cachedBuffer) return
     this.cachedBuffer = buf
-    this.telView = new Float32Array(buf, this.telPtr, TELEMETRY_FLOATS)
+    this.telView = new Float32Array(buf, this.telPtr, this.telemetryFloats)
     this.playerTelView = new Float32Array(buf, this.playerTelPtr, PLAYER_TELEMETRY_FLOATS)
     this.snapView = new Float32Array(buf, this.snapPtr, this.snapFloats)
     this.instView = this.instPtr !== 0 ? new Float32Array(buf, this.instPtr, this.instCapFloats) : null
@@ -261,8 +263,8 @@ export class SimBridge {
   }
 
   readTelemetryInto(target: SimTelemetry): SimTelemetry {
-    const got = this.ex.sim_write_telemetry(this.handle, this.telPtr, TELEMETRY_FLOATS) >>> 0
-    if (got !== TELEMETRY_FLOATS) throw new Error(`sim_write_telemetry wrote ${got}, expected ${TELEMETRY_FLOATS}`)
+    const got = this.ex.sim_write_telemetry(this.handle, this.telPtr, this.telemetryFloats) >>> 0
+    if (got !== this.telemetryFloats) throw new Error(`sim_write_telemetry wrote ${got}, expected ${this.telemetryFloats}`)
     this.refreshViewsIfNeeded()
     const buf = this.telView!
     target.camera.pos[0] = buf[0]
@@ -308,11 +310,7 @@ export class SimBridge {
         activeSmoke: 0,
         activeSkids: 0,
       },
-      sfx: {
-        wallBumpSeq: 0,
-        resetSeq: 0,
-        tireSlipFrames: 0,
-      },
+      sfx: { wallBumpSeq: 0, resetSeq: 0, tireSlipFrames: 0 },
       tick: 0,
       memoryBytes: 0,
     })
@@ -326,7 +324,7 @@ export class SimBridge {
       this.instPtr = 0
       this.instCapFloats = 0
     }
-    this.ex.blood_free(this.telPtr, TELEMETRY_FLOATS * 4)
+    this.ex.blood_free(this.telPtr, this.telemetryFloats * 4)
     this.ex.blood_free(this.playerTelPtr, PLAYER_TELEMETRY_FLOATS * 4)
     this.ex.blood_free(this.snapPtr, this.snapFloats * 4)
     this.ex.sim_destroy(this.handle)

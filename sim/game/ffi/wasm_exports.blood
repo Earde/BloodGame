@@ -1,0 +1,225 @@
+namespace sim
+
+// ── Thin WASM C ABI facade over `sim.world` ────────────────────────────────────────────────────
+
+@export("sim_create")
+pub fn sim_create(seed: u32) -> u64 {
+    let w = sim.world.World.new(seed)
+    match std.hot.try_box_new<sim.world.World>(move w) {
+        .Ok(h) => h,
+        .Err(_) => 0u64,
+    }
+}
+
+@export("sim_destroy")
+pub fn sim_destroy(handle: u64) -> u32 {
+    if handle == 0u64 {
+        return 0u32
+    }
+    if std.hot.try_box_drop<sim.world.World>(handle) { 1u32 } else { 0u32 }
+}
+
+@export("sim_reset")
+pub fn sim_reset(handle: u64, seed: u32) -> u32 {
+    match std.hot.try_with_box_mut<sim.world.World, u32>(handle, { mut w =>
+        w.reset(seed)
+        1u32
+    }) {
+        .Some(ok) => ok,
+        .None => 0u32,
+    }
+}
+
+@export("sim_set_time_of_day")
+pub fn sim_set_time_of_day(handle: u64, hours_x100: u32) -> u32 {
+    let hours = hours_x100.to_f32() / 100.0f32
+    match std.hot.try_with_box_mut<sim.world.World, u32>(handle, { mut w =>
+        sim.world.set_time_of_day(mut w, hours)
+        1u32
+    }) {
+        .Some(ok) => ok,
+        .None => 0u32,
+    }
+}
+
+@export("sim_set_local_player")
+pub fn sim_set_local_player(handle: u64, player_id: u32) -> u32 {
+    match std.hot.try_with_box_mut<sim.world.World, u32>(handle, { mut w =>
+        if sim.world.set_local_player(mut w, player_id) { 1u32 } else { 0u32 }
+    }) {
+        .Some(ok) => ok,
+        .None => 0u32,
+    }
+}
+
+@export("sim_add_player")
+pub fn sim_add_player(handle: u64, player_id: u32) -> u32 {
+    match std.hot.try_with_box_mut<sim.world.World, u32>(handle, { mut w =>
+        if sim.world.spawn_player(mut w, player_id) { 1u32 } else { 0u32 }
+    }) {
+        .Some(ok) => ok,
+        .None => 0u32,
+    }
+}
+
+@export("sim_remove_player")
+pub fn sim_remove_player(handle: u64, player_id: u32) -> u32 {
+    match std.hot.try_with_box_mut<sim.world.World, u32>(handle, { mut w =>
+        if sim.world.remove_player(mut w, player_id) { 1u32 } else { 0u32 }
+    }) {
+        .Some(ok) => ok,
+        .None => 0u32,
+    }
+}
+
+@export("sim_set_player_input")
+pub fn sim_set_player_input(handle: u64, player_id: u32, input_bits: u32) -> u32 {
+    match std.hot.try_with_box_mut<sim.world.World, u32>(handle, { mut w =>
+        if sim.world.set_player_input(mut w, player_id, input_bits) { 1u32 } else { 0u32 }
+    }) {
+        .Some(ok) => ok,
+        .None => 0u32,
+    }
+}
+
+@export("sim_step")
+pub fn sim_step(handle: u64, input_bits: u32, dt_ms: u32) -> u32 {
+    let dt_s = dt_ms.to_f32() / 1000.0f32
+    match std.hot.try_with_box_mut<sim.world.World, u32>(handle, { mut w =>
+        sim.world.step_tick(mut w, input_bits, dt_s)
+        1u32
+    }) {
+        .Some(ok) => ok,
+        .None => 0u32,
+    }
+}
+
+@export("sim_step_world")
+pub fn sim_step_world(handle: u64, dt_ms: u32) -> u32 {
+    let dt_s = dt_ms.to_f32() / 1000.0f32
+    match std.hot.try_with_box_mut<sim.world.World, u32>(handle, { mut w =>
+        sim.world.step_world(mut w, dt_s)
+        1u32
+    }) {
+        .Some(ok) => ok,
+        .None => 0u32,
+    }
+}
+
+@export("sim_instance_count")
+pub fn sim_instance_count(handle: u64) -> u32 {
+    match std.hot.try_with_box<sim.world.World, u32>(handle, { w =>
+        w.instance_count().to_u32()
+    }) {
+        .Some(c) => c,
+        .None => 0u32,
+    }
+}
+
+@export("sim_snapshot_floats")
+pub fn sim_snapshot_floats() -> u32 {
+    sim.world.SNAPSHOT_FLOATS.to_u32()
+}
+
+@export("sim_instance_stride")
+pub fn sim_instance_stride() -> u32 {
+    sim.core.INSTANCE_STRIDE.to_u32()
+}
+
+@export("sim_telemetry_floats")
+pub fn sim_telemetry_floats() -> u32 {
+    sim.world.TELEMETRY_FLOATS.to_u32()
+}
+
+@export("sim_write_instances")
+pub fn sim_write_instances(handle: u64, mut out: [f32]) -> u32 {
+    match std.hot.try_box_take<sim.world.World>(handle) {
+        .Some(w) => {
+            let n = sim.world.write_instances(w, mut out)
+            let _ = std.hot.try_box_put<sim.world.World>(handle, move w)
+            n
+        }
+        .None => 0u32,
+    }
+}
+
+@export("sim_write_telemetry")
+pub fn sim_write_telemetry(handle: u64, mut out: [f32]) -> u32 {
+    match std.hot.try_box_take<sim.world.World>(handle) {
+        .Some(w) => {
+            let n = sim.world.write_telemetry(w, mut out)
+            let _ = std.hot.try_box_put<sim.world.World>(handle, move w)
+            n
+        }
+        .None => 0u32,
+    }
+}
+
+@export("sim_write_player_telemetry")
+pub fn sim_write_player_telemetry(handle: u64, player_id: u32, mut out: [f32]) -> u32 {
+    match std.hot.try_box_take<sim.world.World>(handle) {
+        .Some(w) => {
+            let n = sim.world.write_player_telemetry(w, player_id, mut out)
+            let _ = std.hot.try_box_put<sim.world.World>(handle, move w)
+            n
+        }
+        .None => 0u32,
+    }
+}
+
+@export("sim_write_snapshot")
+pub fn sim_write_snapshot(handle: u64, mut out: [f32]) -> u32 {
+    match std.hot.try_box_take<sim.world.World>(handle) {
+        .Some(w) => {
+            let n = sim.world.write_snapshot(w, mut out)
+            let _ = std.hot.try_box_put<sim.world.World>(handle, move w)
+            n
+        }
+        .None => 0u32,
+    }
+}
+
+@export("sim_apply_snapshot")
+pub fn sim_apply_snapshot(handle: u64, data: [f32]) -> u32 {
+    match std.hot.try_box_take<sim.world.World>(handle) {
+        .Some(w) => {
+            let n = sim.world.apply_snapshot(mut w, data)
+            let _ = std.hot.try_box_put<sim.world.World>(handle, move w)
+            n
+        }
+        .None => 0u32,
+    }
+}
+
+/// Root keep-alive anchor for `blood build sim.root --target wasm32-unknown-unknown --emit cdylib`.
+@export("sim_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x5349_4D31u32 {
+        let h = sim_create(42u32)
+        if h != 0u64 {
+            let _ = sim_reset(h, 42u32)
+            let _ = sim_set_time_of_day(h, 1760u32)
+            let _ = sim_set_local_player(h, 0u32)
+            let _ = sim_add_player(h, 1u32)
+            let _ = sim_set_player_input(h, 1u32, sim.core.INPUT_THROTTLE)
+            let _ = sim_step(h, sim.core.INPUT_THROTTLE, 16u32)
+            let _ = sim_step_world(h, 16u32)
+            let _ = sim_instance_count(h)
+            let _ = sim_snapshot_floats()
+            let _ = sim_instance_stride()
+            let _ = sim_telemetry_floats()
+            let inst: [f32; 14] = [0.0f32; 14]
+            let tel: [f32; 24] = [0.0f32; 24]
+            let ptel: [f32; 6] = [0.0f32; 6]
+            let snap: [f32; 92] = [0.0f32; 92]
+            let _ = sim_write_instances(h, mut inst)
+            let _ = sim_write_telemetry(h, mut tel)
+            let _ = sim_write_player_telemetry(h, 0u32, mut ptel)
+            let _ = sim_write_snapshot(h, mut snap)
+            let _ = sim_apply_snapshot(h, snap)
+            let _ = sim_remove_player(h, 1u32)
+            let _ = sim_destroy(h)
+        }
+    }
+    0x5349_4D31u32
+}

@@ -1,4 +1,4 @@
-"""Shared Blender 5.3 normalization, material, and glTF export utilities for BloodGame."""
+"""Shared Blender 5.3 scene, geometry normalization, and glTF export utilities."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import bpy
 import mathutils
 
 
-REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 SOURCES_DIR = os.path.join(REPO_ROOT, "assets", "sources")
 TEX_DIR = os.path.join(REPO_ROOT, "web", "public", "assets", "textures")
 
@@ -23,6 +23,15 @@ def mesh_objs() -> list[bpy.types.Object]:
 
 def tri_count(obj: bpy.types.Object) -> int:
     return sum(max(0, len(p.vertices) - 2) for p in obj.data.polygons)
+
+
+def box_matrix(
+    center: tuple[float, float, float],
+    size: tuple[float, float, float],
+) -> mathutils.Matrix:
+    return mathutils.Matrix.Translation(center) @ mathutils.Matrix.Diagonal(
+        (size[0], size[1], size[2], 1.0)
+    )
 
 
 def world_bounds(objs: list[bpy.types.Object]) -> tuple[list[float], list[float]]:
@@ -61,7 +70,12 @@ def apply_transform_and_unparent(objs: list[bpy.types.Object]) -> None:
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 
 
-def decimate_object(obj: bpy.types.Object, target_tris: int, preserve_sharp: bool = False, sharp_angle_deg: float = 36.0) -> None:
+def decimate_object(
+    obj: bpy.types.Object,
+    target_tris: int,
+    preserve_sharp: bool = False,
+    sharp_angle_deg: float = 36.0,
+) -> None:
     current = tri_count(obj)
     if current <= target_tris or current == 0:
         return
@@ -84,90 +98,9 @@ def decimate_object(obj: bpy.types.Object, target_tris: int, preserve_sharp: boo
     bpy.ops.object.modifier_apply(modifier=mod.name)
 
 
-def ensure_node_tree(mat: bpy.types.Material) -> bpy.types.NodeTree:
-    """Blender 5.3-safe material node tree accessor (avoids deprecated use_nodes=True where present)."""
-    if mat.node_tree is None:
-        mat.use_nodes = True
-    return mat.node_tree
-
-
-def make_pbr_mat(
-    name: str,
-    color: tuple[float, float, float, float],
-    roughness: float,
-    metallic: float,
-    emission: tuple[float, float, float, float] | None = None,
-    emission_strength: float = 0.0,
-) -> bpy.types.Material:
-    mat = bpy.data.materials.new(name=name)
-    nt = ensure_node_tree(mat)
-    bsdf = nt.nodes.get("Principled BSDF")
-    if bsdf is None:
-        nt.nodes.clear()
-        out = nt.nodes.new("ShaderNodeOutputMaterial")
-        bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-        nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
-    bsdf.inputs["Base Color"].default_value = color
-    bsdf.inputs["Roughness"].default_value = roughness
-    bsdf.inputs["Metallic"].default_value = metallic
-    if emission is not None and "Emission Color" in bsdf.inputs:
-        bsdf.inputs["Emission Color"].default_value = emission
-        bsdf.inputs["Emission Strength"].default_value = emission_strength
-    return mat
-
-
-def make_textured_pbr_mat(
-    name: str,
-    diff_path: str,
-    nor_path: str,
-    arm_path: str,
-    uv_scale: tuple[float, float] = (1.0, 1.0),
-    normal_strength: float = 1.15,
-) -> bpy.types.Material:
-    mat = bpy.data.materials.new(name=name)
-    nt = ensure_node_tree(mat)
-    nt.nodes.clear()
-
-    out = nt.nodes.new("ShaderNodeOutputMaterial")
-    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
-
-    tex_coord = nt.nodes.new("ShaderNodeTexCoord")
-    mapping = nt.nodes.new("ShaderNodeMapping")
-    mapping.inputs["Scale"].default_value = (uv_scale[0], uv_scale[1], 1.0)
-    nt.links.new(tex_coord.outputs["UV"], mapping.inputs["Vector"])
-
-    diff_node = nt.nodes.new("ShaderNodeTexImage")
-    diff_img = bpy.data.images.load(diff_path, check_existing=True)
-    diff_img.colorspace_settings.name = "sRGB"
-    diff_node.image = diff_img
-    nt.links.new(mapping.outputs["Vector"], diff_node.inputs["Vector"])
-    nt.links.new(diff_node.outputs["Color"], bsdf.inputs["Base Color"])
-
-    arm_node = nt.nodes.new("ShaderNodeTexImage")
-    arm_img = bpy.data.images.load(arm_path, check_existing=True)
-    arm_img.colorspace_settings.name = "Non-Color"
-    arm_node.image = arm_img
-    nt.links.new(mapping.outputs["Vector"], arm_node.inputs["Vector"])
-    sep = nt.nodes.new("ShaderNodeSeparateColor")
-    nt.links.new(arm_node.outputs["Color"], sep.inputs["Color"])
-    nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
-    nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
-
-    nor_node = nt.nodes.new("ShaderNodeTexImage")
-    nor_img = bpy.data.images.load(nor_path, check_existing=True)
-    nor_img.colorspace_settings.name = "Non-Color"
-    nor_node.image = nor_img
-    nt.links.new(mapping.outputs["Vector"], nor_node.inputs["Vector"])
-    nmap = nt.nodes.new("ShaderNodeNormalMap")
-    nmap.inputs["Strength"].default_value = normal_strength
-    nt.links.new(nor_node.outputs["Color"], nmap.inputs["Color"])
-    nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
-
-    return mat
-
-
-def join_and_assign(objs: list[bpy.types.Object], name: str, mat: bpy.types.Material) -> bpy.types.Object:
+def join_and_assign(
+    objs: list[bpy.types.Object], name: str, mat: bpy.types.Material
+) -> bpy.types.Object:
     bpy.ops.object.select_all(action="DESELECT")
     for o in objs:
         o.select_set(True)
@@ -210,7 +143,9 @@ def normalize_root_and_center(
     cx = (bmin[0] + bmax[0]) * 0.5
     cy = (bmin[1] + bmax[1]) * 0.5
     mz = bmin[2]
-    shift = mathutils.Matrix.Scale(scale, 4) @ mathutils.Matrix.Translation((-cx, -cy, -mz + ground_z / scale))
+    shift = mathutils.Matrix.Scale(scale, 4) @ mathutils.Matrix.Translation(
+        (-cx, -cy, -mz + ground_z / scale)
+    )
     for o in objs:
         o.data.transform(shift)
         o.data.update()

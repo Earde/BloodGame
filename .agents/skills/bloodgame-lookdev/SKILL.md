@@ -3,7 +3,7 @@ name: bloodgame-lookdev
 description: BloodGame's 4-Layer Sequential LookDev workflow (Form/Clay -> Materials/Normal/Roughness -> Lighting/Value/Calibration/Grade -> Event-Driven VFX & Audio) plus AOV contact sheet and pixel-metric interpretation from capture-lookdev.mjs. Use during Stage 2 fast lookdev and Stage 5 visual polish whenever iterating on lighting, materials, shaders, post-processing, or VFX.
 ---
 
-# BloodGame — 4-Layer Sequential LookDev Workflow (Loop v3.0)
+# BloodGame — 4-Layer Sequential LookDev Workflow (Loop v3.1)
 
 Stop guessing why a scene feels flat by tweaking ten knobs at once. Work strictly **bottom-up through Layers A → D** using `npm --prefix web run lookdev` (`~8s` fast capture), inspecting outputs side-by-side against `docs/references/*.jpg` via `read_file`.
 
@@ -62,7 +62,7 @@ Build depth, mood, and golden-hour color separation:
 ## Layer D — Event-Driven VFX & Audio
 
 Layer motion, juice, and feedback on top of a rock-solid static frame:
-- **Noise-eroded soft particles:** Drift smoke, dust, and water spray use `web/src/vfx-atlas.ts` (2-phase curl-flow + age erosion) — **zero circular white blob sprites**.
+- **Noise-eroded soft particles:** Drift smoke, dust, and water spray use `web/src/engine/vfx-atlas.ts` (2-phase curl-flow + age erosion) — **zero circular white blob sprites**.
 - **Selective HDR bloom:** `luminanceThreshold >= 1.50` and HDR emissive ceiling `<= 5.0` so only headlights, brake lights, neon signs, sun glints, and sparks bloom cleanly without washing out the road or sky.
 - **Streaked energy & wet surfaces:** Pressurized water sprays and metal sparks streak along velocity; wet puddles stay dark and reflective.
 - **Distinct Web Audio:** Every visual event maps to its own Blood seq counter and distinct Web Audio synthesis/sample (never piggyback unrelated SFX off `sparkSeq`).

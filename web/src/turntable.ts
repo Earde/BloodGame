@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js'
+import { sampleCanvasStats, type CanvasStats } from './engine/canvas-stats'
 
 type TurntableView = 'front34' | 'side' | 'rear34' | 'top34'
 
@@ -21,7 +22,7 @@ interface TurntableDebugApi {
   ready: boolean
   setView: (viewName: TurntableView) => TurntableStats
   getStats: () => TurntableStats
-  sampleCanvasStats: () => { nonZeroRatio: number; variance: number; uniqueSampleColors: number }
+  sampleCanvasStats: () => CanvasStats
 }
 
 declare global {
@@ -203,38 +204,6 @@ async function boot(): Promise<void> {
     hasEnvMap: Boolean(scene.environment),
   })
 
-  const sampleCanvasStats = () => {
-    const glCanvas = renderer.domElement
-    const probe = document.createElement('canvas')
-    probe.width = 48
-    probe.height = 27
-    const g = probe.getContext('2d')!
-    g.drawImage(glCanvas, 0, 0, 48, 27)
-    const data = g.getImageData(0, 0, 48, 27).data
-    const total = 48 * 27
-    let nonZero = 0
-    let sum = 0
-    let sumSq = 0
-    const colors = new Set<string>()
-    for (let i = 0; i < data.length; i += 4) {
-      const r = data[i]
-      const gr = data[i + 1]
-      const b = data[i + 2]
-      if (r + gr + b > 0) nonZero++
-      const lum = 0.2126 * r + 0.7152 * gr + 0.0722 * b
-      sum += lum
-      sumSq += lum * lum
-      colors.add(`${r >> 4}-${gr >> 4}-${b >> 4}`)
-    }
-    const mean = sum / total
-    const variance = sumSq / total - mean * mean
-    return {
-      nonZeroRatio: nonZero / total,
-      variance,
-      uniqueSampleColors: colors.size,
-    }
-  }
-
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight
     camera.updateProjectionMatrix()
@@ -248,7 +217,7 @@ async function boot(): Promise<void> {
     ready: true,
     setView,
     getStats,
-    sampleCanvasStats,
+    sampleCanvasStats: () => sampleCanvasStats(renderer),
   }
 }
 

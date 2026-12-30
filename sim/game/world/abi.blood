@@ -1,0 +1,29 @@
+namespace sim.world
+
+// World ABI (Tier 2): game-specific wire layout, capacities, and mesh kind tags.
+// Every `pub const` here is referenced by live simulation code so dead-code lint stays clean.
+
+/// Number of `f32` values packed in the telemetry buffer:
+/// `[0..2 cam, 3..5 target, 6..10 car x/y/z/yaw/speed, 11 tick,
+///   12 time_of_day, 13 engine_rpm, 14 tire_slip, 15 braking_flag,
+///   16 headlight_intensity, 17 cam_fov, 18 impact_shake,
+///   19 sfx_wall_bump_seq, 20 sfx_reset_seq, 21 sfx_tire_slip_frames,
+///   22 active_smoke_count, 23 active_skid_count]`
+pub const TELEMETRY_FLOATS: u64 = 24u64
+
+/// Multiplayer snapshot wire format:
+/// 4 header + 8*10 players + 2 clock + 6 fx/sfx = 92 floats (368 bytes).
+pub const SNAPSHOT_MAGIC: f32 = 1341.0f32
+pub const SNAPSHOT_CLOCK_OFFSET: u64 = 84u64
+pub const SNAPSHOT_FX_OFFSET: u64 = 86u64
+pub const SNAPSHOT_FLOATS: u64 = 92u64
+
+/// Pre-allocated upper bound on emitted render instances per frame.
+pub const MAX_INSTANCES: u64 = 292u64
+
+/// Render mesh kind tags consumed by the Three.js projector.
+pub const MESH_BOX: f32 = 0.0f32
+pub const MESH_CAR: f32 = 2.0f32
+pub const MESH_SMOKE: f32 = 8.0f32
+pub const MESH_ROAD: f32 = 10.0f32
+pub const MESH_SKID: f32 = 22.0f32

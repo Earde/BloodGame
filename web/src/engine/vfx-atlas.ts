@@ -114,18 +114,11 @@ function buildNoiseAtlas(size = 256): THREE.DataTexture {
     for (let x = 0; x < size; x++) {
       const u = x / size
 
-      // R: periodic domain-warped FBM.
       const warpX = (fbmPeriodic(u, v, 4, 4, 3, 11) - 0.5) * 0.22
       const warpY = (fbmPeriodic(u, v, 4, 4, 3, 29) - 0.5) * 0.22
       const rFbm = fbmPeriodic(u + warpX, v + warpY, 6, 6, 4, 7)
-
-      // G: 4:1 anisotropic painterly streaks (periodic).
       const gStreak = fbmPeriodic(u, v, 16, 4, 4, 43)
-
-      // B: fine dissolve noise.
       const bDissolve = fbmPeriodic(u, v, 12, 12, 4, 71)
-
-      // A: seamless periodic Voronoi caustic ridges.
       const aCaustic = voronoiRidgePeriodic(u, v, 6, 97)
 
       data[ptr++] = Math.round(clamp01(rFbm) * 255)
@@ -147,7 +140,6 @@ function buildNoiseAtlas(size = 256): THREE.DataTexture {
 
 function buildSmokePuff(size = 256): THREE.DataTexture {
   const data = new Uint8Array(size * size * 4)
-  // Five organic offset lobes so puffs never read as flat circular discs.
   const lobes: Array<{ cx: number; cy: number; rx: number; ry: number; w: number }> = [
     { cx: 0.50, cy: 0.52, rx: 0.27, ry: 0.24, w: 0.92 },
     { cx: 0.35, cy: 0.48, rx: 0.21, ry: 0.19, w: 0.68 },
@@ -173,12 +165,9 @@ function buildSmokePuff(size = 256): THREE.DataTexture {
       const coarse = fbmPeriodic(u, v, 4, 4, 4, 131)
       const erosion = fbmPeriodic(u, v, 10, 10, 4, 167)
 
-      // Smooth fade strictly to 0 before the quad border.
       const edgeDist = Math.hypot(u - 0.5, v - 0.5)
       const borderFade = 1 - smoothstep(0.32, 0.485, edgeDist)
       const silhouette = clamp01(smoothstep(0.16, 0.86, lobeField * (0.68 + 0.56 * coarse)) * borderFade)
-
-      // Top-lit billow shading (canvas/texture v=1 is top when flipY=false? Use top=+v bias + lobe slope).
       const billowShade = clamp01(0.32 + 0.42 * v + 0.30 * coarse - 0.14 * (1 - lobeField))
 
       data[ptr++] = Math.round(billowShade * 255)
@@ -210,7 +199,6 @@ function buildSparkGlint(size = 128): THREE.DataTexture {
       const ax = Math.abs(nx)
       const ay = Math.abs(ny)
 
-      // Incandescent core + concave 4-point star cross + smooth radial falloff.
       const core = Math.exp(-r * r * 14.0)
       const halo = Math.exp(-r * r * 4.5) * 0.42
       const spikeX = Math.exp(-ay * 18.0) * Math.pow(Math.max(0, 1 - ax), 1.8)
@@ -254,9 +242,7 @@ export function createVfxAtlas(): VfxAtlasHandle {
     sparkGlintTex,
     trackedTextures,
     dispose: () => {
-      for (const tex of trackedTextures) {
-        tex.dispose()
-      }
+      for (const tex of trackedTextures) tex.dispose()
     },
   }
 }

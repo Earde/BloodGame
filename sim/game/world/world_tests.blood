@@ -1,4 +1,4 @@
-namespace sim
+namespace sim.world
 
 test "initial scene emits grounded car flat asphalt track and painted markers with zero legacy props" {
     let w = World.new(42u32)
@@ -10,10 +10,10 @@ test "initial scene emits grounded car flat asphalt track and painted markers wi
     let box_count: u64 = 0u64
     let i: u64 = 0u64
     while i < count {
-        let base = i * INSTANCE_STRIDE
+        let base = i * sim.core.INSTANCE_STRIDE
         let kind = w.instances[base]
         if kind == MESH_CAR {
-            assert std.f32.abs(w.instances[base + 2u64]) < 0.001f32
+            assert sim.core.abs_f32(w.instances[base + 2u64]) < 0.001f32
             car_count += 1u64
         } else if kind == MESH_ROAD {
             road_count += 1u64
@@ -35,30 +35,30 @@ test "driving forward steering left and braking update vehicle motion and brakin
     let x0 = w.car_x
 
     for _ in 0u64..40u64 {
-        step_tick(mut w, INPUT_THROTTLE, 0.016f32)
+        step_tick(mut w, sim.core.INPUT_THROTTLE, 0.016f32)
     }
     assert w.car_z < z0 - 3.0f32
     assert w.car_speed > 8.0f32
 
     let speed_before_steer = w.car_speed
     for _ in 0u64..25u64 {
-        step_tick(mut w, INPUT_THROTTLE | INPUT_LEFT, 0.016f32)
+        step_tick(mut w, sim.core.INPUT_THROTTLE | sim.core.INPUT_LEFT, 0.016f32)
     }
     assert w.car_x < x0 - 0.5f32
     assert w.car_yaw > 0.1f32
     assert speed_before_steer > 8.0f32
 
     let speed_before_brake = w.car_speed
-    step_tick(mut w, INPUT_BRAKE, 0.016f32)
+    step_tick(mut w, sim.core.INPUT_BRAKE, 0.016f32)
     assert w.players[0].braking
     assert w.car_speed < speed_before_brake
 
     let saw_braking_car = false
     let i: u64 = 0u64
     while i < w.instance_count() {
-        let base = i * INSTANCE_STRIDE
+        let base = i * sim.core.INSTANCE_STRIDE
         if w.instances[base] == MESH_CAR {
-            assert w.instances[base + 13u64] == (FLAG_SHINY + FLAG_BRAKING)
+            assert w.instances[base + 13u64] == (sim.core.FLAG_SHINY + sim.core.FLAG_BRAKING)
             saw_braking_car = true
         }
         i += 1u64
@@ -66,19 +66,14 @@ test "driving forward steering left and braking update vehicle motion and brakin
     assert saw_braking_car
 }
 
-test "world clock wraps negative overflow and non-finite inputs cleanly" {
-    assert std.f32.abs(wrap_hours(-49.5f32) - 22.5f32) < 0.001f32
-    assert std.f32.abs(wrap_hours(100.25f32) - 4.25f32) < 0.001f32
-    assert std.f32.abs(wrap_hours(std.f32.INFINITY) - DEFAULT_TIME_OF_DAY) < 0.001f32
-    assert std.f32.abs(wrap_hours(0.0f32 / 0.0f32) - DEFAULT_TIME_OF_DAY) < 0.001f32
-
+test "world clock updates night factor cleanly via set_time_of_day" {
     let w = World.new(42u32)
     set_time_of_day(mut w, 13.0f32)
-    assert night_factor(w.clock.time_of_day) == 0.0f32
+    assert sim.core.night_factor(w.clock.time_of_day) == 0.0f32
     set_time_of_day(mut w, 18.6f32)
-    assert night_factor(w.clock.time_of_day) > 0.4f32 && night_factor(w.clock.time_of_day) < 0.6f32
+    assert sim.core.night_factor(w.clock.time_of_day) > 0.4f32 && sim.core.night_factor(w.clock.time_of_day) < 0.6f32
     set_time_of_day(mut w, 21.5f32)
-    assert night_factor(w.clock.time_of_day) == 1.0f32
+    assert sim.core.night_factor(w.clock.time_of_day) == 1.0f32
 }
 
 test "straight driving emits zero smoke while hard braking emits dual rear smoke and skid marks" {
@@ -87,21 +82,20 @@ test "straight driving emits zero smoke while hard braking emits dual rear smoke
     p.speed = 20.0f32
     w.players[0] = p
 
-    step_tick(mut w, INPUT_THROTTLE, 0.016f32)
-    assert w.active_smoke_count == 0u32
-    assert w.active_skid_count == 0u32
+    step_tick(mut w, sim.core.INPUT_THROTTLE, 0.016f32)
+    assert w.trails.active_smoke_count == 0u32
+    assert w.trails.active_skid_count == 0u32
 
-    // Step onto an even tick while braking at high speed.
-    step_tick(mut w, INPUT_BRAKE, 0.016f32)
-    step_tick(mut w, INPUT_BRAKE, 0.016f32)
-    assert w.active_smoke_count >= 2u32
-    assert w.active_skid_count >= 2u32
+    step_tick(mut w, sim.core.INPUT_BRAKE, 0.016f32)
+    step_tick(mut w, sim.core.INPUT_BRAKE, 0.016f32)
+    assert w.trails.active_smoke_count >= 2u32
+    assert w.trails.active_skid_count >= 2u32
 
     let smoke_instances: u64 = 0u64
     let skid_instances: u64 = 0u64
     let i: u64 = 0u64
     while i < w.instance_count() {
-        let base = i * INSTANCE_STRIDE
+        let base = i * sim.core.INSTANCE_STRIDE
         let k = w.instances[base]
         if k == MESH_SMOKE {
             assert w.instances[base + 13u64] > 0.0f32 && w.instances[base + 13u64] <= 1.0f32
@@ -123,23 +117,23 @@ test "drifting turn emits dual smoke skid marks and increments tire_slip_frames"
     w.players[0] = p
 
     for _ in 0u64..16u64 {
-        step_tick(mut w, INPUT_THROTTLE | INPUT_LEFT, 0.016f32)
+        step_tick(mut w, sim.core.INPUT_THROTTLE | sim.core.INPUT_LEFT, 0.016f32)
     }
     assert w.sfx_tire_slip_frames >= 1u32
-    assert w.active_smoke_count >= 2u32
-    assert w.active_skid_count >= 4u32
+    assert w.trails.active_smoke_count >= 2u32
+    assert w.trails.active_skid_count >= 4u32
 }
 
 test "track boundary clamps vehicle position and emits wall_bump sfx and shake" {
     let w = World.new(42u32)
     let p = w.players[0]
-    p.x = ROAD_HALF_DRIVE_X - 0.1f32
-    p.yaw = -1.5707963f32 // facing +X toward right boundary
+    p.x = sim.slices.vehicle.ROAD_HALF_DRIVE_X - 0.1f32
+    p.yaw = -1.5707963f32
     p.speed = 18.0f32
     w.players[0] = p
 
-    step_tick(mut w, INPUT_THROTTLE, 0.016f32)
-    assert w.players[0].x == ROAD_HALF_DRIVE_X
+    step_tick(mut w, sim.core.INPUT_THROTTLE, 0.016f32)
+    assert w.players[0].x == sim.slices.vehicle.ROAD_HALF_DRIVE_X
     assert w.sfx_wall_bump_seq == 1u32
     assert w.impact_shake >= 0.18f32
     assert w.players[0].speed < 18.0f32
@@ -149,8 +143,8 @@ test "multiplayer snapshot round-trip converges players clock and sfx counters" 
     let host = World.new(42u32)
     set_time_of_day(mut host, 21.5f32)
     assert spawn_player(mut host, 1u32)
-    assert set_player_input(mut host, 0u32, INPUT_THROTTLE | INPUT_LEFT)
-    assert set_player_input(mut host, 1u32, INPUT_THROTTLE | INPUT_RIGHT)
+    assert set_player_input(mut host, 0u32, sim.core.INPUT_THROTTLE | sim.core.INPUT_LEFT)
+    assert set_player_input(mut host, 1u32, sim.core.INPUT_THROTTLE | sim.core.INPUT_RIGHT)
 
     for _ in 0u64..24u64 {
         step_world(mut host, 0.016f32)
@@ -164,9 +158,9 @@ test "multiplayer snapshot round-trip converges players clock and sfx counters" 
     assert apply_snapshot(mut client, snap) == 1u32
 
     assert client.tick == host.tick
-    assert std.f32.abs(client.clock.time_of_day - host.clock.time_of_day) < 0.001f32
-    assert std.f32.abs(client.players[0].x - host.players[0].x) < 0.001f32
-    assert std.f32.abs(client.players[1].z - host.players[1].z) < 0.001f32
+    assert sim.core.abs_f32(client.clock.time_of_day - host.clock.time_of_day) < 0.001f32
+    assert sim.core.abs_f32(client.players[0].x - host.players[0].x) < 0.001f32
+    assert sim.core.abs_f32(client.players[1].z - host.players[1].z) < 0.001f32
     assert client.sfx_tire_slip_frames == host.sfx_tire_slip_frames
     assert client.sfx_wall_bump_seq == host.sfx_wall_bump_seq
 }
@@ -176,48 +170,42 @@ test "apply_snapshot rejects NaN Inf stale and clamps out-of-range fields" {
     let client = World.new(42u32)
 
     for _ in 0u64..15u64 {
-        step_tick(mut host, INPUT_THROTTLE, 0.016f32)
+        step_tick(mut host, sim.core.INPUT_THROTTLE, 0.016f32)
     }
     let snap: [f32; 92] = [0.0f32; 92]
     assert write_snapshot(host, mut snap) == 92u32
 
-    // NaN tick rejected.
     let s_nan_tick = snap
     s_nan_tick[1] = 0.0f32 / 0.0f32
     assert apply_snapshot(mut client, s_nan_tick) == 0u32
     assert client.tick == 0u64
 
-    // +Inf player float rejected.
     let s_inf_player = snap
-    s_inf_player[SNAPSHOT_HEADER_FLOATS + 1u64] = std.f32.INFINITY
+    s_inf_player[sim.core.SNAPSHOT_HEADER_FLOATS + 1u64] = std.f32.INFINITY
     assert apply_snapshot(mut client, s_inf_player) == 0u32
     assert client.tick == 0u64
 
-    // +Inf clock rejected.
     let s_inf_clock = snap
     s_inf_clock[SNAPSHOT_CLOCK_OFFSET] = std.f32.INFINITY
     assert apply_snapshot(mut client, s_inf_clock) == 0u32
     assert client.tick == 0u64
 
-    // NaN sfx float rejected.
     let s_nan_sfx = snap
     s_nan_sfx[SNAPSHOT_FX_OFFSET + 2u64] = 0.0f32 / 0.0f32
     assert apply_snapshot(mut client, s_nan_sfx) == 0u32
     assert client.tick == 0u64
 
-    // Out-of-range valid finite floats get safely clamped.
     let s_clamp = snap
-    s_clamp[SNAPSHOT_HEADER_FLOATS + 1u64] = 9999.0f32
-    s_clamp[SNAPSHOT_HEADER_FLOATS + 7u64] = 999.0f32
+    s_clamp[sim.core.SNAPSHOT_HEADER_FLOATS + 1u64] = 9999.0f32
+    s_clamp[sim.core.SNAPSHOT_HEADER_FLOATS + 7u64] = 999.0f32
     s_clamp[SNAPSHOT_FX_OFFSET + 1u64] = 5.0f32
     s_clamp[SNAPSHOT_FX_OFFSET + 2u64] = -12.0f32
     assert apply_snapshot(mut client, s_clamp) == 1u32
-    assert client.players[0].x == ROAD_HALF_DRIVE_X
-    assert client.players[0].speed == MAX_ABS_SPEED
+    assert client.players[0].x == sim.slices.vehicle.ROAD_HALF_DRIVE_X
+    assert client.players[0].speed == sim.slices.vehicle.MAX_ABS_SPEED
     assert client.impact_shake == 1.0f32
     assert client.sfx_wall_bump_seq == 0u32
 
-    // Stale tick rejected.
     let s_stale = snap
     s_stale[1] = 2.0f32
     assert apply_snapshot(mut client, s_stale) == 0u32
@@ -229,7 +217,7 @@ test "reset increments reset_epoch and sfx_reset_seq and syncs cleanly over snap
     let client = World.new(42u32)
 
     for _ in 0u64..12u64 {
-        step_tick(mut host, INPUT_THROTTLE, 0.016f32)
+        step_tick(mut host, sim.core.INPUT_THROTTLE, 0.016f32)
     }
     let snap1: [f32; 92] = [0.0f32; 92]
     assert write_snapshot(host, mut snap1) == 92u32
@@ -249,19 +237,23 @@ test "reset increments reset_epoch and sfx_reset_seq and syncs cleanly over snap
     assert client.tick == 0u64
 }
 
-test "step_player snaps pitch roll and slip subnormals cleanly to zero at rest" {
+test "worst-case 8 players with saturated smoke and skid pools stay within MAX_INSTANCES" {
     let w = World.new(42u32)
-    let p = w.players[0]
-    p.pitch = 5.0e-5f32
-    p.roll = -5.0e-5f32
-    p.slip = 5.0e-5f32
-    w.players[0] = p
-
-    step_tick(mut w, 0u32, 0.016f32)
-    assert w.players[0].pitch == 0.0f32
-    assert w.players[0].roll == 0.0f32
-    assert w.players[0].slip == 0.0f32
-    assert w.players[0].y == 0.0f32
+    for i in 1u64..sim.core.MAX_PLAYERS {
+        assert spawn_player(mut w, i.to_u32())
+    }
+    for i in 0u64..sim.core.MAX_PLAYERS {
+        let p = w.players[i]
+        p.speed = 26.0f32
+        w.players[i] = p
+        assert set_player_input(mut w, i.to_u32(), sim.core.INPUT_THROTTLE | sim.core.INPUT_LEFT)
+    }
+    for _ in 0u64..60u64 {
+        step_world(mut w, 0.016f32)
+    }
+    assert w.trails.active_smoke_count == sim.slices.vehicle.MAX_SMOKE.to_u32()
+    assert w.trails.active_skid_count == sim.slices.vehicle.MAX_SKIDS.to_u32()
+    assert w.instance_count() <= MAX_INSTANCES
 }
 
 @budget(max_heap_allocs: 0)
@@ -277,8 +269,8 @@ test "hot multiplayer tick and snapshot sync perform zero heap allocations" {
     let host = World.new(42u32)
     let client = World.new(42u32)
     assert spawn_player(mut host, 1u32)
-    assert set_player_input(mut host, 0u32, INPUT_THROTTLE | INPUT_LEFT)
-    assert set_player_input(mut host, 1u32, INPUT_THROTTLE | INPUT_RIGHT)
+    assert set_player_input(mut host, 0u32, sim.core.INPUT_THROTTLE | sim.core.INPUT_LEFT)
+    assert set_player_input(mut host, 1u32, sim.core.INPUT_THROTTLE | sim.core.INPUT_RIGHT)
     assert set_local_player(mut client, 1u32)
 
     let snap: [f32; 92] = [0.0f32; 92]
@@ -292,20 +284,22 @@ test "hot multiplayer tick and snapshot sync perform zero heap allocations" {
 }
 
 test "c abi export lifecycle works end to end" {
-    let h = sim_create(42u32)
+    let h = sim.sim_create(42u32)
     assert h != 0u64
-    assert sim_snapshot_floats() == 92u32
-    assert sim_set_time_of_day(h, 2150u32) == 1u32
-    assert sim_add_player(h, 1u32) == 1u32
-    assert sim_set_player_input(h, 0u32, INPUT_THROTTLE) == 1u32
-    assert sim_step_world(h, 16u32) == 1u32
+    assert sim.sim_snapshot_floats() == 92u32
+    assert sim.sim_instance_stride() == 14u32
+    assert sim.sim_telemetry_floats() == 24u32
+    assert sim.sim_set_time_of_day(h, 2150u32) == 1u32
+    assert sim.sim_add_player(h, 1u32) == 1u32
+    assert sim.sim_set_player_input(h, 0u32, sim.core.INPUT_THROTTLE) == 1u32
+    assert sim.sim_step_world(h, 16u32) == 1u32
 
     let tel: [f32; 24] = [0.0f32; 24]
-    assert sim_write_telemetry(h, mut tel) == 24u32
+    assert sim.sim_write_telemetry(h, mut tel) == 24u32
     assert tel[16] == 1.0f32
 
     let snap: [f32; 92] = [0.0f32; 92]
-    assert sim_write_snapshot(h, mut snap) == 92u32
+    assert sim.sim_write_snapshot(h, mut snap) == 92u32
     assert snap[0] == SNAPSHOT_MAGIC
-    assert sim_destroy(h) == 1u32
+    assert sim.sim_destroy(h) == 1u32
 }

@@ -1,0 +1,71 @@
+namespace sim.core
+
+/// Reusable interactable state machine primitive (doors, gates, switches, vending machines).
+pub const INTERACT_IDLE: u32 = 0u32
+pub const INTERACT_ACTIVE: u32 = 1u32
+pub const INTERACT_BROKEN: u32 = 2u32
+pub const INTERACT_COOLDOWN: u32 = 3u32
+
+@derive(Copy)
+pub struct Interactable {
+    pub state: u32 = 0u32
+    pub timer: f32 = 0.0f32
+    pub radius: f32 = 2.5f32
+    pub uses: u32 = 0u32
+}
+
+pub fn Interactable.new(radius: f32) -> Interactable {
+    Interactable {
+        state: INTERACT_IDLE,
+        timer: 0.0f32,
+        radius: if radius > 0.0f32 { radius } else { 1.0f32 },
+        uses: 0u32,
+    }
+}
+
+/// Checks whether `(px, pz)` lies within interaction radius of `(ox, oz)`.
+pub fn Interactable.in_range(it: Interactable, ox: f32, oz: f32, px: f32, pz: f32) -> bool {
+    let dx = px - ox
+    let dz = pz - oz
+    dx * dx + dz * dz <= it.radius * it.radius
+}
+
+/// Toggles between `INTERACT_IDLE` and `INTERACT_ACTIVE`. Ignored if broken or cooling down.
+pub fn Interactable.toggle(mut it: Interactable, cooldown_s: f32) -> bool {
+    if it.state == INTERACT_BROKEN || it.state == INTERACT_COOLDOWN {
+        return false
+    }
+    it.uses += 1u32
+    if cooldown_s > 0.0f32 {
+        it.state = INTERACT_COOLDOWN
+        it.timer = cooldown_s
+    } else if it.state == INTERACT_IDLE {
+        it.state = INTERACT_ACTIVE
+        it.timer = 0.0f32
+    } else {
+        it.state = INTERACT_IDLE
+        it.timer = 0.0f32
+    }
+    true
+}
+
+/// Marks the interactable as broken and clears any cooldown timer.
+pub fn Interactable.break_it(mut it: Interactable) {
+    it.state = INTERACT_BROKEN
+    it.timer = 0.0f32
+}
+
+/// Steps cooldown timer toward `INTERACT_IDLE`. Returns `true` when cooldown expires.
+pub fn Interactable.step(mut it: Interactable, dt: f32) -> bool {
+    if it.state != INTERACT_COOLDOWN {
+        return false
+    }
+    let safe_dt = clamp_f32(sanitize_f32(dt, 0.0f32), 0.0f32, 10.0f32)
+    it.timer -= safe_dt
+    if it.timer <= 0.0f32 {
+        it.state = INTERACT_IDLE
+        it.timer = 0.0f32
+        return true
+    }
+    false
+}

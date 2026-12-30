@@ -1,0 +1,20 @@
+namespace sim.core
+
+test "world clock wraps negative overflow and non-finite inputs cleanly" {
+    assert abs_f32(wrap_hours(-49.5f32) - 22.5f32) < 0.001f32
+    assert abs_f32(wrap_hours(100.25f32) - 4.25f32) < 0.001f32
+    assert abs_f32(wrap_hours(std.f32.INFINITY) - DEFAULT_TIME_OF_DAY) < 0.001f32
+    assert abs_f32(wrap_hours(0.0f32 / 0.0f32) - DEFAULT_TIME_OF_DAY) < 0.001f32
+
+    assert night_factor(13.0f32) == 0.0f32
+    let dusk = night_factor(18.6f32)
+    assert dusk > 0.4f32 && dusk < 0.6f32
+    assert night_factor(21.5f32) == 1.0f32
+
+    let dawn = night_factor(5.9f32)
+    assert dawn > 0.4f32 && dawn < 0.6f32
+
+    let c = WorldClock { time_of_day: 23.9f32, clock_rate: 1.0f32 }
+    step_clock(mut c, 0.5f32)
+    assert abs_f32(c.time_of_day - 0.4f32) < 0.001f32
+}

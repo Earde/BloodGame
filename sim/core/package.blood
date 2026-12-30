@@ -1,0 +1,8 @@
+/// `sim.core`: zero-dependency, zero-FFI deterministic game primitives.
+/// Intentionally keeps `deps: []` to protect offline determinism and the < 512 KiB wasm32-unknown-unknown budget.
+Package {
+    name: "sim.core"
+    src: "."
+    caps: []
+    test_caps: []
+}

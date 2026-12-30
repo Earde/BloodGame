@@ -1,0 +1,10 @@
+/// `sim`: deterministic 3D game brain compiled to `wasm32-unknown-unknown`.
+Package {
+    name: "sim"
+    src: "."
+    entry: "sim.root"
+    caps: []
+    test_caps: []
+    deps: [Dep { name: "sim.core" }]
+    ffi: Ffi { symbols: ["sim_*"] }
+}

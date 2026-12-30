@@ -1,0 +1,319 @@
+namespace sim.slices.vehicle
+
+/// Flat asphalt test track bounds (1 unit = 1m).
+pub const CAR_COLLISION_DIST: f32 = 2.6f32
+pub const ROAD_HALF_DRIVE_X: f32 = 24.0f32
+pub const ROAD_HALF_Z: f32 = 90.0f32
+pub const MAX_ABS_SPEED: f32 = 36.0f32
+pub const MAX_ABS_REVERSE: f32 = 12.0f32
+pub const MAX_ABS_PITCH: f32 = 0.12f32
+pub const MAX_ABS_ROLL: f32 = 0.12f32
+pub const MAX_ABS_YAW: f32 = 1.0e4f32
+
+/// Per-player vehicle state, suspension juice, and palette color.
+@derive(Copy)
+pub struct Player {
+    pub active: bool = false
+    pub x: f32 = 0.0f32
+    pub y: f32 = 0.0f32
+    pub z: f32 = 24.0f32
+    pub yaw: f32 = 0.0f32
+    pub pitch: f32 = 0.0f32
+    pub roll: f32 = 0.0f32
+    pub speed: f32 = 0.0f32
+    pub slip: f32 = 0.0f32
+    pub braking: bool = false
+    pub input_bits: u32 = 0u32
+    pub color_r: f32 = 0.72f32
+    pub color_g: f32 = 0.06f32
+    pub color_b: f32 = 0.09f32
+}
+
+/// Events produced by advancing one vehicle physics tick.
+@derive(Copy)
+pub struct VehicleStepResult {
+    pub wall_bumped: bool = false
+    pub drifting: bool = false
+}
+
+pub fn player_color(id: u32) -> (f32, f32, f32) {
+    if id == 0u32 {
+        (0.72f32, 0.06f32, 0.09f32) // Corsa Red
+    } else if id == 1u32 {
+        (0.09f32, 0.38f32, 0.88f32) // Electric Blue
+    } else if id == 2u32 {
+        (0.14f32, 0.72f32, 0.36f32)
+    } else if id == 3u32 {
+        (0.92f32, 0.62f32, 0.12f32)
+    } else if id == 4u32 {
+        (0.56f32, 0.26f32, 0.86f32)
+    } else if id == 5u32 {
+        (0.10f32, 0.70f32, 0.78f32)
+    } else if id == 6u32 {
+        (0.90f32, 0.38f32, 0.14f32)
+    } else {
+        (0.86f32, 0.20f32, 0.62f32)
+    }
+}
+
+pub fn spawn_pos(id: u32) -> (f32, f32) {
+    let row = (id / 2u32).to_f32()
+    let x: f32 = if (id % 2u32) == 0u32 { -2.2f32 } else { 2.8f32 }
+    (x, 24.0f32 + row * 7.0f32)
+}
+
+pub fn make_player(id: u32, active: bool) -> Player {
+    let (sx, sz) = spawn_pos(id)
+    let (cr, cg, cb) = player_color(id)
+    Player {
+        active: active,
+        x: sx,
+        y: 0.0f32,
+        z: sz,
+        yaw: 0.0f32,
+        pitch: 0.0f32,
+        roll: 0.0f32,
+        speed: 0.0f32,
+        slip: 0.0f32,
+        braking: false,
+        input_bits: 0u32,
+        color_r: cr,
+        color_g: cg,
+        color_b: cb,
+    }
+}
+
+priv fn step_drive(mut p: Player, dt: f32) -> f32 {
+    let throttle = (p.input_bits & sim.core.INPUT_THROTTLE) != 0u32
+    let brake = (p.input_bits & sim.core.INPUT_BRAKE) != 0u32
+    p.braking = false
+    let target_pitch: f32 = 0.0f32
+
+    if throttle {
+        p.speed += 17.5f32 * dt
+        target_pitch = 0.022f32
+    } else if brake {
+        p.braking = true
+        if p.speed > 0.25f32 {
+            p.speed -= 28.0f32 * dt
+            target_pitch = -0.040f32
+        } else {
+            p.speed -= 10.5f32 * dt
+            target_pitch = -0.016f32
+        }
+    } else {
+        p.speed -= 1.45f32 * p.speed * dt
+        if sim.core.abs_f32(p.speed) < 0.04f32 {
+            p.speed = 0.0f32
+        }
+    }
+    p.speed = sim.core.clamp_f32(p.speed, -MAX_ABS_REVERSE, MAX_ABS_SPEED)
+    target_pitch
+}
+
+priv fn step_steering(mut p: Player, dt: f32) -> (f32, f32) {
+    let left = (p.input_bits & sim.core.INPUT_LEFT) != 0u32
+    let right = (p.input_bits & sim.core.INPUT_RIGHT) != 0u32
+    let steer_input: f32 = if left && !right {
+        1.0f32
+    } else if right && !left {
+        -1.0f32
+    } else {
+        0.0f32
+    }
+    let speed_norm = sim.core.clamp_f32(sim.core.abs_f32(p.speed) / MAX_ABS_SPEED, 0.0f32, 1.0f32)
+    if sim.core.abs_f32(p.speed) > 0.15f32 && steer_input != 0.0f32 {
+        let dir_sign: f32 = if p.speed >= 0.0f32 { 1.0f32 } else { -1.0f32 }
+        let speed_factor = sim.core.clamp_f32(sim.core.abs_f32(p.speed) / 7.5f32, 0.30f32, 1.0f32)
+        let drift_boost = if p.braking && speed_norm > 0.25f32 { 1.32f32 } else { 1.0f32 }
+        p.yaw += steer_input * dir_sign * speed_factor * drift_boost * 1.68f32 * dt
+    }
+    p.yaw = sim.core.wrap_angle(p.yaw)
+    (steer_input, speed_norm)
+}
+
+priv fn step_suspension(mut p: Player, steer_input: f32, speed_norm: f32, target_pitch: f32, dt: f32) {
+    let target_roll = -steer_input * speed_norm * 0.044f32
+    let damp = sim.core.clamp_f32(dt * 8.5f32, 0.0f32, 1.0f32)
+    p.pitch += (target_pitch - p.pitch) * damp
+    if sim.core.abs_f32(p.pitch) < 1.0e-4f32 {
+        p.pitch = 0.0f32
+    }
+    p.roll += (target_roll - p.roll) * damp
+    if sim.core.abs_f32(p.roll) < 1.0e-4f32 {
+        p.roll = 0.0f32
+    }
+
+    let brake_slip: f32 = if p.braking && speed_norm > 0.18f32 { 0.60f32 } else { 0.0f32 }
+    let target_slip = sim.core.clamp_f32(sim.core.abs_f32(steer_input) * speed_norm * 1.25f32 + brake_slip, 0.0f32, 1.0f32)
+    p.slip += (target_slip - p.slip) * sim.core.clamp_f32(dt * 10.5f32, 0.0f32, 1.0f32)
+    if p.slip < 1.0e-4f32 {
+        p.slip = 0.0f32
+    }
+    p.y = sim.core.abs_f32(std.f32.sin(p.pitch)) * 1.2f32 + sim.core.abs_f32(std.f32.sin(p.roll)) * 0.55f32
+}
+
+priv fn clamp_vehicle_bounds(mut p: Player) -> bool {
+    let hit_wall = false
+    if p.x > ROAD_HALF_DRIVE_X {
+        p.x = ROAD_HALF_DRIVE_X
+        p.speed *= 0.58f32
+        hit_wall = true
+    } else if p.x < -ROAD_HALF_DRIVE_X {
+        p.x = -ROAD_HALF_DRIVE_X
+        p.speed *= 0.58f32
+        hit_wall = true
+    }
+    if p.z > ROAD_HALF_Z {
+        p.z = ROAD_HALF_Z
+        p.speed *= 0.58f32
+        hit_wall = true
+    } else if p.z < -ROAD_HALF_Z {
+        p.z = -ROAD_HALF_Z
+        p.speed *= 0.58f32
+        hit_wall = true
+    }
+    hit_wall
+}
+
+/// Steps one player's arcade-sim vehicle physics and returns bump/drift flags.
+pub fn step_player(mut p: Player, dt: f32) -> VehicleStepResult {
+    let target_pitch = step_drive(mut p, dt)
+    let (steer_input, speed_norm) = step_steering(mut p, dt)
+    step_suspension(mut p, steer_input, speed_norm, target_pitch, dt)
+
+    let fwd_x = -std.f32.sin(p.yaw)
+    let fwd_z = -std.f32.cos(p.yaw)
+    p.x += fwd_x * p.speed * dt
+    p.z += fwd_z * p.speed * dt
+
+    let wall_bumped = clamp_vehicle_bounds(mut p)
+    VehicleStepResult { wall_bumped: wall_bumped, drifting: p.slip > 0.35f32 }
+}
+
+/// Separates overlapping active vehicles using `sim.core.resolve_circle_pair`.
+/// Returns `true` if any hard collision occurred this tick.
+pub fn resolve_car_collisions(mut players: Vec<Player>) -> bool {
+    let count = players.len()
+    let any_hard_hit = false
+    for i in 0u64..count {
+        let pi = players[i]
+        if !pi.active {
+            continue
+        }
+        let j: u64 = i + 1u64
+        while j < count {
+            let pj = players[j]
+            if pj.active {
+                let hit = sim.core.resolve_circle_pair(pi.x, pi.z, pj.x, pj.z, CAR_COLLISION_DIST)
+                if hit.hit {
+                    let push = hit.depth * 0.5f32
+                    pi.x = sim.core.clamp_f32(pi.x - hit.nx * push, -ROAD_HALF_DRIVE_X, ROAD_HALF_DRIVE_X)
+                    pi.z = sim.core.clamp_f32(pi.z - hit.nz * push, -ROAD_HALF_Z, ROAD_HALF_Z)
+                    pj.x = sim.core.clamp_f32(pj.x + hit.nx * push, -ROAD_HALF_DRIVE_X, ROAD_HALF_DRIVE_X)
+                    pj.z = sim.core.clamp_f32(pj.z + hit.nz * push, -ROAD_HALF_Z, ROAD_HALF_Z)
+                    let rel_speed = sim.core.abs_f32(pi.speed - pj.speed)
+                    let hard_hit = rel_speed > 2.0f32 || sim.core.abs_f32(pi.speed) > 3.5f32 || sim.core.abs_f32(pj.speed) > 3.5f32
+                    pi.speed *= 0.90f32
+                    pj.speed *= 0.90f32
+                    players[j] = pj
+                    if hard_hit {
+                        any_hard_hit = true
+                    }
+                }
+            }
+            j += 1u64
+        }
+        players[i] = pi
+    }
+    any_hard_hit
+}
+
+/// Emits active vehicle render instances into `out`.
+pub fn emit_vehicles(players: Vec<Player>, mut out: Vec<f32>, max_instances: u64, mesh_car: f32) {
+    let count = players.len()
+    for i in 0u64..count {
+        let p = players[i]
+        if p.active {
+            let car_flags = if p.braking { sim.core.FLAG_SHINY + sim.core.FLAG_BRAKING } else { sim.core.FLAG_SHINY }
+            let _ = sim.core.push_instance(
+                mut out, max_instances, mesh_car,
+                p.x, p.y, p.z,
+                p.yaw, p.pitch, p.roll,
+                1.0f32, 1.0f32, 1.0f32,
+                p.color_r, p.color_g, p.color_b, car_flags,
+            )
+        }
+    }
+}
+
+/// Writes active player states sequentially via `FloatCursor`.
+pub fn write_players_snapshot(players: Vec<Player>, mut c: sim.core.FloatCursor, mut out: [f32]) -> bool {
+    let count = players.len()
+    if c.pos + count * sim.core.SNAPSHOT_PLAYER_FLOATS > out.len() {
+        return false
+    }
+    for i in 0u64..count {
+        let p = players[i]
+        let _ = c.write_f32(mut out, if p.active { 1.0f32 } else { 0.0f32 })
+        let _ = c.write_f32(mut out, p.x)
+        let _ = c.write_f32(mut out, p.y)
+        let _ = c.write_f32(mut out, p.z)
+        let _ = c.write_f32(mut out, p.yaw)
+        let _ = c.write_f32(mut out, p.pitch)
+        let _ = c.write_f32(mut out, p.roll)
+        let _ = c.write_f32(mut out, p.speed)
+        let _ = c.write_f32(mut out, p.slip)
+        let _ = c.write_f32(mut out, if p.braking { 1.0f32 } else { 0.0f32 })
+    }
+    true
+}
+
+/// Validates finiteness of all player floats before mutating any state.
+pub fn validate_players_snapshot(data: [f32], start: u64, count: u64) -> bool {
+    let total = count * sim.core.SNAPSHOT_PLAYER_FLOATS
+    if start + total > data.len() {
+        return false
+    }
+    for k in 0u64..total {
+        if !std.f32.is_finite(data[start + k]) {
+            return false
+        }
+    }
+    true
+}
+
+/// Reads and clamps all player states sequentially via `FloatCursor`.
+/// Caller must validate finiteness first (or rely on the pre-check below).
+pub fn read_players_snapshot(mut players: Vec<Player>, mut c: sim.core.FloatCursor, data: [f32]) -> bool {
+    let count = players.len()
+    if !validate_players_snapshot(data, c.pos, count) {
+        return false
+    }
+    for i in 0u64..count {
+        let p = players[i]
+        let (_, active_f) = c.read_f32(data)
+        let (_, px) = c.read_clamped_f32(data, -ROAD_HALF_DRIVE_X, ROAD_HALF_DRIVE_X)
+        let (_, py) = c.read_clamped_f32(data, 0.0f32, 2.0f32)
+        let (_, pz) = c.read_clamped_f32(data, -ROAD_HALF_Z, ROAD_HALF_Z)
+        let (_, pyaw) = c.read_clamped_f32(data, -MAX_ABS_YAW, MAX_ABS_YAW)
+        let (_, ppitch) = c.read_clamped_f32(data, -MAX_ABS_PITCH, MAX_ABS_PITCH)
+        let (_, proll) = c.read_clamped_f32(data, -MAX_ABS_ROLL, MAX_ABS_ROLL)
+        let (_, pspeed) = c.read_clamped_f32(data, -MAX_ABS_REVERSE, MAX_ABS_SPEED)
+        let (_, pslip) = c.read_clamped_f32(data, 0.0f32, 1.0f32)
+        let (_, braking_f) = c.read_f32(data)
+
+        p.active = active_f > 0.5f32
+        p.x = px
+        p.y = py
+        p.z = pz
+        p.yaw = pyaw
+        p.pitch = ppitch
+        p.roll = proll
+        p.speed = pspeed
+        p.slip = pslip
+        p.braking = braking_f > 0.5f32
+        players[i] = p
+    }
+    true
+}

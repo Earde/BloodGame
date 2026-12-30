@@ -1,0 +1,83 @@
+namespace sim.slices.vehicle
+
+test "vehicle drive steer brake and subnormal snapping behave accurately" {
+    let p = make_player(0u32, true)
+    let z0 = p.z
+    p.input_bits = sim.core.INPUT_THROTTLE
+    for _ in 0u64..30u64 {
+        let _ = step_player(mut p, 0.016f32)
+    }
+    assert p.z < z0 - 2.0f32
+    assert p.speed > 6.0f32
+
+    p.input_bits = sim.core.INPUT_THROTTLE | sim.core.INPUT_LEFT
+    for _ in 0u64..20u64 {
+        let _ = step_player(mut p, 0.016f32)
+    }
+    assert p.yaw > 0.1f32
+
+    let s_before = p.speed
+    p.input_bits = sim.core.INPUT_BRAKE
+    let _ = step_player(mut p, 0.016f32)
+    assert p.braking
+    assert p.speed < s_before
+
+    p.input_bits = 0u32
+    p.pitch = 5.0e-5f32
+    p.roll = -5.0e-5f32
+    p.slip = 5.0e-5f32
+    p.speed = 0.0f32
+    let _ = step_player(mut p, 0.016f32)
+    assert p.pitch == 0.0f32
+    assert p.roll == 0.0f32
+    assert p.slip == 0.0f32
+    assert p.y == 0.0f32
+}
+
+test "vehicle wall clamp and car-car collision resolution separate overlapping players" {
+    let p = make_player(0u32, true)
+    p.x = ROAD_HALF_DRIVE_X - 0.1f32
+    p.yaw = -1.5707963f32
+    p.speed = 18.0f32
+    p.input_bits = sim.core.INPUT_THROTTLE
+    let res = step_player(mut p, 0.016f32)
+    assert res.wall_bumped
+    assert p.x == ROAD_HALF_DRIVE_X
+    assert p.speed < 18.0f32
+
+    let players: Vec<Player> = Vec.with_capacity<Player>(2u64)
+    let a = make_player(0u32, true)
+    let b = make_player(1u32, true)
+    a.x = 0.0f32
+    a.z = 10.0f32
+    a.speed = 10.0f32
+    b.x = 1.0f32
+    b.z = 10.0f32
+    b.speed = 0.0f32
+    players.push(move a)
+    players.push(move b)
+
+    assert resolve_car_collisions(mut players)
+    let dist = sim.core.abs_f32(players[1].x - players[0].x)
+    assert dist >= CAR_COLLISION_DIST - 0.01f32
+    assert players[0].speed < 10.0f32
+}
+
+test "trail pool saturates ring buffers cleanly and decays expired entries" {
+    let pool = TrailPool.new()
+    let rng = sim.core.Rng.new(42u32)
+    for _ in 0u64..60u64 {
+        spawn_dual_smoke(mut pool, mut rng, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+        spawn_skids(mut pool, 0.0f32, 0.0f32, 0.0f32)
+    }
+    step_trails(mut pool, 0.1f32)
+    assert pool.active_smoke_count == MAX_SMOKE.to_u32()
+    assert pool.active_skid_count == MAX_SKIDS.to_u32()
+
+    step_trails(mut pool, 1.0f32)
+    assert pool.active_smoke_count == 0u32
+    assert pool.active_skid_count == MAX_SKIDS.to_u32()
+
+    step_trails(mut pool, 9.0f32)
+    assert pool.active_skid_count == 0u32
+}

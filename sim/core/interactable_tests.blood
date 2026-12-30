@@ -1,0 +1,25 @@
+namespace sim.core
+
+test "interactable checks range toggles handles cooldown and break" {
+    let it = Interactable.new(3.0f32)
+    assert it.in_range(0.0f32, 0.0f32, 2.0f32, 2.0f32)
+    assert !it.in_range(0.0f32, 0.0f32, 3.5f32, 0.0f32)
+
+    assert it.toggle(0.0f32)
+    assert it.state == INTERACT_ACTIVE
+    assert it.uses == 1u32
+    assert it.toggle(0.0f32)
+    assert it.state == INTERACT_IDLE
+    assert it.uses == 2u32
+
+    assert it.toggle(1.0f32)
+    assert it.state == INTERACT_COOLDOWN
+    assert !it.toggle(0.0f32)
+    assert !it.step(0.4f32)
+    assert it.step(0.7f32)
+    assert it.state == INTERACT_IDLE
+
+    it.break_it()
+    assert it.state == INTERACT_BROKEN
+    assert !it.toggle(0.0f32)
+}

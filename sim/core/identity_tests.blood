@@ -1,0 +1,22 @@
+namespace sim.core
+
+test "entity identity produces deterministic bounded variation per variant" {
+    let a = EntityIdentity { archetype_id: 1u32, variant_id: 0u32, seed: 42u32, flags: 0u32 }
+    let b = EntityIdentity { archetype_id: 1u32, variant_id: 1u32, seed: 42u32, flags: 0u32 }
+
+    let sa = variant_scale(a, 0.15f32)
+    let sa2 = variant_scale(a, 0.15f32)
+    let sb = variant_scale(b, 0.15f32)
+    assert sa == sa2
+    assert sa >= 0.85f32 && sa <= 1.15f32
+    assert sb >= 0.85f32 && sb <= 1.15f32
+    assert sa != sb
+
+    let ya = variant_yaw_offset(a, 0.5f32)
+    assert ya >= -0.5f32 && ya <= 0.5f32
+
+    let (tr, tg, tb) = variant_tint(b, 0.1f32)
+    assert tr >= 0.9f32 && tr <= 1.1f32
+    assert tg >= 0.9f32 && tg <= 1.1f32
+    assert tb >= 0.9f32 && tb <= 1.1f32
+}

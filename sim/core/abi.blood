@@ -1,0 +1,38 @@
+namespace sim.core
+
+// Protocol ABI (Tier 1): shared wire constants between Blood simulation and any dumb projector.
+
+/// Number of `f32` values packed per render instance:
+/// `[mesh_kind, px, py, pz, yaw, pitch, roll, sx, sy, sz, r, g, b, flags_or_alpha]`
+/// Slot 13 (`flags_or_alpha`) contract:
+/// - Solid/vehicle/box/prop mesh kinds: bitmask (`FLAG_*` in bits `0..3`, slice-local flags in bits `4..7`).
+/// - Particle/decal mesh kinds (`MESH_SMOKE`, `MESH_SKID`): normalized opacity fade in `[0.0, 1.0]`.
+pub const INSTANCE_STRIDE: u64 = 14u64
+
+/// Maximum concurrent players supported by the fixed-size multiplayer wire layout.
+pub const MAX_PLAYERS: u64 = 8u64
+
+/// Per-player telemetry floats: `[active, x, y, z, yaw, speed]`.
+pub const PLAYER_TELEMETRY_FLOATS: u64 = 6u64
+
+/// Snapshot header floats: `[magic, tick, active_mask, max_players]`.
+pub const SNAPSHOT_HEADER_FLOATS: u64 = 4u64
+
+/// Per-player snapshot floats: `[active, x, y, z, yaw, pitch, roll, speed, slip, braking]`.
+pub const SNAPSHOT_PLAYER_FLOATS: u64 = 10u64
+
+/// Instance material flags.
+pub const FLAG_NONE: f32 = 0.0f32
+pub const FLAG_EMISSIVE: f32 = 1.0f32
+pub const FLAG_SHINY: f32 = 2.0f32
+pub const FLAG_BRAKING: f32 = 4.0f32
+
+/// Input bitmask flags.
+/// Bits `0..3` are engine protocol flags; bits `4..7` are reserved for slice-local flags.
+pub const INPUT_THROTTLE: u32 = 1u32
+pub const INPUT_BRAKE: u32 = 2u32
+pub const INPUT_LEFT: u32 = 4u32
+pub const INPUT_RIGHT: u32 = 8u32
+pub const INPUT_INTERACT: u32 = 16u32
+pub const INPUT_FIRE: u32 = 32u32
+pub const INPUT_ACTION_ALT: u32 = 64u32

@@ -1,0 +1,43 @@
+namespace sim.core
+
+/// Deterministic entity identity tag for non-cloned visual variety & gameplay addressing.
+@derive(Copy)
+pub struct EntityIdentity {
+    pub archetype_id: u32 = 0u32
+    pub variant_id: u32 = 0u32
+    pub seed: u32 = 0u32
+    pub flags: u32 = 0u32
+}
+
+@overflow(wrap)
+priv fn mix_identity(id: EntityIdentity, salt: u32) -> u32 {
+    let h = id.seed ^ (id.archetype_id * 0x9e3779b1u32) ^ (id.variant_id * 0x85ebca6bu32) ^ salt
+    h = (h ^ (h >> 16u32)) * 0x7feb352du32
+    h = (h ^ (h >> 15u32)) * 0x846ca68bu32
+    h ^ (h >> 16u32)
+}
+
+/// Deterministic uniform scale factor in `[1.0 - spread, 1.0 + spread]`.
+pub fn variant_scale(id: EntityIdentity, spread: f32) -> f32 {
+    let s = clamp_f32(spread, 0.0f32, 0.5f32)
+    let bits = (mix_identity(id, 0x11u32) >> 8u32) & 0xffffu32
+    let u = (bits.to_f32() / 32767.5f32) - 1.0f32
+    1.0f32 + u * s
+}
+
+/// Deterministic yaw offset in radians within `[-max_rad, max_rad]`.
+pub fn variant_yaw_offset(id: EntityIdentity, max_rad: f32) -> f32 {
+    let m = clamp_f32(max_rad, 0.0f32, 3.14159265f32)
+    let bits = (mix_identity(id, 0x22u32) >> 8u32) & 0xffffu32
+    let u = (bits.to_f32() / 32767.5f32) - 1.0f32
+    u * m
+}
+
+/// Deterministic subtle RGB tint multiplier in `[1.0 - spread, 1.0 + spread]`.
+pub fn variant_tint(id: EntityIdentity, spread: f32) -> (f32, f32, f32) {
+    let s = clamp_f32(spread, 0.0f32, 0.4f32)
+    let r_u = (((mix_identity(id, 0x33u32) >> 8u32) & 0xffffu32).to_f32() / 32767.5f32) - 1.0f32
+    let g_u = (((mix_identity(id, 0x44u32) >> 8u32) & 0xffffu32).to_f32() / 32767.5f32) - 1.0f32
+    let b_u = (((mix_identity(id, 0x55u32) >> 8u32) & 0xffffu32).to_f32() / 32767.5f32) - 1.0f32
+    (1.0f32 + r_u * s, 1.0f32 + g_u * s, 1.0f32 + b_u * s)
+}

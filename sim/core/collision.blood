@@ -1,0 +1,135 @@
+namespace sim.core
+
+/// 2D axis-aligned bounding box on the XZ ground plane.
+@derive(Copy)
+pub struct Aabb2 {
+    pub min_x: f32 = 0.0f32
+    pub min_z: f32 = 0.0f32
+    pub max_x: f32 = 0.0f32
+    pub max_z: f32 = 0.0f32
+}
+
+/// 2D circle on the XZ ground plane.
+@derive(Copy)
+pub struct Circle2 {
+    pub x: f32 = 0.0f32
+    pub z: f32 = 0.0f32
+    pub r: f32 = 0.5f32
+}
+
+/// 2D ray on the XZ ground plane (`dx`, `dz` need not be unit length for wall checks;
+/// `ray_vs_circle` handles non-unit directions cleanly).
+@derive(Copy)
+pub struct Ray2 {
+    pub ox: f32 = 0.0f32
+    pub oz: f32 = 0.0f32
+    pub dx: f32 = 0.0f32
+    pub dz: f32 = -1.0f32
+}
+
+/// Penetration resolution vector pointing from shape A toward shape B (or box outward to circle).
+@derive(Copy)
+pub struct PushOut2 {
+    pub hit: bool = false
+    pub nx: f32 = 0.0f32
+    pub nz: f32 = 0.0f32
+    pub depth: f32 = 0.0f32
+}
+
+/// Computes minimum translation vector separating two circles (`a` -> `b` normal).
+pub fn push_out_circle(a: Circle2, b: Circle2) -> PushOut2 {
+    let min_dist = a.r + b.r
+    resolve_circle_pair(a.x, a.z, b.x, b.z, min_dist)
+}
+
+/// Computes separation vector for two centers closer than `min_dist` (`a` -> `b` normal).
+pub fn resolve_circle_pair(ax: f32, az: f32, bx: f32, bz: f32, min_dist: f32) -> PushOut2 {
+    if min_dist <= 0.0f32 {
+        return PushOut2 { hit: false, nx: 0.0f32, nz: 0.0f32, depth: 0.0f32 }
+    }
+    let dx = bx - ax
+    let dz = bz - az
+    let dist_sq = dx * dx + dz * dz
+    let min_sq = min_dist * min_dist
+    if dist_sq >= min_sq {
+        return PushOut2 { hit: false, nx: 0.0f32, nz: 0.0f32, depth: 0.0f32 }
+    }
+    if dist_sq > 0.000001f32 {
+        let dist = std.f32.sqrt(dist_sq)
+        PushOut2 { hit: true, nx: dx / dist, nz: dz / dist, depth: min_dist - dist }
+    } else {
+        PushOut2 { hit: true, nx: 1.0f32, nz: 0.0f32, depth: min_dist }
+    }
+}
+
+/// Computes minimum translation vector pushing circle `c` out of `b`.
+pub fn push_out_aabb(c: Circle2, b: Aabb2) -> PushOut2 {
+    let cx = clamp_f32(c.x, b.min_x, b.max_x)
+    let cz = clamp_f32(c.z, b.min_z, b.max_z)
+    let dx = c.x - cx
+    let dz = c.z - cz
+    let dist_sq = dx * dx + dz * dz
+    let r_sq = c.r * c.r
+    if dist_sq >= r_sq {
+        return PushOut2 { hit: false, nx: 0.0f32, nz: 0.0f32, depth: 0.0f32 }
+    }
+    if dist_sq > 0.000001f32 {
+        let dist = std.f32.sqrt(dist_sq)
+        return PushOut2 { hit: true, nx: dx / dist, nz: dz / dist, depth: c.r - dist }
+    }
+    // Circle center is inside the AABB: push out along nearest face.
+    let left_pen = c.x - b.min_x
+    let right_pen = b.max_x - c.x
+    let top_pen = c.z - b.min_z
+    let bot_pen = b.max_z - c.z
+    let best_x = if left_pen < right_pen { left_pen } else { right_pen }
+    let best_z = if top_pen < bot_pen { top_pen } else { bot_pen }
+    if best_x <= best_z {
+        let nx: f32 = if left_pen < right_pen { -1.0f32 } else { 1.0f32 }
+        PushOut2 { hit: true, nx: nx, nz: 0.0f32, depth: best_x + c.r }
+    } else {
+        let nz: f32 = if top_pen < bot_pen { -1.0f32 } else { 1.0f32 }
+        PushOut2 { hit: true, nx: 0.0f32, nz: nz, depth: best_z + c.r }
+    }
+}
+
+/// Returns earliest hit distance `t` in `[0.0, max_dist]`, or `-1.0` on miss.
+pub fn ray_vs_circle(ray: Ray2, c: Circle2, max_dist: f32) -> f32 {
+    let a = ray.dx * ray.dx + ray.dz * ray.dz
+    if a < 1.0e-8f32 || max_dist < 0.0f32 {
+        return -1.0f32
+    }
+    let ox = ray.ox - c.x
+    let oz = ray.oz - c.z
+    let half_b = ox * ray.dx + oz * ray.dz
+    let cc = ox * ox + oz * oz - c.r * c.r
+    let disc = half_b * half_b - a * cc
+    if disc < 0.0f32 {
+        return -1.0f32
+    }
+    let root = std.f32.sqrt(disc)
+    let t0 = (-half_b - root) / a
+    if t0 >= 0.0f32 && t0 <= max_dist {
+        return t0
+    }
+    let t1 = (-half_b + root) / a
+    if t1 >= 0.0f32 && t1 <= max_dist { t1 } else { -1.0f32 }
+}
+
+/// Returns hit distance `t` in `[0.0, max_dist]` against vertical plane `x = wall_x`, or `-1.0`.
+pub fn ray_vs_wall_x(ray: Ray2, wall_x: f32, max_dist: f32) -> f32 {
+    if abs_f32(ray.dx) < 1.0e-6f32 || max_dist < 0.0f32 {
+        return -1.0f32
+    }
+    let t = (wall_x - ray.ox) / ray.dx
+    if t >= 0.0f32 && t <= max_dist { t } else { -1.0f32 }
+}
+
+/// Returns hit distance `t` in `[0.0, max_dist]` against horizontal plane `z = wall_z`, or `-1.0`.
+pub fn ray_vs_wall_z(ray: Ray2, wall_z: f32, max_dist: f32) -> f32 {
+    if abs_f32(ray.dz) < 1.0e-6f32 || max_dist < 0.0f32 {
+        return -1.0f32
+    }
+    let t = (wall_z - ray.oz) / ray.dz
+    if t >= 0.0f32 && t <= max_dist { t } else { -1.0f32 }
+}

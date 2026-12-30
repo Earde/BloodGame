@@ -1,6 +1,6 @@
 # BloodGame — 3D Asset Pipeline (Headless Blender 5.3 + Free CC0 Packs)
 
-All 3D models are built or normalized reproducibly via headless Blender scripts (`blender --background --factory-startup --python ...`) and verified by the automated asset gate ([verify-assets.mjs](../web/tests/verify-assets.mjs)) before entering the game.
+All 3D models are built or normalized reproducibly via headless Blender scripts (`blender --background --factory-startup --python-exit-code 1 --python ...`) and verified by the automated asset gate ([verify-assets.mjs](../web/tests/verify-assets.mjs)) before entering the game.
 
 ## Coordinate & Scale Convention
 
@@ -8,12 +8,38 @@ All 3D models are built or normalized reproducibly via headless Blender scripts 
 - In Blender (Z-up, exported with `export_yup=True`):
   - **Forward (`yaw = 0`)**: `+Y` in Blender → **`-Z`** in glTF.
   - **Rear**: `-Y` in Blender → **`+Z`** in glTF.
-  - **Ground plane**: `Z = 0.0` in Blender → **`Y = 0.0`** in glTF (tires must touch `Y = 0.0` within `±0.015m`).
+  - **Ground plane**: `Z = 0.0` in Blender → **`Y = 0.0`** in glTF (tires must touch `Y = 0.0` within `±0.02m`).
 
-## Scripts
+## Script Layout (`assets/scripts/`)
 
-- [build_sports_car.py](scripts/build_sports_car.py) — generates `web/public/assets/sports_car.glb` with exactly 3 single-material meshes (`car_body`, `car_trim`, `car_lights`) so all players render in **3 instanced draw calls total**.
-- [normalize_pack_asset.py](scripts/normalize_pack_asset.py) — imports free CC0 packs (`.glb`, `.gltf`, `.fbx`, `.obj`), rotates to forward `-Z`, scales to target meter length, centers X/Z, seats bottom at `Y = 0.0`, optionally decimates, and exports `.glb`.
+```
+assets/scripts/
+├── build_all_assets.py          # Thin orchestrator (--out-dir, --only)
+├── fetch_cc0_assets.mjs         # Reproducible CC0 fetcher from manifest.json
+├── lib/                         # Shared utilities (never imports slices/*)
+│   ├── blender_utils.py         # Scene, bounds, decimation, centering, glTF export
+│   └── pbr_materials.py         # Principled BSDF builders & mesh polish helpers
+└── slices/                      # Independent asset slices (never cross-import)
+    └── vehicle/
+        └── sports_car.py        # Builds web/public/assets/sports_car.glb
+```
+
+### Layer & Budget Rules
+
+- `lib/*` never imports from `slices/*`.
+- `slices/<A>/*` never imports from `slices/<B>/*`.
+- Every `.py` file under `assets/scripts/` (except `__init__.py`) must be transitively imported from `build_all_assets.py`.
+- Production Python modules stay `<= 450` SLOC (`build_all_assets.py` `<= 300` SLOC).
+
+### Building Assets
+
+```powershell
+# Build all registered GLBs
+blender --background --factory-startup --python-exit-code 1 --python assets/scripts/build_all_assets.py -- --out-dir web/public/assets
+
+# Build a subset
+blender --background --factory-startup --python-exit-code 1 --python assets/scripts/build_all_assets.py -- --out-dir web/public/assets --only sports_car.glb
+```
 
 ## Recommended Free CC0 Asset Sources
 

@@ -1,0 +1,163 @@
+export interface EngineSkidLoop {
+  update: (rpm01: number, slip01: number, muted: boolean) => void
+  silence: () => void
+  dispose: () => void
+}
+
+export class AudioSynthBase {
+  protected ctx: AudioContext | null = null
+  private muted = false
+  private loops: EngineSkidLoop[] = []
+
+  unlock(): void {
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {})
+      return
+    }
+    const Ctor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!Ctor) return
+    try {
+      this.ctx = new Ctor()
+      this.onContextCreated(this.ctx)
+    } catch {
+      this.ctx = null
+    }
+  }
+
+  protected onContextCreated(_ctx: AudioContext): void {
+    // Subclasses can attach continuous loops here.
+  }
+
+  protected createEngineSkidLoop(ctx: AudioContext): EngineSkidLoop {
+    const osc = ctx.createOscillator()
+    const engineFilter = ctx.createBiquadFilter()
+    const engineGain = ctx.createGain()
+    osc.type = 'sawtooth'
+    osc.frequency.value = 55
+    engineFilter.type = 'lowpass'
+    engineFilter.frequency.value = 260
+    engineGain.gain.value = 0.0
+    osc.connect(engineFilter)
+    engineFilter.connect(engineGain)
+    engineGain.connect(ctx.destination)
+    osc.start()
+
+    const skidBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate)
+    const sd = skidBuf.getChannelData(0)
+    for (let i = 0; i < sd.length; i++) sd[i] = Math.random() * 2 - 1
+    const skidSrc = ctx.createBufferSource()
+    skidSrc.buffer = skidBuf
+    skidSrc.loop = true
+    const skidFilter = ctx.createBiquadFilter()
+    skidFilter.type = 'bandpass'
+    skidFilter.frequency.value = 1350
+    skidFilter.Q.value = 3.2
+    const skidGain = ctx.createGain()
+    skidGain.gain.value = 0.0
+    skidSrc.connect(skidFilter)
+    skidFilter.connect(skidGain)
+    skidGain.connect(ctx.destination)
+    skidSrc.start()
+
+    const loop: EngineSkidLoop = {
+      update(rpm01, slip01, muted) {
+        if (muted || ctx.state !== 'running') return
+        const now = ctx.currentTime
+        osc.frequency.setTargetAtTime(46 + rpm01 * 145, now, 0.05)
+        engineGain.gain.setTargetAtTime(0.018 + rpm01 * 0.032, now, 0.06)
+        const slipTarget = slip01 > 0.35 ? Math.min(0.08, (slip01 - 0.35) * 0.14) : 0.0
+        skidGain.gain.setTargetAtTime(slipTarget, now, 0.04)
+      },
+      silence() {
+        const now = ctx.currentTime
+        engineGain.gain.setTargetAtTime(0, now, 0.04)
+        skidGain.gain.setTargetAtTime(0, now, 0.04)
+      },
+      dispose() {
+        try { osc.stop() } catch { /* noop */ }
+        try { skidSrc.stop() } catch { /* noop */ }
+      },
+    }
+    this.loops.push(loop)
+    return loop
+  }
+
+  setMuted(next: boolean): void {
+    this.muted = next
+    if (next) {
+      for (const loop of this.loops) loop.silence()
+    }
+  }
+
+  isMuted(): boolean {
+    return this.muted
+  }
+
+  isUnlocked(): boolean {
+    return Boolean(this.ctx && this.ctx.state === 'running')
+  }
+
+  protected playToneSweep(
+    freqStart: number,
+    freqEnd: number,
+    duration: number,
+    type: OscillatorType,
+    gainPeak: number,
+  ): void {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return
+    const now = this.ctx.currentTime
+    const osc = this.ctx.createOscillator()
+    const g = this.ctx.createGain()
+    osc.type = type
+    osc.frequency.setValueAtTime(freqStart, now)
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration)
+    g.gain.setValueAtTime(gainPeak, now)
+    g.gain.exponentialRampToValueAtTime(0.0001, now + duration)
+    osc.connect(g)
+    g.connect(this.ctx.destination)
+    osc.start(now)
+    osc.stop(now + duration + 0.02)
+  }
+
+  protected playNoiseBurst(
+    duration: number,
+    filterFreq: number,
+    gainPeak: number,
+    q = 1.6,
+  ): void {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return
+    const sampleCount = Math.max(1, Math.floor(this.ctx.sampleRate * duration))
+    const buffer = this.ctx.createBuffer(1, sampleCount, this.ctx.sampleRate)
+    const data = buffer.getChannelData(0)
+    for (let i = 0; i < sampleCount; i++) data[i] = Math.random() * 2 - 1
+    const src = this.ctx.createBufferSource()
+    src.buffer = buffer
+    const filter = this.ctx.createBiquadFilter()
+    filter.type = 'bandpass'
+    filter.frequency.value = filterFreq
+    filter.Q.value = q
+    const g = this.ctx.createGain()
+    const now = this.ctx.currentTime
+    g.gain.setValueAtTime(gainPeak, now)
+    g.gain.exponentialRampToValueAtTime(0.0001, now + duration)
+    src.connect(filter)
+    filter.connect(g)
+    g.connect(this.ctx.destination)
+    src.start(now)
+    src.stop(now + duration + 0.02)
+  }
+
+  protected playChime(baseFreq = 520, midFreq = 780, topFreq = 1040): void {
+    this.playToneSweep(baseFreq, midFreq, 0.18, 'sine', 0.07)
+    this.playToneSweep(midFreq, topFreq, 0.16, 'triangle', 0.04)
+  }
+
+  dispose(): void {
+    for (const loop of this.loops) loop.dispose()
+    this.loops = []
+    void this.ctx?.close().catch(() => {})
+    this.ctx = null
+  }
+}

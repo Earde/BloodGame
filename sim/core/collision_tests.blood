@@ -1,0 +1,48 @@
+namespace sim.core
+
+test "circle and aabb push-out compute accurate separation vectors" {
+    let a = Circle2 { x: 0.0f32, z: 0.0f32, r: 1.0f32 }
+    let b = Circle2 { x: 1.5f32, z: 0.0f32, r: 1.0f32 }
+    let hit = push_out_circle(a, b)
+    assert hit.hit
+    assert abs_f32(hit.nx - 1.0f32) < 0.001f32
+    assert abs_f32(hit.depth - 0.5f32) < 0.001f32
+
+    let far = Circle2 { x: 5.0f32, z: 0.0f32, r: 1.0f32 }
+    assert !push_out_circle(a, far).hit
+
+    // Coincident centers fall back to deterministic +X normal.
+    let same = resolve_circle_pair(2.0f32, 3.0f32, 2.0f32, 3.0f32, 2.0f32)
+    assert same.hit
+    assert abs_f32(same.nx - 1.0f32) < 0.001f32
+    assert abs_f32(same.depth - 2.0f32) < 0.001f32
+
+    let box_b = Aabb2 { min_x: -2.0f32, min_z: -2.0f32, max_x: 2.0f32, max_z: 2.0f32 }
+    let c_edge = Circle2 { x: 2.4f32, z: 0.0f32, r: 0.8f32 }
+    let p_edge = push_out_aabb(c_edge, box_b)
+    assert p_edge.hit
+    assert abs_f32(p_edge.nx - 1.0f32) < 0.001f32
+    assert abs_f32(p_edge.depth - 0.4f32) < 0.001f32
+
+    // Circle center strictly inside AABB pushes out nearest face (+X).
+    let c_in = Circle2 { x: 1.5f32, z: 0.0f32, r: 0.5f32 }
+    let p_in = push_out_aabb(c_in, box_b)
+    assert p_in.hit
+    assert abs_f32(p_in.nx - 1.0f32) < 0.001f32
+    assert abs_f32(p_in.depth - 1.0f32) < 0.001f32
+}
+
+test "ray intersection handles circles and axis walls cleanly" {
+    let ray = Ray2 { ox: 0.0f32, oz: 0.0f32, dx: 0.0f32, dz: -1.0f32 }
+    let target = Circle2 { x: 0.0f32, z: -10.0f32, r: 2.0f32 }
+    let t = ray_vs_circle(ray, target, 20.0f32)
+    assert abs_f32(t - 8.0f32) < 0.001f32
+    assert ray_vs_circle(ray, target, 5.0f32) < 0.0f32
+
+    let miss = Circle2 { x: 5.0f32, z: -10.0f32, r: 1.0f32 }
+    assert ray_vs_circle(ray, miss, 20.0f32) < 0.0f32
+
+    let tz = ray_vs_wall_z(ray, -12.0f32, 20.0f32)
+    assert abs_f32(tz - 12.0f32) < 0.001f32
+    assert ray_vs_wall_x(ray, 5.0f32, 20.0f32) < 0.0f32
+}

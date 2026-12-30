@@ -1,0 +1,177 @@
+namespace sim.world
+
+pub fn write_telemetry(w: World, mut out: [f32]) -> u32 {
+    if out.len() < TELEMETRY_FLOATS {
+        return 0u32
+    }
+    let idx = w.local_player_id.to_u64()
+    let slip: f32 = 0.0f32
+    let braking_f: f32 = 0.0f32
+    if idx < sim.core.MAX_PLAYERS {
+        slip = w.players[idx].slip
+        braking_f = if w.players[idx].braking { 1.0f32 } else { 0.0f32 }
+    }
+    let night = sim.core.night_factor(w.clock.time_of_day)
+    let rpm = sim.core.clamp_f32(sim.core.abs_f32(w.car_speed) / sim.slices.vehicle.MAX_ABS_SPEED, 0.08f32, 1.0f32)
+
+    out[0] = w.cam.x
+    out[1] = w.cam.y
+    out[2] = w.cam.z
+    out[3] = w.cam.target_x
+    out[4] = w.cam.target_y
+    out[5] = w.cam.target_z
+    out[6] = w.car_x
+    out[7] = w.car_y
+    out[8] = w.car_z
+    out[9] = w.car_yaw
+    out[10] = w.car_speed
+    out[11] = w.tick.to_f32()
+    out[12] = w.clock.time_of_day
+    out[13] = rpm
+    out[14] = slip
+    out[15] = braking_f
+    out[16] = night
+    out[17] = w.cam.fov
+    out[18] = w.impact_shake
+    out[19] = w.sfx_wall_bump_seq.to_f32()
+    out[20] = w.sfx_reset_seq.to_f32()
+    out[21] = w.sfx_tire_slip_frames.to_f32()
+    out[22] = w.trails.active_smoke_count.to_f32()
+    out[23] = w.trails.active_skid_count.to_f32()
+    TELEMETRY_FLOATS.to_u32()
+}
+
+pub fn write_player_telemetry(w: World, player_id: u32, mut out: [f32]) -> u32 {
+    if player_id.to_u64() >= sim.core.MAX_PLAYERS || out.len() < sim.core.PLAYER_TELEMETRY_FLOATS {
+        return 0u32
+    }
+    let p = w.players[player_id.to_u64()]
+    out[0] = if p.active { 1.0f32 } else { 0.0f32 }
+    out[1] = p.x
+    out[2] = p.y
+    out[3] = p.z
+    out[4] = p.yaw
+    out[5] = p.speed
+    sim.core.PLAYER_TELEMETRY_FLOATS.to_u32()
+}
+
+pub fn write_snapshot(w: World, mut out: [f32]) -> u32 {
+    if out.len() < SNAPSHOT_FLOATS {
+        return 0u32
+    }
+    let active_mask: u32 = 0u32
+    for i in 0u64..sim.core.MAX_PLAYERS {
+        if w.players[i].active {
+            active_mask |= (1u32 << i.to_u32())
+        }
+    }
+    let c = sim.core.FloatCursor.new(0u64)
+    let _ = c.write_f32(mut out, SNAPSHOT_MAGIC)
+    let _ = c.write_f32(mut out, w.tick.to_f32())
+    let _ = c.write_f32(mut out, active_mask.to_f32())
+    let _ = c.write_f32(mut out, sim.core.MAX_PLAYERS.to_f32())
+
+    let _ = sim.slices.vehicle.write_players_snapshot(w.players, mut c, mut out)
+
+    let cc = sim.core.FloatCursor.new(SNAPSHOT_CLOCK_OFFSET)
+    let _ = cc.write_f32(mut out, w.clock.time_of_day)
+    let _ = cc.write_f32(mut out, w.clock.clock_rate)
+
+    let fc = sim.core.FloatCursor.new(SNAPSHOT_FX_OFFSET)
+    let _ = fc.write_f32(mut out, w.reset_epoch.to_f32())
+    let _ = fc.write_f32(mut out, w.impact_shake)
+    let _ = fc.write_f32(mut out, w.sfx_wall_bump_seq.to_f32())
+    let _ = fc.write_f32(mut out, w.sfx_reset_seq.to_f32())
+    let _ = fc.write_f32(mut out, w.sfx_tire_slip_frames.to_f32())
+    let _ = fc.write_f32(mut out, w.seed.to_f32())
+
+    SNAPSHOT_FLOATS.to_u32()
+}
+
+priv fn validate_snapshot_tail(data: [f32]) -> bool {
+    if !std.f32.is_finite(data[SNAPSHOT_CLOCK_OFFSET]) || !std.f32.is_finite(data[SNAPSHOT_CLOCK_OFFSET + 1u64]) {
+        return false
+    }
+    for k in 1u64..6u64 {
+        if !std.f32.is_finite(data[SNAPSHOT_FX_OFFSET + k]) {
+            return false
+        }
+    }
+    true
+}
+
+pub fn apply_snapshot(mut w: World, data: [f32]) -> u32 {
+    if data.len() < SNAPSHOT_FLOATS || data[0] != SNAPSHOT_MAGIC {
+        return 0u32
+    }
+    let tick_f = data[1]
+    if !(std.f32.is_finite(tick_f) && tick_f >= 0.0f32 && tick_f < 1.0e12f32) {
+        return 0u32
+    }
+    if !std.f32.is_finite(data[2]) || !std.f32.is_finite(data[3]) {
+        return 0u32
+    }
+    let epoch_f = data[SNAPSHOT_FX_OFFSET]
+    if !(std.f32.is_finite(epoch_f) && epoch_f >= 0.0f32 && epoch_f < 1.0e9f32) {
+        return 0u32
+    }
+    if !sim.slices.vehicle.validate_players_snapshot(data, sim.core.SNAPSHOT_HEADER_FLOATS, sim.core.MAX_PLAYERS) {
+        return 0u32
+    }
+    if !validate_snapshot_tail(data) {
+        return 0u32
+    }
+
+    let snap_tick = tick_f.to_u64()
+    let snap_epoch = epoch_f.to_u32()
+    if snap_epoch < w.reset_epoch || (snap_epoch == w.reset_epoch && snap_tick < w.tick) {
+        return 0u32
+    }
+
+    let prev_tick = w.tick
+    let is_new_epoch = snap_epoch > w.reset_epoch
+    if !is_new_epoch && snap_tick == w.tick {
+        return 1u32
+    }
+    let dt = if !is_new_epoch && snap_tick > prev_tick {
+        sim.core.clamp_f32((snap_tick - prev_tick).to_f32() * 0.016f32, 0.016f32, 0.1f32)
+    } else {
+        0.016f32
+    }
+
+    if is_new_epoch {
+        w.reset_epoch = snap_epoch
+        w.trails.clear()
+    }
+
+    let pc = sim.core.FloatCursor.new(sim.core.SNAPSHOT_HEADER_FLOATS)
+    let _ = sim.slices.vehicle.read_players_snapshot(mut w.players, mut pc, data)
+    for i in 0u64..sim.core.MAX_PLAYERS {
+        sim.slices.vehicle.emit_player_trails(mut w.trails, mut w.rng, w.players[i], true)
+    }
+
+    let cc = sim.core.FloatCursor.new(SNAPSHOT_CLOCK_OFFSET)
+    let (_, raw_hour) = cc.read_f32(data)
+    let (_, raw_rate) = cc.read_clamped_f32(data, 0.0f32, 10.0f32)
+    w.clock.time_of_day = sim.core.wrap_hours(raw_hour)
+    w.clock.clock_rate = raw_rate
+
+    let fc = sim.core.FloatCursor.new(SNAPSHOT_FX_OFFSET + 1u64)
+    let (_, shake) = fc.read_clamped_f32(data, 0.0f32, 1.0f32)
+    let (_, bump_seq) = fc.read_u32(data)
+    let (_, reset_seq) = fc.read_u32(data)
+    let (_, slip_frames) = fc.read_u32(data)
+    let (_, seed) = fc.read_u32(data)
+    w.impact_shake = shake
+    w.sfx_wall_bump_seq = bump_seq
+    w.sfx_reset_seq = reset_seq
+    w.sfx_tire_slip_frames = slip_frames
+    w.seed = seed
+
+    sim.slices.vehicle.step_trails(mut w.trails, dt)
+    w.tick = snap_tick
+    sync_local_car_mirror(mut w)
+    update_camera(mut w)
+    rebuild_instances(mut w)
+    1u32
+}

@@ -1,4 +1,4 @@
-"""Thin orchestrator for BloodGame Loop v3.0 Core Sandbox Blender asset builders.
+"""Thin orchestrator for BloodGame Loop v3.1 Blender asset slice builders.
 
 Supports building all assets or a comma-separated subset via `--only`:
   blender --background --factory-startup --python-exit-code 1 --python assets/scripts/build_all_assets.py -- --out-dir web/public/assets --only sports_car.glb
@@ -15,8 +15,8 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
-from blender_utils import REPO_ROOT
-from build_vehicle import build_sports_car
+from lib.blender_utils import REPO_ROOT
+from slices.vehicle.sports_car import build_sports_car
 
 
 BUILDERS: dict[str, Callable[[str], None]] = {

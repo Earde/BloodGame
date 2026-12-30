@@ -1,0 +1,85 @@
+namespace sim.core
+
+/// Deterministic LCG pseudo-random number generator (zero-alloc, Copy).
+@derive(Copy)
+pub struct Rng {
+    pub state: u32 = 42u32
+}
+
+pub fn Rng.new(seed: u32) -> Rng {
+    Rng { state: seed ^ 0x9e3779b9u32 }
+}
+
+@overflow(wrap)
+pub fn Rng.next_u32(mut r: Rng) -> u32 {
+    r.state = r.state * 1664525u32 + 1013904223u32
+    r.state
+}
+
+/// Returns a deterministic float in `[0.0, 1.0)`.
+pub fn Rng.next_unit(mut r: Rng) -> f32 {
+    let bits = (r.next_u32() >> 8u32) & 0xffffu32
+    bits.to_f32() / 65536.0f32
+}
+
+/// Returns a deterministic float in `[-1.0, 1.0)`.
+pub fn Rng.next_signed(mut r: Rng) -> f32 {
+    let bits = (r.next_u32() >> 8u32) & 0xffffu32
+    (bits.to_f32() / 32767.5f32) - 1.0f32
+}
+
+pub fn clamp_f32(v: f32, lo: f32, hi: f32) -> f32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+pub fn abs_f32(v: f32) -> f32 {
+    std.f32.abs(v)
+}
+
+pub fn lerp_f32(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+pub fn smoothstep_f32(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let denom = edge1 - edge0
+    if abs_f32(denom) < 1.0e-6f32 {
+        return if x >= edge1 { 1.0f32 } else { 0.0f32 }
+    }
+    let t = clamp_f32((x - edge0) / denom, 0.0f32, 1.0f32)
+    t * t * (3.0f32 - 2.0f32 * t)
+}
+
+pub fn ease_in_quad(t: f32) -> f32 {
+    let k = clamp_f32(t, 0.0f32, 1.0f32)
+    k * k
+}
+
+pub fn ease_out_cubic(t: f32) -> f32 {
+    let k = 1.0f32 - clamp_f32(t, 0.0f32, 1.0f32)
+    1.0f32 - k * k * k
+}
+
+/// Wraps any finite angle in radians into `(-pi, pi]`. Returns `0.0` for non-finite values.
+pub fn wrap_angle(rad: f32) -> f32 {
+    if !std.f32.is_finite(rad) {
+        return 0.0f32
+    }
+    let pi: f32 = 3.14159265f32
+    let two_pi: f32 = 6.2831853f32
+    let out = rad - std.f32.floor((rad + pi) / two_pi) * two_pi
+    if !std.f32.is_finite(out) { 0.0f32 } else { out }
+}
+
+pub fn sanitize_f32(v: f32, fallback: f32) -> f32 {
+    if std.f32.is_finite(v) { v } else { fallback }
+}
+
+pub fn decode_nonneg_u32(v: f32) -> u32 {
+    if !std.f32.is_finite(v) || v <= 0.0f32 {
+        0u32
+    } else if v >= 4.0e9f32 {
+        4000000000u32
+    } else {
+        v.to_u32()
+    }
+}

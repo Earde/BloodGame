@@ -1,0 +1,190 @@
+namespace sim.slices.vehicle
+
+pub const MAX_SMOKE: u64 = 48u64
+pub const MAX_SKIDS: u64 = 96u64
+
+/// Pooled billowing tire smoke plume emitted from rear wheels during slip/braking.
+@derive(Copy)
+pub struct Smoke {
+    pub active: bool = false
+    pub x: f32 = 0.0f32
+    pub y: f32 = 0.0f32
+    pub z: f32 = 0.0f32
+    pub life: f32 = 0.0f32
+    pub max_life: f32 = 0.90f32
+    pub scale: f32 = 0.85f32
+}
+
+/// Pooled dark rubber skid mark strip stamped on asphalt under slipping/braking rear tires.
+@derive(Copy)
+pub struct SkidMark {
+    pub active: bool = false
+    pub x: f32 = 0.0f32
+    pub z: f32 = 0.0f32
+    pub yaw: f32 = 0.0f32
+    pub life: f32 = 0.0f32
+    pub max_life: f32 = 9.0f32
+}
+
+/// Pre-allocated ring-buffer pools for vehicle tire smoke and asphalt skid marks.
+pub struct TrailPool {
+    pub smoke: Vec<Smoke> = []
+    pub skids: Vec<SkidMark> = []
+    pub smoke_cursor: u64 = 0u64
+    pub skid_cursor: u64 = 0u64
+    pub active_smoke_count: u32 = 0u32
+    pub active_skid_count: u32 = 0u32
+}
+
+pub fn TrailPool.new() -> TrailPool {
+    let smoke_init = Smoke { active: false, x: 0.0f32, y: 0.0f32, z: 0.0f32, life: 0.0f32, max_life: 0.90f32, scale: 0.85f32 }
+    let skid_init = SkidMark { active: false, x: 0.0f32, z: 0.0f32, yaw: 0.0f32, life: 0.0f32, max_life: 9.0f32 }
+    TrailPool {
+        smoke: Vec.filled<Smoke>(MAX_SMOKE, move smoke_init),
+        skids: Vec.filled<SkidMark>(MAX_SKIDS, move skid_init),
+        smoke_cursor: 0u64,
+        skid_cursor: 0u64,
+        active_smoke_count: 0u32,
+        active_skid_count: 0u32,
+    }
+}
+
+pub fn TrailPool.clear(mut pool: TrailPool) {
+    pool.smoke_cursor = 0u64
+    pool.skid_cursor = 0u64
+    pool.active_smoke_count = 0u32
+    pool.active_skid_count = 0u32
+    for i in 0u64..MAX_SMOKE {
+        let m = pool.smoke[i]
+        m.active = false
+        pool.smoke[i] = m
+    }
+    for i in 0u64..MAX_SKIDS {
+        let k = pool.skids[i]
+        k.active = false
+        pool.skids[i] = k
+    }
+}
+
+pub fn spawn_dual_smoke(mut pool: TrailPool, mut rng: sim.core.Rng, car_x: f32, car_y: f32, car_z: f32, yaw: f32) {
+    let fwd_x = -std.f32.sin(yaw)
+    let fwd_z = -std.f32.cos(yaw)
+    let right_x = std.f32.cos(yaw)
+    let right_z = -std.f32.sin(yaw)
+    for si in 0u64..2u64 {
+        let side: f32 = if si == 0u64 { -0.78f32 } else { 0.78f32 }
+        let idx = pool.smoke_cursor % MAX_SMOKE
+        pool.smoke_cursor += 1u64
+        pool.smoke[idx] = Smoke {
+            active: true,
+            x: car_x - fwd_x * 1.48f32 + right_x * side + rng.next_signed() * 0.18f32,
+            y: car_y + 0.18f32,
+            z: car_z - fwd_z * 1.48f32 + right_z * side + rng.next_signed() * 0.18f32,
+            life: 0.90f32,
+            max_life: 0.90f32,
+            scale: 0.72f32,
+        }
+    }
+}
+
+pub fn spawn_skids(mut pool: TrailPool, car_x: f32, car_z: f32, yaw: f32) {
+    let fwd_x = -std.f32.sin(yaw)
+    let fwd_z = -std.f32.cos(yaw)
+    let right_x = std.f32.cos(yaw)
+    let right_z = -std.f32.sin(yaw)
+    for si in 0u64..2u64 {
+        let side: f32 = if si == 0u64 { -0.78f32 } else { 0.78f32 }
+        let idx = pool.skid_cursor % MAX_SKIDS
+        pool.skid_cursor += 1u64
+        pool.skids[idx] = SkidMark {
+            active: true,
+            x: car_x - fwd_x * 1.38f32 + right_x * side,
+            z: car_z - fwd_z * 1.38f32 + right_z * side,
+            yaw: yaw,
+            life: 9.0f32,
+            max_life: 9.0f32,
+        }
+    }
+}
+
+/// Evaluates slip/braking thresholds for one active vehicle and spawns trails when triggered.
+pub fn emit_player_trails(mut pool: TrailPool, mut rng: sim.core.Rng, p: Player, even_smoke_gate: bool) {
+    if !p.active {
+        return
+    }
+    let abs_speed = sim.core.abs_f32(p.speed)
+    let smoking = (p.slip > 0.36f32 && abs_speed > 7.5f32) || (p.braking && abs_speed > 8.5f32)
+    if smoking && even_smoke_gate {
+        spawn_dual_smoke(mut pool, mut rng, p.x, p.y, p.z, p.yaw)
+    }
+    let skidding = (p.slip > 0.30f32 && abs_speed > 5.5f32) || (p.braking && abs_speed > 6.5f32)
+    if skidding {
+        spawn_skids(mut pool, p.x, p.z, p.yaw)
+    }
+}
+
+pub fn step_trails(mut pool: TrailPool, dt: f32) {
+    let active_smoke: u32 = 0u32
+    for i in 0u64..MAX_SMOKE {
+        let m = pool.smoke[i]
+        if !m.active {
+            continue
+        }
+        m.life -= dt
+        if m.life <= 0.0f32 {
+            m.active = false
+        } else {
+            m.y += 1.05f32 * dt
+            m.scale += 1.75f32 * dt
+            active_smoke += 1u32
+        }
+        pool.smoke[i] = m
+    }
+    pool.active_smoke_count = active_smoke
+
+    let active_skids: u32 = 0u32
+    for i in 0u64..MAX_SKIDS {
+        let k = pool.skids[i]
+        if !k.active {
+            continue
+        }
+        k.life -= dt
+        if k.life <= 0.0f32 {
+            k.active = false
+        } else {
+            active_skids += 1u32
+        }
+        pool.skids[i] = k
+    }
+    pool.active_skid_count = active_skids
+}
+
+/// Emits active skid marks and smoke plumes into `out`.
+pub fn emit_trails(pool: TrailPool, mut out: Vec<f32>, max_instances: u64, mesh_smoke: f32, mesh_skid: f32) {
+    for i in 0u64..MAX_SKIDS {
+        let k = pool.skids[i]
+        if k.active {
+            let fade = sim.core.clamp_f32(k.life / k.max_life, 0.08f32, 1.0f32)
+            let _ = sim.core.push_instance(
+                mut out, max_instances, mesh_skid,
+                k.x, 0.016f32, k.z,
+                k.yaw, 0.0f32, 0.0f32,
+                0.30f32, 1.0f32, 0.78f32,
+                0.05f32, 0.05f32, 0.06f32, fade,
+            )
+        }
+    }
+    for i in 0u64..MAX_SMOKE {
+        let m = pool.smoke[i]
+        if m.active {
+            let fade = sim.core.clamp_f32(m.life / m.max_life, 0.0f32, 1.0f32)
+            let _ = sim.core.push_instance(
+                mut out, max_instances, mesh_smoke,
+                m.x, m.y, m.z,
+                0.0f32, 0.0f32, 0.0f32,
+                m.scale, m.scale, m.scale,
+                0.92f32, 0.90f32, 0.88f32, fade,
+            )
+        }
+    }
+}

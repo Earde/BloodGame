@@ -1,0 +1,114 @@
+namespace sim.core
+
+/// Reusable 4-state destructible/repairable prop primitive (zero-alloc, Copy).
+pub const DESTRUCT_INTACT: u32 = 0u32
+pub const DESTRUCT_FALLING: u32 = 1u32
+pub const DESTRUCT_BROKEN: u32 = 2u32
+pub const DESTRUCT_REPAIRING: u32 = 3u32
+
+@derive(Copy)
+pub struct DestructibleConfig {
+    pub max_hp: f32 = 100.0f32
+    pub fall_duration: f32 = 0.65f32
+    pub broken_hold: f32 = 8.0f32
+    pub repair_duration: f32 = 1.2f32
+}
+
+@derive(Copy)
+pub struct Destructible {
+    pub state: u32 = 0u32
+    pub hp: f32 = 100.0f32
+    pub timer: f32 = 0.0f32
+}
+
+@derive(Copy)
+pub struct DestructibleStep {
+    pub broke: bool = false
+    pub started_repair: bool = false
+    pub repaired: bool = false
+}
+
+pub fn Destructible.new(cfg: DestructibleConfig) -> Destructible {
+    let max_hp = if cfg.max_hp > 0.0f32 { cfg.max_hp } else { 1.0f32 }
+    Destructible { state: DESTRUCT_INTACT, hp: max_hp, timer: 0.0f32 }
+}
+
+/// Immediately enters the falling state if currently intact.
+pub fn Destructible.trigger_break(mut d: Destructible) -> bool {
+    if d.state != DESTRUCT_INTACT {
+        return false
+    }
+    d.hp = 0.0f32
+    d.state = DESTRUCT_FALLING
+    d.timer = 0.0f32
+    true
+}
+
+/// Applies damage when intact. Returns `true` if this hit triggered a break transition.
+pub fn Destructible.damage(mut d: Destructible, amount: f32) -> bool {
+    if d.state != DESTRUCT_INTACT || !std.f32.is_finite(amount) || amount <= 0.0f32 {
+        return false
+    }
+    d.hp -= amount
+    if d.hp <= 0.0f32 {
+        return d.trigger_break()
+    }
+    false
+}
+
+/// Advances the state machine by `dt` seconds and reports any state transitions that occurred.
+pub fn Destructible.step(mut d: Destructible, cfg: DestructibleConfig, dt: f32) -> DestructibleStep {
+    let ev = DestructibleStep { broke: false, started_repair: false, repaired: false }
+    let safe_dt = clamp_f32(sanitize_f32(dt, 0.0f32), 0.0f32, 1.0f32)
+    if d.state == DESTRUCT_INTACT {
+        return ev
+    }
+    d.timer += safe_dt
+    if d.state == DESTRUCT_FALLING {
+        if d.timer >= cfg.fall_duration {
+            d.state = DESTRUCT_BROKEN
+            d.timer = 0.0f32
+            ev.broke = true
+        }
+    } else if d.state == DESTRUCT_BROKEN {
+        if cfg.broken_hold >= 0.0f32 && d.timer >= cfg.broken_hold {
+            d.state = DESTRUCT_REPAIRING
+            d.timer = 0.0f32
+            ev.started_repair = true
+        }
+    } else if d.state == DESTRUCT_REPAIRING {
+        if d.timer >= cfg.repair_duration {
+            d.state = DESTRUCT_INTACT
+            d.hp = if cfg.max_hp > 0.0f32 { cfg.max_hp } else { 1.0f32 }
+            d.timer = 0.0f32
+            ev.repaired = true
+        }
+    }
+    ev
+}
+
+/// Normalized fall progress in `[0.0, 1.0]` with accelerating gravity curve.
+pub fn Destructible.fall_ease(d: Destructible, cfg: DestructibleConfig) -> f32 {
+    if d.state == DESTRUCT_INTACT {
+        0.0f32
+    } else if d.state == DESTRUCT_BROKEN {
+        1.0f32
+    } else if d.state == DESTRUCT_FALLING {
+        let dur = if cfg.fall_duration > 1.0e-5f32 { cfg.fall_duration } else { 1.0f32 }
+        ease_in_quad(d.timer / dur)
+    } else {
+        1.0f32 - d.repair_ease(cfg)
+    }
+}
+
+/// Normalized repair progress in `[0.0, 1.0]` with smooth settling curve.
+pub fn Destructible.repair_ease(d: Destructible, cfg: DestructibleConfig) -> f32 {
+    if d.state == DESTRUCT_INTACT {
+        1.0f32
+    } else if d.state == DESTRUCT_REPAIRING {
+        let dur = if cfg.repair_duration > 1.0e-5f32 { cfg.repair_duration } else { 1.0f32 }
+        ease_out_cubic(d.timer / dur)
+    } else {
+        0.0f32
+    }
+}

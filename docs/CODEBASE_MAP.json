@@ -1,0 +1,468 @@
+{
+  "abi": {
+    "protocol": {
+      "FLAG_BRAKING": 4,
+      "FLAG_EMISSIVE": 1,
+      "FLAG_NONE": 0,
+      "FLAG_SHINY": 2,
+      "INPUT_ACTION_ALT": 64,
+      "INPUT_BRAKE": 2,
+      "INPUT_FIRE": 32,
+      "INPUT_INTERACT": 16,
+      "INPUT_LEFT": 4,
+      "INPUT_RIGHT": 8,
+      "INPUT_THROTTLE": 1,
+      "INSTANCE_STRIDE": 14,
+      "MAX_PLAYERS": 8,
+      "PLAYER_TELEMETRY_FLOATS": 6,
+      "SNAPSHOT_HEADER_FLOATS": 4,
+      "SNAPSHOT_PLAYER_FLOATS": 10
+    },
+    "world": {
+      "MAX_INSTANCES": 292,
+      "MESH_BOX": 0,
+      "MESH_CAR": 2,
+      "MESH_ROAD": 10,
+      "MESH_SKID": 22,
+      "MESH_SMOKE": 8,
+      "SNAPSHOT_CLOCK_OFFSET": 84,
+      "SNAPSHOT_FLOATS": 92,
+      "SNAPSHOT_FX_OFFSET": 86,
+      "SNAPSHOT_MAGIC": 1341,
+      "TELEMETRY_FLOATS": 24
+    }
+  },
+  "assets": {
+    "lib": [
+      "assets/scripts/lib/blender_utils.py",
+      "assets/scripts/lib/pbr_materials.py"
+    ],
+    "orchestrator": "assets/scripts/build_all_assets.py",
+    "slices": {
+      "vehicle": [
+        "assets/scripts/slices/vehicle/sports_car.py"
+      ]
+    }
+  },
+  "blood": {
+    "packages": {
+      "sim": {
+        "exports": [
+          "sim.root",
+          "sim.sim_add_player",
+          "sim.sim_apply_snapshot",
+          "sim.sim_create",
+          "sim.sim_destroy",
+          "sim.sim_instance_count",
+          "sim.sim_instance_stride",
+          "sim.sim_remove_player",
+          "sim.sim_reset",
+          "sim.sim_set_local_player",
+          "sim.sim_set_player_input",
+          "sim.sim_set_time_of_day",
+          "sim.sim_snapshot_floats",
+          "sim.sim_step",
+          "sim.sim_step_world",
+          "sim.sim_telemetry_floats",
+          "sim.sim_write_instances",
+          "sim.sim_write_player_telemetry",
+          "sim.sim_write_snapshot",
+          "sim.sim_write_telemetry",
+          "sim.slices.vehicle.CAR_COLLISION_DIST",
+          "sim.slices.vehicle.MAX_ABS_PITCH",
+          "sim.slices.vehicle.MAX_ABS_REVERSE",
+          "sim.slices.vehicle.MAX_ABS_ROLL",
+          "sim.slices.vehicle.MAX_ABS_SPEED",
+          "sim.slices.vehicle.MAX_ABS_YAW",
+          "sim.slices.vehicle.MAX_SKIDS",
+          "sim.slices.vehicle.MAX_SMOKE",
+          "sim.slices.vehicle.Player",
+          "sim.slices.vehicle.ROAD_HALF_DRIVE_X",
+          "sim.slices.vehicle.ROAD_HALF_Z",
+          "sim.slices.vehicle.SkidMark",
+          "sim.slices.vehicle.Smoke",
+          "sim.slices.vehicle.TrailPool",
+          "sim.slices.vehicle.TrailPool.clear",
+          "sim.slices.vehicle.TrailPool.new",
+          "sim.slices.vehicle.VehicleStepResult",
+          "sim.slices.vehicle.emit_player_trails",
+          "sim.slices.vehicle.emit_trails",
+          "sim.slices.vehicle.emit_vehicles",
+          "sim.slices.vehicle.make_player",
+          "sim.slices.vehicle.player_color",
+          "sim.slices.vehicle.read_players_snapshot",
+          "sim.slices.vehicle.resolve_car_collisions",
+          "sim.slices.vehicle.spawn_dual_smoke",
+          "sim.slices.vehicle.spawn_pos",
+          "sim.slices.vehicle.spawn_skids",
+          "sim.slices.vehicle.step_player",
+          "sim.slices.vehicle.step_trails",
+          "sim.slices.vehicle.validate_players_snapshot",
+          "sim.slices.vehicle.write_players_snapshot",
+          "sim.world.CameraState",
+          "sim.world.MAX_INSTANCES",
+          "sim.world.MESH_BOX",
+          "sim.world.MESH_CAR",
+          "sim.world.MESH_ROAD",
+          "sim.world.MESH_SKID",
+          "sim.world.MESH_SMOKE",
+          "sim.world.SNAPSHOT_CLOCK_OFFSET",
+          "sim.world.SNAPSHOT_FLOATS",
+          "sim.world.SNAPSHOT_FX_OFFSET",
+          "sim.world.SNAPSHOT_MAGIC",
+          "sim.world.TELEMETRY_FLOATS",
+          "sim.world.World",
+          "sim.world.World.instance_count",
+          "sim.world.World.new",
+          "sim.world.World.reset",
+          "sim.world.apply_snapshot",
+          "sim.world.rebuild_instances",
+          "sim.world.remove_player",
+          "sim.world.set_local_player",
+          "sim.world.set_player_input",
+          "sim.world.set_time_of_day",
+          "sim.world.spawn_player",
+          "sim.world.step_tick",
+          "sim.world.step_world",
+          "sim.world.update_chase_camera",
+          "sim.world.write_instances",
+          "sim.world.write_player_telemetry",
+          "sim.world.write_snapshot",
+          "sim.world.write_telemetry"
+        ],
+        "modules": [
+          "game/ffi",
+          "game/slices/vehicle",
+          "game/world"
+        ],
+        "slices": [
+          "vehicle"
+        ]
+      },
+      "sim.core": {
+        "files": [
+          "sim/core/abi.blood",
+          "sim/core/clock.blood",
+          "sim/core/collision.blood",
+          "sim/core/cursor.blood",
+          "sim/core/destructible.blood",
+          "sim/core/identity.blood",
+          "sim/core/interactable.blood",
+          "sim/core/math.blood",
+          "sim/core/package.blood"
+        ],
+        "publicSymbols": [
+          "sim.core.Aabb2",
+          "sim.core.Circle2",
+          "sim.core.DEFAULT_CLOCK_RATE",
+          "sim.core.DEFAULT_TIME_OF_DAY",
+          "sim.core.DESTRUCT_BROKEN",
+          "sim.core.DESTRUCT_FALLING",
+          "sim.core.DESTRUCT_INTACT",
+          "sim.core.DESTRUCT_REPAIRING",
+          "sim.core.Destructible",
+          "sim.core.Destructible.damage",
+          "sim.core.Destructible.fall_ease",
+          "sim.core.Destructible.new",
+          "sim.core.Destructible.repair_ease",
+          "sim.core.Destructible.step",
+          "sim.core.Destructible.trigger_break",
+          "sim.core.DestructibleConfig",
+          "sim.core.DestructibleStep",
+          "sim.core.EntityIdentity",
+          "sim.core.FLAG_BRAKING",
+          "sim.core.FLAG_EMISSIVE",
+          "sim.core.FLAG_NONE",
+          "sim.core.FLAG_SHINY",
+          "sim.core.FloatCursor",
+          "sim.core.FloatCursor.new",
+          "sim.core.FloatCursor.read_clamped_f32",
+          "sim.core.FloatCursor.read_destructible",
+          "sim.core.FloatCursor.read_f32",
+          "sim.core.FloatCursor.read_interactable",
+          "sim.core.FloatCursor.read_u32",
+          "sim.core.FloatCursor.write_destructible",
+          "sim.core.FloatCursor.write_f32",
+          "sim.core.FloatCursor.write_interactable",
+          "sim.core.INPUT_ACTION_ALT",
+          "sim.core.INPUT_BRAKE",
+          "sim.core.INPUT_FIRE",
+          "sim.core.INPUT_INTERACT",
+          "sim.core.INPUT_LEFT",
+          "sim.core.INPUT_RIGHT",
+          "sim.core.INPUT_THROTTLE",
+          "sim.core.INSTANCE_STRIDE",
+          "sim.core.INTERACT_ACTIVE",
+          "sim.core.INTERACT_BROKEN",
+          "sim.core.INTERACT_COOLDOWN",
+          "sim.core.INTERACT_IDLE",
+          "sim.core.Interactable",
+          "sim.core.Interactable.break_it",
+          "sim.core.Interactable.in_range",
+          "sim.core.Interactable.new",
+          "sim.core.Interactable.step",
+          "sim.core.Interactable.toggle",
+          "sim.core.MAX_PLAYERS",
+          "sim.core.PLAYER_TELEMETRY_FLOATS",
+          "sim.core.PushOut2",
+          "sim.core.Ray2",
+          "sim.core.Rng",
+          "sim.core.Rng.new",
+          "sim.core.Rng.next_signed",
+          "sim.core.Rng.next_u32",
+          "sim.core.Rng.next_unit",
+          "sim.core.SNAPSHOT_HEADER_FLOATS",
+          "sim.core.SNAPSHOT_PLAYER_FLOATS",
+          "sim.core.WorldClock",
+          "sim.core.abs_f32",
+          "sim.core.clamp_f32",
+          "sim.core.decode_nonneg_u32",
+          "sim.core.ease_in_quad",
+          "sim.core.ease_out_cubic",
+          "sim.core.lerp_f32",
+          "sim.core.night_factor",
+          "sim.core.push_instance",
+          "sim.core.push_out_aabb",
+          "sim.core.push_out_circle",
+          "sim.core.ray_vs_circle",
+          "sim.core.ray_vs_wall_x",
+          "sim.core.ray_vs_wall_z",
+          "sim.core.resolve_circle_pair",
+          "sim.core.sanitize_f32",
+          "sim.core.smoothstep_f32",
+          "sim.core.step_clock",
+          "sim.core.variant_scale",
+          "sim.core.variant_tint",
+          "sim.core.variant_yaw_offset",
+          "sim.core.wrap_angle",
+          "sim.core.wrap_hours"
+        ]
+      }
+    },
+    "workspace": "sim/workspace.blood"
+  },
+  "ownershipTags": {
+    "assets/scripts/build_all_assets.py": "composition-root",
+    "assets/scripts/lib": "asset-lib",
+    "assets/scripts/slices/vehicle": "asset-slice:vehicle",
+    "sim/core": "core-primitive",
+    "sim/game/ffi": "engine",
+    "sim/game/slices/vehicle": "slice:vehicle",
+    "sim/game/world": "composition-root",
+    "web/src/app": "composition-root",
+    "web/src/engine": "engine",
+    "web/src/slices/sandbox": "slice:sandbox",
+    "web/src/slices/world-abi.ts": "slice:shared-abi",
+    "web/tests": "test-harness"
+  },
+  "schemaVersion": 1,
+  "web": {
+    "app": [
+      {
+        "exports": [
+          "bootstrap"
+        ],
+        "file": "web/src/app/bootstrap.ts"
+      },
+      {
+        "exports": [
+          "createWorkerTicker",
+          "type:DebugTelemetry",
+          "type:GameDebugApi"
+        ],
+        "file": "web/src/app/debug-api.ts"
+      },
+      {
+        "exports": [
+          "createHud",
+          "isQualityTier",
+          "type:HudCallbacks",
+          "type:HudHandle"
+        ],
+        "file": "web/src/app/hud.ts"
+      }
+    ],
+    "engine": [
+      {
+        "exports": [
+          "FLAG_BRAKING",
+          "FLAG_EMISSIVE",
+          "FLAG_NONE",
+          "FLAG_SHINY",
+          "INPUT_ACTION_ALT",
+          "INPUT_BRAKE",
+          "INPUT_FIRE",
+          "INPUT_INTERACT",
+          "INPUT_LEFT",
+          "INPUT_RIGHT",
+          "INPUT_THROTTLE",
+          "INSTANCE_STRIDE",
+          "MAX_PLAYERS",
+          "PLAYER_TELEMETRY_FLOATS",
+          "SNAPSHOT_HEADER_FLOATS",
+          "SNAPSHOT_PLAYER_FLOATS"
+        ],
+        "file": "web/src/engine/abi.ts"
+      },
+      {
+        "exports": [
+          "AudioSynthBase",
+          "type:EngineSkidLoop"
+        ],
+        "file": "web/src/engine/audio-synth.ts"
+      },
+      {
+        "exports": [
+          "sampleCanvasStats",
+          "type:CanvasStats"
+        ],
+        "file": "web/src/engine/canvas-stats.ts"
+      },
+      {
+        "exports": [
+          "applyFoliageWindPatch",
+          "applyMacroVariationPatch",
+          "loadPbrSet",
+          "type:FoliageWindHandle",
+          "type:PbrTextureSet"
+        ],
+        "file": "web/src/engine/materials.ts"
+      },
+      {
+        "exports": [
+          "P2PNet",
+          "type:NetMode",
+          "type:NetStatus",
+          "type:P2PCallbacks",
+          "type:SignalKind",
+          "type:WorldEvent"
+        ],
+        "file": "web/src/engine/net.ts"
+      },
+      {
+        "exports": [
+          "createMeshPool",
+          "disposeGltfScene",
+          "estimateTextureVramMB",
+          "extractGltfPools",
+          "flushMeshPools",
+          "type:GltfPoolSpec",
+          "type:MeshPoolOptions"
+        ],
+        "file": "web/src/engine/pool.ts"
+      },
+      {
+        "exports": [
+          "chainOnBeforeCompile",
+          "createRenderPipeline",
+          "type:QualityTier",
+          "type:RenderMode",
+          "type:RenderPipelineHandle",
+          "type:RenderPipelineOptions"
+        ],
+        "file": "web/src/engine/renderer-core.ts"
+      },
+      {
+        "exports": [
+          "ValueModeEffect",
+          "chainOnBeforeCompile",
+          "clamp01",
+          "createCalibrationRig",
+          "createRoughnessAovMaterialCache",
+          "createViceCoastLut3D"
+        ],
+        "file": "web/src/engine/shader-utils.ts"
+      },
+      {
+        "exports": [
+          "SKY_FRAG",
+          "SKY_VERT",
+          "createPinpointStars",
+          "createSkySystem",
+          "type:SkySystemHandle",
+          "type:SkyUniforms"
+        ],
+        "file": "web/src/engine/sky.ts"
+      },
+      {
+        "exports": [
+          "buildDispatchTable",
+          "dispatchInstances",
+          "type:AtmosphereState",
+          "type:InstanceHandler",
+          "type:RenderSlice",
+          "type:SliceContext"
+        ],
+        "file": "web/src/engine/slice.ts"
+      },
+      {
+        "exports": [
+          "createVfxAtlas",
+          "type:VfxAtlasHandle"
+        ],
+        "file": "web/src/engine/vfx-atlas.ts"
+      },
+      {
+        "exports": [
+          "SimBridge",
+          "type:PlayerState",
+          "type:SimTelemetry",
+          "type:WorldAbiConfig"
+        ],
+        "file": "web/src/engine/wasm.ts"
+      }
+    ],
+    "entrypoints": [
+      "web/src/main.ts",
+      "web/src/turntable.ts"
+    ],
+    "sharedSliceAbi": {
+      "exports": [
+        "MAX_INSTANCES",
+        "MESH_BOX",
+        "MESH_CAR",
+        "MESH_ROAD",
+        "MESH_SKID",
+        "MESH_SMOKE",
+        "SNAPSHOT_CLOCK_OFFSET",
+        "SNAPSHOT_FLOATS",
+        "SNAPSHOT_FX_OFFSET",
+        "SNAPSHOT_MAGIC",
+        "TELEMETRY_FLOATS"
+      ],
+      "file": "web/src/slices/world-abi.ts"
+    },
+    "slices": {
+      "sandbox": [
+        {
+          "exports": [
+            "SandboxAudio",
+            "type:AudioEventKind",
+            "type:AudioTelemetry"
+          ],
+          "file": "web/src/slices/sandbox/audio.ts"
+        },
+        {
+          "exports": [
+            "createEnvironmentSlice",
+            "type:EnvironmentHost",
+            "type:EnvironmentSliceHandle"
+          ],
+          "file": "web/src/slices/sandbox/environment.ts"
+        },
+        {
+          "exports": [
+            "createVehicleSlice"
+          ],
+          "file": "web/src/slices/sandbox/vehicle.ts"
+        },
+        {
+          "exports": [
+            "createVfxSlice"
+          ],
+          "file": "web/src/slices/sandbox/vfx.ts"
+        }
+      ]
+    }
+  }
+}
