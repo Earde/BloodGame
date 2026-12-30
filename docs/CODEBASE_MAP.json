@@ -39,8 +39,12 @@
     ],
     "orchestrator": "assets/scripts/build_all_assets.py",
     "slices": {
+      "cafe": [],
+      "nature": [],
+      "props": [],
       "vehicle": [
-        "assets/scripts/slices/vehicle/sports_car.py"
+        "assets/scripts/slices/vehicle/sports_car.py",
+        "assets/scripts/slices/vehicle/wheel_hardware.py"
       ]
     }
   },
@@ -244,6 +248,9 @@
   "ownershipTags": {
     "assets/scripts/build_all_assets.py": "composition-root",
     "assets/scripts/lib": "asset-lib",
+    "assets/scripts/slices/cafe": "asset-slice:cafe",
+    "assets/scripts/slices/nature": "asset-slice:nature",
+    "assets/scripts/slices/props": "asset-slice:props",
     "assets/scripts/slices/vehicle": "asset-slice:vehicle",
     "sim/core": "core-primitive",
     "sim/game/ffi": "engine",

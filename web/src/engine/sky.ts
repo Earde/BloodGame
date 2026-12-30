@@ -12,7 +12,6 @@ void main() {
 
 export const SKY_FRAG = /* glsl */ `
 uniform sampler2D uSunsetTex;
-uniform sampler2D uNightTex;
 uniform vec3 uSunDir;
 uniform vec3 uMoonDir;
 uniform vec3 uHorizonTint;
@@ -28,48 +27,132 @@ vec2 dirToEquirect(vec3 d, float yaw) {
   float c = cos(yaw);
   float s = sin(yaw);
   vec3 r = vec3(d.x * c - d.z * s, d.y, d.x * s + d.z * c);
-  float u = atan(r.z, r.x) * 0.15915494 + 0.5;
-  float v = asin(clamp(r.y, -1.0, 1.0)) * 0.31830989 + 0.5;
+  float u = atan(r.z, r.x + 1e-6) * 0.15915494 + 0.5;
+  float v = asin(clamp(r.y, -0.9999, 0.9999)) * 0.31830989 + 0.5;
   return vec2(u, v);
 }
 
+// Grid-free analytic multi-sine wave field (avoids floor()/fract() seams on D3D11 ANGLE).
+float skyWave(vec2 p) {
+  float a = sin(p.x * 1.13 + sin(p.y * 0.89 + 0.7) * 0.65);
+  float b = cos(p.y * 1.27 - sin(p.x * 0.79 - 1.1) * 0.58);
+  float c = sin((p.x * 0.76 + p.y * 0.65) * 1.41 + 1.9);
+  return (a * 0.42 + b * 0.36 + c * 0.22) * 0.5 + 0.5;
+}
+
+// 5-octave rotated, domain-warped analytic FBM for silky seam-free coastal clouds.
+float skyFbm(vec2 p) {
+  mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+  vec2 warp = vec2(
+    skyWave(p * 0.62 + vec2(1.7, -2.3)),
+    skyWave(p * 0.68 + vec2(-3.1, 2.9))
+  ) - 0.5;
+  vec2 q = p + warp * 0.85;
+  float sum = 0.0;
+  float amp = 0.50;
+  float norm = 0.0;
+  for (int i = 0; i < 5; i++) {
+    sum += amp * skyWave(q);
+    norm += amp;
+    q = rot * q * 2.03 + vec2(1.9, 1.3) + warp * 0.14;
+    amp *= 0.50;
+  }
+  return sum / max(norm, 0.0001);
+}
+
 void main() {
-  vec3 d = normalize(vDir);
+  vec3 d = normalize(vDir + vec3(1e-5));
+  vec3 sunDir = normalize(uSunDir + vec3(1e-5));
+  vec3 moonDir = normalize(uMoonDir + vec3(1e-5));
   float elev = clamp(d.y, -1.0, 1.0);
   float hUp = max(elev, 0.0);
-  vec2 uvHdr = dirToEquirect(d, uHdrYaw);
-
-  vec3 sunsetRaw = max(texture2D(uSunsetTex, uvHdr).rgb, vec3(0.0));
-  vec3 nightRaw = max(texture2D(uNightTex, uvHdr).rgb, vec3(0.0));
-
-  vec3 daySky = clamp(sunsetRaw * 0.58, vec3(0.0), vec3(2.4));
-  float sunDot = max(dot(d, normalize(uSunDir)), 0.0001);
   float horizonBand = exp(-hUp * 8.0);
-  daySky = mix(daySky, uHorizonTint, horizonBand * 0.42);
-  float mieGlow = (pow(sunDot, 6.0) * 0.18 + pow(sunDot, 36.0) * 0.28 + pow(sunDot, 160.0) * 0.42) * uSunIntensity;
-  daySky += uSunGlow * mieGlow;
+  float nightMix = clamp(uNightMix, 0.0, 1.0);
 
-  vec3 nightSky = clamp(nightRaw * 1.15, vec3(0.0), vec3(1.6)) * vec3(0.58, 0.78, 1.28);
-  nightSky += mix(vec3(0.02, 0.05, 0.14), vec3(0.08, 0.14, 0.28), horizonBand) * 0.65;
-  float moonDot = max(dot(d, normalize(uMoonDir)), 0.0001);
-  float moonHalo = pow(moonDot, 12.0) * 0.10 + pow(moonDot, 48.0) * 0.22;
-  float moonDisk = smoothstep(0.9986, 0.9994, moonDot) * 0.95;
-  nightSky += (vec3(0.45, 0.66, 1.0) * moonHalo + vec3(0.92, 0.96, 1.0) * moonDisk) * uMoonIntensity;
+  float sunDot = max(dot(d, sunDir), 0.0001);
+  float moonDot = max(dot(d, moonDir), 0.0001);
 
-  vec3 sky = mix(daySky, nightSky, clamp(uNightMix, 0.0, 1.0));
-
-  if (elev < 0.0) {
-    float g = smoothstep(0.0, -0.35, elev);
-    sky = mix(sky, uGroundTint, g);
+  float cloudHorizon = smoothstep(0.02, 0.26, elev);
+  vec2 cloudUv = d.xz / max(hUp + 0.24, 0.18);
+  vec2 cloudScale = cloudUv * 0.72 + vec2(1.4, -0.8);
+  float baseShape = 0.0;
+  float cloudDensity = 0.0;
+  if (elev > 0.01) {
+    baseShape = skyFbm(cloudScale);
+    float detailShape = skyFbm(cloudScale * 1.95 + vec2(-2.2, 1.5));
+    float cloudField = baseShape * 0.72 + detailShape * 0.28;
+    cloudDensity = smoothstep(0.48, 0.78, cloudField) * cloudHorizon;
   }
 
-  gl_FragColor = vec4(sky, 1.0);
+  vec3 daySky = vec3(0.0);
+  if (nightMix < 0.999) {
+    vec2 uvHdr = dirToEquirect(d, uHdrYaw);
+    vec3 sunsetRaw = max(texture2D(uSunsetTex, uvHdr).rgb, vec3(0.0));
+    daySky = clamp(sunsetRaw * 0.58, vec3(0.0), vec3(2.4));
+    daySky = mix(daySky, uHorizonTint, clamp(horizonBand * 0.42, 0.0, 1.0));
+    float mieGlow = (
+      pow(max(0.0001, sunDot), 6.0) * 0.18 +
+      pow(max(0.0001, sunDot), 36.0) * 0.28 +
+      pow(max(0.0001, sunDot), 160.0) * 0.42
+    ) * uSunIntensity;
+    daySky += uSunGlow * mieGlow;
+
+    if (cloudDensity > 0.001) {
+      vec2 sunStep = sunDir.xz * 0.16;
+      float litSample = skyFbm(cloudScale + sunStep);
+      float cloudLit = clamp(0.5 + (baseShape - litSample) * 3.2, 0.0, 1.0);
+      float forwardScatter = pow(max(0.0001, sunDot), 6.0);
+      float silverLining = forwardScatter * (1.0 - cloudDensity * 0.55) * cloudHorizon;
+      vec3 cloudShadow = mix(vec3(0.42, 0.46, 0.62), uHorizonTint * 0.56, 0.36);
+      vec3 cloudWarm = mix(vec3(1.00, 0.88, 0.76), uSunGlow, 0.55);
+      vec3 dayCloudCol = mix(cloudShadow, cloudWarm, clamp(cloudLit * 0.82 + 0.18, 0.0, 1.0));
+      dayCloudCol += uSunGlow * silverLining * 0.42 * uSunIntensity;
+      daySky = mix(daySky, dayCloudCol, clamp(cloudDensity * 0.58, 0.0, 1.0));
+    }
+  }
+
+  vec3 nightSky = vec3(0.0);
+  if (nightMix > 0.001) {
+    vec3 zenithCol = vec3(0.035, 0.072, 0.175);
+    vec3 midCol = vec3(0.068, 0.125, 0.265);
+    vec3 horizonBase = mix(vec3(0.11, 0.19, 0.36), uHorizonTint, 0.45);
+    float midFade = smoothstep(0.0, 0.55, hUp);
+    nightSky = mix(midCol, zenithCol, clamp(midFade, 0.0, 1.0));
+    nightSky = mix(nightSky, horizonBase, clamp(horizonBand * 0.85, 0.0, 1.0));
+
+    float moonHalo = (
+      pow(max(0.0001, moonDot), 12.0) * 0.10 +
+      pow(max(0.0001, moonDot), 48.0) * 0.22
+    );
+    float moonDisk = smoothstep(0.9986, 0.9994, moonDot) * 0.95;
+    nightSky += (vec3(0.45, 0.66, 1.0) * moonHalo + vec3(0.92, 0.96, 1.0) * moonDisk) * uMoonIntensity;
+
+    if (cloudDensity > 0.001) {
+      vec2 moonStep = moonDir.xz * 0.14;
+      float moonLitSample = skyFbm(cloudScale + moonStep);
+      float moonCloudLit = clamp(0.5 + (baseShape - moonLitSample) * 2.8, 0.0, 1.0);
+      float moonScatter = pow(max(0.0001, moonDot), 6.0) * (1.0 - cloudDensity * 0.55) * cloudHorizon;
+      vec3 nightCloudShadow = vec3(0.035, 0.065, 0.14);
+      vec3 nightCloudEdge = vec3(0.16, 0.26, 0.44);
+      vec3 nightCloudCol = mix(nightCloudShadow, nightCloudEdge, clamp(moonCloudLit, 0.0, 1.0));
+      nightCloudCol += vec3(0.32, 0.48, 0.80) * moonScatter * 0.24 * uMoonIntensity;
+      nightSky = mix(nightSky, nightCloudCol, clamp(cloudDensity * 0.36, 0.0, 1.0));
+    }
+  }
+
+  vec3 sky = mix(daySky, nightSky, nightMix);
+
+  if (elev < 0.0) {
+    float g = 1.0 - smoothstep(-0.35, 0.0, elev);
+    sky = mix(sky, uGroundTint, clamp(g, 0.0, 1.0));
+  }
+
+  gl_FragColor = vec4(clamp(sky, vec3(0.0), vec3(4.0)), 1.0);
 }
 `
 
 export interface SkyUniforms {
   uSunsetTex: { value: THREE.Texture }
-  uNightTex: { value: THREE.Texture }
   uSunDir: { value: THREE.Vector3 }
   uMoonDir: { value: THREE.Vector3 }
   uHorizonTint: { value: THREE.Color }
@@ -87,7 +170,7 @@ attribute vec3 aColor;
 varying vec3 vColor;
 varying float vElev;
 void main() {
-  vec3 dir = normalize(position);
+  vec3 dir = normalize(position + vec3(1e-5));
   vElev = dir.y;
   vColor = aColor;
   vec4 mvPosition = mat4(mat3(viewMatrix)) * vec4(position, 1.0);
@@ -105,7 +188,7 @@ void main() {
   float hFade = smoothstep(0.04, 0.22, vElev);
   vec2 cxy = gl_PointCoord - 0.5;
   float r = length(cxy);
-  float alpha = smoothstep(0.5, 0.08, r) * hFade * uOpacity;
+  float alpha = (1.0 - smoothstep(0.08, 0.5, r)) * hFade * uOpacity;
   if (alpha < 0.01) discard;
   gl_FragColor = vec4(vColor, alpha);
 }
@@ -196,26 +279,18 @@ export async function createSkySystem(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   sunsetUrl: string,
-  nightUrl: string,
   starCount = 1200,
 ): Promise<SkySystemHandle> {
   const rgbeLoader = new RGBELoader()
-  const [sunsetHdr, nightHdr] = await Promise.all([
-    rgbeLoader.loadAsync(sunsetUrl),
-    rgbeLoader.loadAsync(nightUrl),
-  ])
+  const sunsetHdr = await rgbeLoader.loadAsync(sunsetUrl)
 
   // Preserve exact equirect HDRI sampling settings (no mipmap seams).
   sunsetHdr.mapping = THREE.EquirectangularReflectionMapping
   sunsetHdr.generateMipmaps = false
   sunsetHdr.minFilter = THREE.LinearFilter
-  nightHdr.mapping = THREE.EquirectangularReflectionMapping
-  nightHdr.generateMipmaps = false
-  nightHdr.minFilter = THREE.LinearFilter
 
   const uniforms: SkyUniforms = {
     uSunsetTex: { value: sunsetHdr },
-    uNightTex: { value: nightHdr },
     uSunDir: { value: new THREE.Vector3(0.76, 0.26, -0.58).normalize() },
     uMoonDir: { value: new THREE.Vector3(-0.48, 0.56, -0.67).normalize() },
     uHorizonTint: { value: new THREE.Color('#ffaa72') },
@@ -227,7 +302,7 @@ export async function createSkySystem(
     uHdrYaw: { value: 1.15 },
   }
 
-  const skyGeo = new THREE.SphereGeometry(18, 40, 24)
+  const skyGeo = new THREE.SphereGeometry(18, 64, 32)
   const skyMat = new THREE.ShaderMaterial({
     uniforms: uniforms as unknown as Record<string, THREE.IUniform>,
     vertexShader: SKY_VERT,
@@ -283,7 +358,7 @@ export async function createSkySystem(
   const pmrem = new THREE.PMREMGenerator(renderer)
   pmrem.compileCubemapShader()
   const bakeScene = new THREE.Scene()
-  const bakeMesh = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), skyMat)
+  const bakeMesh = new THREE.Mesh(new THREE.SphereGeometry(10, 64, 32), skyMat)
   bakeMesh.frustumCulled = false
   bakeScene.add(bakeMesh)
 
@@ -312,7 +387,7 @@ export async function createSkySystem(
       night: nightEnvRT.texture,
     },
     sunDirs,
-    trackedTextures: [sunsetHdr, nightHdr],
+    trackedTextures: [sunsetHdr],
     // Three PMREM cubemap render targets (6 faces x 256x256 x 8B RGBA16F).
     pmremVramBytes: 3 * 6 * 256 * 256 * 8,
     applyGolden,
@@ -327,7 +402,6 @@ export async function createSkySystem(
       stars.geometry.dispose()
       ;(stars.material as THREE.Material).dispose()
       sunsetHdr.dispose()
-      nightHdr.dispose()
     },
   }
 }

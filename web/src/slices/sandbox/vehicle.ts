@@ -63,18 +63,21 @@ uniform float uOpacity;
 varying vec2 vUv;
 varying vec3 vWp;
 void main() {
-  float trackMask = smoothstep(24.2, 23.0, abs(vWp.x)) * smoothstep(90.5, 88.5, abs(vWp.z));
-  float fwd = smoothstep(0.0, 0.06, vUv.y) * pow(max(0.0, 1.0 - vUv.y), 1.15) * smoothstep(1.0, 0.52, vUv.y);
+  float trackMask = (1.0 - smoothstep(23.0, 24.2, abs(vWp.x))) * (1.0 - smoothstep(88.5, 90.5, abs(vWp.z)));
+  float fwd = smoothstep(0.0, 0.06, vUv.y) * pow(max(0.0001, 1.0 - vUv.y), 1.15) * (1.0 - smoothstep(0.52, 1.0, vUv.y));
   float cL = mix(0.33, 0.22, vUv.y);
   float cR = mix(0.67, 0.78, vUv.y);
   float w = 0.105 + vUv.y * 0.28;
-  float bL = exp(-pow((vUv.x - cL) / w, 2.0));
-  float bR = exp(-pow((vUv.x - cR) / w, 2.0));
-  float centerFill = exp(-pow((vUv.x - 0.50) / (0.18 + vUv.y * 0.24), 2.0)) * 0.36;
+  float dL = (vUv.x - cL) / w;
+  float dR = (vUv.x - cR) / w;
+  float dC = (vUv.x - 0.50) / (0.18 + vUv.y * 0.24);
+  float bL = exp(-dL * dL);
+  float bR = exp(-dR * dR);
+  float centerFill = exp(-dC * dC) * 0.36;
   float beam = min(1.0, bL + bR + centerFill);
   float centerWarm = smoothstep(0.0, 0.42, beam);
   vec3 col = mix(vec3(1.0, 0.89, 0.68), vec3(1.0, 0.97, 0.90), centerWarm);
-  float alpha = beam * fwd * trackMask * uOpacity * 0.58;
+  float alpha = beam * fwd * trackMask * uOpacity * 0.44;
   gl_FragColor = vec4(col * alpha, alpha);
 }
 `
@@ -94,18 +97,18 @@ export async function createVehicleSlice(
   const carBodyMat = new THREE.MeshPhysicalMaterial({
     color: '#e8d8d8',
     roughness: 0.28,
-    metalness: 0.14,
+    metalness: 0.18,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.10,
-    envMapIntensity: 0.78,
+    clearcoatRoughness: 0.16,
+    envMapIntensity: 0.58,
   })
   const carGlassMat = new THREE.MeshPhysicalMaterial({
-    color: '#2c4460',
-    roughness: 0.06,
-    metalness: 0.20,
+    color: '#26364a',
+    roughness: 0.045,
+    metalness: 0.68,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
-    envMapIntensity: 1.45,
+    clearcoatRoughness: 0.04,
+    envMapIntensity: 1.55,
     side: THREE.DoubleSide,
   })
   const carTiresMat = new THREE.MeshStandardMaterial({
@@ -134,7 +137,7 @@ export async function createVehicleSlice(
   const carTaillightMat = new THREE.MeshBasicMaterial({
     color: '#ffffff',
     side: THREE.DoubleSide,
-    toneMapped: false,
+    toneMapped: true,
   })
 
   setupMaterial(carBodyMat)
@@ -209,8 +212,6 @@ export async function createVehicleSlice(
   let cb = 0
   let hc = 0
   let hlOn = false
-  let tlBaseBoost = 1.6
-  let tlBrakeBoost = 3.4
 
   const handleCar: InstanceHandler = (buf, o) => {
     const px = buf[o + 1]
@@ -244,9 +245,9 @@ export async function createVehicleSlice(
       carTaillightPool.setMatrixAt(cc, tmpMat)
       const isBraking = (flags & FLAG_BRAKING) !== 0
       if (isBraking) {
-        tmpColor.setRGB(Math.max(tlBrakeBoost, 4.2), 0.04, 0.03)
+        tmpColor.setRGB(1.18, 0.0, 0.015)
       } else {
-        tmpColor.setRGB(tlBaseBoost, 0.01, 0.01)
+        tmpColor.setRGB(0.62, 0.0, 0.008)
       }
       carTaillightPool.setColorAt(cc, tmpColor)
       cc++
@@ -280,8 +281,6 @@ export async function createVehicleSlice(
       cb = 0
       hc = 0
       hlOn = atmosphere.headlightIntensity > 0.1
-      tlBaseBoost = atmosphere.tlBaseBoost
-      tlBrakeBoost = atmosphere.tlBrakeBoost
       hlOpacityUniform.value = atmosphere.headlightIntensity * 0.95
       const hlb = atmosphere.hlBoost
       carHeadlightMat.color.setRGB(1.0 * hlb, 0.88 * hlb, 0.62 * hlb)
@@ -302,7 +301,7 @@ export async function createVehicleSlice(
         carGlassMat.clearcoat = 0.0
       } else {
         carBodyMat.clearcoat = 1.0
-        carBodyMat.clearcoatRoughness = 0.10
+        carBodyMat.clearcoatRoughness = 0.16
         carGlassMat.clearcoat = 1.0
       }
     },

@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js'
 import { sampleCanvasStats, type CanvasStats } from './engine/canvas-stats'
 
-type TurntableView = 'front34' | 'side' | 'rear34' | 'top34'
+type TurntableView = 'front34' | 'side' | 'rear34' | 'closeup' | 'night' | 'top34'
 
 interface TurntableStats {
   asset: string
@@ -75,11 +75,23 @@ async function boot(): Promise<void> {
   scene.background = hdrTex
   scene.backgroundBlurriness = 0.06
   scene.backgroundIntensity = 0.9
-  hdrTex.dispose()
   pmrem.dispose()
 
+  const defaultBg = hdrTex
+  const defaultEnvIntensity = 1.0
+  const defaultKeyColor = new THREE.Color('#ffd6a5')
+  const defaultKeyIntensity = 2.4
+  const defaultRimColor = new THREE.Color('#7ea6d8')
+  const defaultRimIntensity = 0.85
+  const nightBg = new THREE.Color('#0f1a33')
+
+  window.addEventListener('beforeunload', () => {
+    hdrTex.dispose()
+    envRT.dispose()
+  })
+
   // Warm golden-hour key light + cool cobalt rim fill matching Vice Coast Golden Hour.
-  const keyLight = new THREE.DirectionalLight('#ffd6a5', 2.4)
+  const keyLight = new THREE.DirectionalLight(defaultKeyColor, defaultKeyIntensity)
   keyLight.position.set(10, 14, 10)
   keyLight.castShadow = true
   keyLight.shadow.mapSize.set(2048, 2048)
@@ -87,7 +99,7 @@ async function boot(): Promise<void> {
   keyLight.shadow.normalBias = 0.02
   scene.add(keyLight)
 
-  const rimFill = new THREE.DirectionalLight('#7ea6d8', 0.85)
+  const rimFill = new THREE.DirectionalLight(defaultRimColor, defaultRimIntensity)
   rimFill.position.set(-10, 6, -8)
   scene.add(rimFill)
 
@@ -164,9 +176,29 @@ async function boot(): Promise<void> {
   scene.add(grid)
 
   const setView = (viewName: TurntableView): TurntableStats => {
+    if (viewName === 'night') {
+      scene.background = nightBg
+      scene.environmentIntensity = 0.32
+      keyLight.color.set('#8fb4ff')
+      keyLight.intensity = 0.55
+      rimFill.color.set('#2c4470')
+      rimFill.intensity = 0.45
+    } else {
+      scene.background = defaultBg
+      scene.environmentIntensity = defaultEnvIntensity
+      keyLight.color.copy(defaultKeyColor)
+      keyLight.intensity = defaultKeyIntensity
+      rimFill.color.copy(defaultRimColor)
+      rimFill.intensity = defaultRimIntensity
+    }
+
     const fovRad = THREE.MathUtils.degToRad(camera.fov)
-    const dist = (radius / Math.sin(fovRad / 2)) * 1.18
-    const target = new THREE.Vector3(center.x, Math.max(center.y, size.y * 0.45), center.z)
+    const baseDist = (radius / Math.sin(fovRad / 2)) * 1.18
+    const dist = viewName === 'closeup' ? baseDist * 0.58 : baseDist
+    const target =
+      viewName === 'closeup'
+        ? new THREE.Vector3(center.x, center.y, center.z)
+        : new THREE.Vector3(center.x, Math.max(center.y, size.y * 0.45), center.z)
 
     // Note: game forward is -Z, so front34 looks from (-Z, +X) back toward the asset nose.
     const dir = new THREE.Vector3()
@@ -179,6 +211,12 @@ async function boot(): Promise<void> {
         break
       case 'rear34':
         dir.set(-0.68, 0.28, 0.78)
+        break
+      case 'closeup':
+        dir.set(-0.62, 0.22, 0.78)
+        break
+      case 'night':
+        dir.set(-0.66, 0.24, 0.78)
         break
       case 'top34':
         dir.set(0.62, 0.78, -0.62)

@@ -23,6 +23,13 @@ Under a `HalfFloatType` `EffectComposer` + `BloomEffect` (`mipmapBlur: true`), *
 
 Before handing off any shader edit, audit every `pow`, `sqrt`, `normalize`, `smoothstep`, and `/` in the patched snippet.
 
+### 1.1 Intel Arc D3D11 ANGLE WebGL2 Grid-Free Analytic Noise Rule
+
+Cell-based hash noise (`floor()` / `fract(sin(dot(...)))`) causes severe polygonal/triangular precision seams on Intel Arc D3D11 ANGLE WebGL2.
+- **Always** use **grid-free analytic multi-sine domain-warped FBM** for sky domes, clouds, and water/ocean shaders.
+- **Never** use `floor()`-indexed lattice hashes or `fract(sin(dot(...)))` inside fullscreen sky or coastal water shaders.
+- Static enforcement: `web/tests/verify-resources.mjs` (plus self-test `web/tests/test-verify-resources.mjs`) automatically fails **Step 5/14** on `inverted-smoothstep`, `driver-unsafe-cell-hash`, `unsafe-glsl-pow`, and `csm-chain-order`.
+
 ---
 
 ## 2. Measured PBR Dielectric & Metal Reference Table
@@ -199,7 +206,8 @@ EffectComposer (HalfFloatType, multisampling: 0)
 
 Every uniform declared in `shader.uniforms` or custom GLSL **must** be actively referenced in the shader body, and every texture/model/helper asset wired into `web/public/assets/` must be actively imported and used (or explicitly allow-listed in the manifest/resource gate).
 
-`node web/tests/verify-resources.mjs` fails the 13-step `pwsh -File verify.ps1` pipeline on:
+`node web/tests/verify-resources.mjs` (verified by `node web/tests/test-verify-resources.mjs`) fails the 14-step `pwsh -File verify.ps1` pipeline on:
+- Shader safety violations: `inverted-smoothstep`, `driver-unsafe-cell-hash`, `unsafe-glsl-pow`, and `csm-chain-order`.
 - Declared shader uniforms never read in GLSL.
 - Orphaned/unreferenced `.glb`, `.hdr`, or texture files sitting dead on disk.
 - Duplicate/unbounded resource allocations bypassing shared disposal hygiene.

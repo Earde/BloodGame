@@ -9,6 +9,7 @@ export {
   createBaselineCompare,
   computeImageMetrics,
   createAovContactSheet,
+  createReferenceTriptychCompare,
 } from './image-tools.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -45,6 +46,19 @@ export function assertDeltaGreater(after, baseline, minDelta, label) {
     delta >= minDelta,
     `${label}: expected delta >= ${minDelta} above baseline (${baseline}), got ${after} (delta=${delta})`,
   )
+}
+
+export async function assertInFrame(page, point, label, margin = 0.94) {
+  assert(Array.isArray(point) && point.length === 3, `${label}: assertInFrame requires [x, y, z]`)
+  const res = await page.evaluate(
+    ([x, y, z]) => window.__GAME_DEBUG__.projectWorldPoint(x, y, z),
+    point,
+  )
+  assert(
+    res.inFront && Math.abs(res.ndcX) <= margin && Math.abs(res.ndcY) <= margin,
+    `${label}: point [${point.map((v) => Number(v).toFixed(2)).join(', ')}] out of frame (margin=${margin}) — ndc=(${res.ndcX}, ${res.ndcY}, ${res.ndcZ}) inFront=${res.inFront}`,
+  )
+  return res
 }
 
 export function loadPerfBudgets() {

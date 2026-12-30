@@ -18,6 +18,8 @@ const VIEWS = [
   { key: 'front34', label: 'Front 3/4' },
   { key: 'side', label: 'Side Profile (Ground Contact)' },
   { key: 'rear34', label: 'Rear 3/4' },
+  { key: 'closeup', label: 'Close-Up Detail' },
+  { key: 'night', label: 'Night / Emissive & Reflection' },
   { key: 'top34', label: 'Elevated Top 3/4' },
 ]
 
@@ -92,7 +94,7 @@ async function main() {
 
         const sheetPath = path.join(outRoot, `${baseName}.png`)
         await createFilmstrip(browser, frames, sheetPath, {
-          cols: 2,
+          cols: 3,
           tileWidth: 640,
           tileHeight: 360,
           title: `HDRI Studio Turntable · ${asset.file} (${stats.triangles} tris, env: qwantani_sunset_puresky_1k.hdr)`,

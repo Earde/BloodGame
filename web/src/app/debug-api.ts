@@ -1,4 +1,5 @@
 import type * as THREE from 'three'
+import { Vector3 } from 'three'
 import { INPUT_BRAKE, INPUT_LEFT, INPUT_RIGHT, INPUT_THROTTLE } from '../engine/abi'
 import { sampleCanvasStats, type CanvasStats } from '../engine/canvas-stats'
 import type { NetMode, NetStatus, P2PNet } from '../engine/net'
@@ -38,6 +39,13 @@ export interface GameDebugApi {
   getPlayers: () => PlayerState[]
   getNetStatus: () => NetStatus
   sampleCanvasStats: () => CanvasStats
+  projectWorldPoint: (x: number, y: number, z: number) => {
+    ndcX: number
+    ndcY: number
+    ndcZ: number
+    inFront: boolean
+    inFrame: boolean
+  }
 }
 
 declare global {
@@ -123,6 +131,7 @@ export interface InstallDebugApiOptions {
 
 export function installDebugApi(opts: InstallDebugApiOptions): void {
   const { mode, renderer, camera, sim, net, audio, pipeline, tmpTel, renderFrame, snapshotTelemetry } = opts
+  const tmpProj = new Vector3()
   window.__GAME_DEBUG__ = {
     ready: true,
     setPaused: (next) => opts.setPaused(next),
@@ -169,5 +178,22 @@ export function installDebugApi(opts: InstallDebugApiOptions): void {
     getPlayers: () => sim.readAllPlayers(),
     getNetStatus: () => net.getStatus(),
     sampleCanvasStats: () => sampleCanvasStats(renderer),
+    projectWorldPoint(x, y, z) {
+      camera.updateMatrixWorld()
+      tmpProj.set(x, y, z).project(camera)
+      const round4 = (v: number) => {
+        const r = Math.round(v * 10000) / 10000
+        return r === 0 ? 0 : r
+      }
+      const inFront = tmpProj.z >= -1 && tmpProj.z <= 1
+      const inFrame = inFront && Math.abs(tmpProj.x) <= 0.96 && Math.abs(tmpProj.y) <= 0.96
+      return {
+        ndcX: round4(tmpProj.x),
+        ndcY: round4(tmpProj.y),
+        ndcZ: round4(tmpProj.z),
+        inFront,
+        inFrame,
+      }
+    },
   }
 }

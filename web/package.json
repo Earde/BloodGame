@@ -12,6 +12,8 @@
     "verify:assets": "node tests/verify-assets.mjs",
     "verify:arch": "node tests/verify-architecture.mjs",
     "test:arch": "node tests/test-verify-architecture.mjs",
+    "verify:res": "node tests/verify-resources.mjs",
+    "test:res": "node tests/test-verify-resources.mjs",
     "map": "node tests/generate-codebase-map.mjs",
     "verify:turntable": "node tests/verify-turntable.mjs",
     "verify:visual": "node tests/verify-visual.mjs",

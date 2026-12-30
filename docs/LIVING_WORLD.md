@@ -8,8 +8,10 @@
    - *Example — Streetlamp:* Off during daytime, warms up smoothly at dusk, fully lit at night, casts warm ground light pool, can be shot **or** rammed down with sparks/flicker/impact audio, falls physically, stays dark, then auto-repairs after a cooldown and re-syncs with the current time of day.
 2. **Zero fake buildings ever:** Never place hollow, unenterable gray-box or facade-only buildings anywhere in the world.
    - Every building that exists in the world **must** be 100% enterable and interactive (real interior, working or breakable/lockpickable door, openable containers/switches, interior lights, portal/distance-culled when far away for 60 FPS).
+   - **Open-air interactive architectural structures** (Art Deco colonnades, covered patio pavilions, piers/boardwalks, kiosks/lifeguard towers, pergolas) fitted with `WorldClock`-reactive lights and interactive props satisfy **both** Zero Fake Buildings **and** rich `ref-01..03` streetscape density.
    - Horizons and vistas outside the playable street are framed strictly with **ocean, sandy beaches, stylized palms, rocks, hills/mountains, and dynamic sky** — never fake skyline boxes.
 3. **Unique NPC identity:** Every NPC added to the world must have its own distinct 3D model/appearance, identity/archetype, schedule or reactive behavior, and interaction/reaction states — never soulless identical clones.
+4. **Collider-to-GLB Spatial Anchor Parity:** Every Blood physics AABB, doorway opening, stepped planter, curb, and prop resting angle must match its rendered GLB bounds **1:1** — never split visual and collision offsets or hide floating/clipping geometry with ad-hoc renderer nudges.
 
 ## 2. Shared Deterministic Blood Primitives (`sim/`)
 

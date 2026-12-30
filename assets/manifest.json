@@ -10,15 +10,6 @@
       "license": "CC0-1.0",
       "outFile": "web/public/assets/env/qwantani_sunset_puresky_1k.hdr",
       "purpose": "Golden Hour vivid coral-amber sunset sky background & PMREM IBL"
-    },
-    {
-      "id": "rogland_clear_night",
-      "source": "polyhaven",
-      "resolution": "1k",
-      "format": "hdr",
-      "license": "CC0-1.0",
-      "outFile": "web/public/assets/env/rogland_clear_night_1k.hdr",
-      "purpose": "Night deep starry sky background & PMREM IBL"
     }
   ],
   "textures": [

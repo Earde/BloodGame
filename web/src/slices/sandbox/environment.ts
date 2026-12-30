@@ -49,7 +49,6 @@ export async function createEnvironmentSlice(
       renderer,
       scene,
       './assets/env/qwantani_sunset_puresky_1k.hdr',
-      './assets/env/rogland_clear_night_1k.hdr',
       1200,
     ),
     loadPbrSet(texLoader, './assets/textures/asphalt_02', 'asphalt_02', 42, 74, maxAniso),

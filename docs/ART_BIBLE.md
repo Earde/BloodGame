@@ -69,6 +69,13 @@ These 3 user-approved renders are the **non-negotiable visual benchmark** every 
 - **Readable visual hierarchy:** High-contrast vehicles and interactable props pop against lower-frequency, slightly warmer/desaturated road and building backgrounds.
 - **Chamfered edges:** Hero meshes and prominent props use beveled/chamfered edges (`0.02–0.08m`) so golden sunlight catches crisp edge highlights.
 
+### 4.1 Playable Coastal Architectural Ensemble (Loop v3.3)
+
+Achieve `ref-01..03` urban/coastal richness with **zero fake buildings** by layering only 100% playable, open, or enterable architecture:
+- **Anchor structures:** 100% enterable Hero buildings (real interiors, working/breakable doors, `WorldClock` lights) paired with **100% open-air walkable/drivable Art Deco colonnades, covered patio pavilions, pergolas, boardwalks/piers, and coastal kiosks/lifeguard towers**.
+- **Foreground & edge density:** Stepped planters (with 1:1 matching collision), benches, streetlamps, bollards, and layered multi-tier palm groves breaking sightlines at low, mid, and high heights.
+- **Background & horizon continuity:** Layered organic coastal cliffs/dunes, sandy beaches, and extended ocean sweeping past fog — **zero bare concrete aprons, zero empty olive fields, and zero blunt road fog cutoffs**.
+
 ## 5. "Anti-Slop" Visual Red Flags (Auto-Fail / Heavy Penalty)
 
 Any of the following is unacceptable and must be rejected by the Visual Director Critic:
@@ -88,7 +95,7 @@ Any of the following is unacceptable and must be rejected by the Visual Director
 
 Lessons locked into the Loop Core after Slice 1:
 
-1. **Turntable-First Asset Gate (Stage 1.5):** Every hero vehicle, foliage, prop, and landmark `.glb` MUST pass `verify-assets.mjs` **and** be visually inspected on the HDRI Studio Turntable (`web/test-artifacts/turntables/*.png`) *before* writing simulation or rendering code. Immediately reject smooth plastic noodle trunks, untextured foliage, or bland vehicles lacking lights/diffusers/brakes.
+1. **Turntable-First Asset Gate (Stage 1.5):** Every hero vehicle, foliage, prop, and landmark `.glb` MUST pass `verify-assets.mjs` **and** be visually inspected on the **6-tile Dual-Lighting + Close-Up** HDRI Studio Turntable (`web/test-artifacts/turntables/*.png`) *before* writing simulation or rendering code. Immediately reject smooth plastic noodle trunks, untextured foliage, or bland vehicles lacking lights/diffusers/brakes.
 2. **Silky Shadows & Ground Contact AO:** Directional shadow camera frustums MUST stay tightly fitted and texel-snapped around the local player (`±22–26m`, `bias=-0.00025`, `normalBias=0.015`, `2048` `PCFSoftShadowMap` on `high` / `1024` `PCFShadowMap` on `medium`) — zero staircase shadow aliasing beside vehicles. Render baked/radial ground contact AO under every vehicle on **all** presets (`low`, `medium`, `high`).
 3. **Real Cloudy Sky, Pinpoint Stars & Seamless Horizon:** Golden Hour/Day skies use real cloudy pure-sky HDRI backgrounds (`scene.background`) paired with PMREM IBL — never flat gradient bands. Night skies use crisp `1–2px` `THREE.Points` pinpoint stars (`sizeAttenuation: false`) — never `floor()` block grids or oversized blurry circles. Ocean/park planes extend far past fog and blend seamlessly to the horizon with zero hard rectangular corners.
 4. **Specular & Selective Bloom Discipline:** Keep `BloomEffect` `luminanceThreshold >= 1.50` so sunlight on clearcoat paint or alloy rims **never** clips into blown-out white-pink patches. Drive only intentional HDR emissives (taillights, brake lights, headlights, amber streetlamp bulbs, neon) above threshold.

@@ -29,6 +29,26 @@ async function main() {
   const scenariosOutRoot = path.join(ARTIFACTS_DIR, 'scenarios')
   fs.mkdirSync(scenariosOutRoot, { recursive: true })
 
+  const loadedScenarios = []
+  const activeNames = new Set()
+  for (const file of files) {
+    const fullPath = path.join(scenariosDir, file)
+    const mod = await import(pathToFileURL(fullPath).href)
+    const scenario = mod.default || mod
+    const stem = path.basename(file, '.mjs')
+    const name = scenario.name || stem
+    assert(typeof scenario.run === 'function', `Scenario ${file} must export run(ctx)`)
+    activeNames.add(stem)
+    activeNames.add(name)
+    loadedScenarios.push({ file, scenario, name })
+  }
+
+  for (const entry of fs.readdirSync(scenariosOutRoot, { withFileTypes: true })) {
+    if (entry.isDirectory() && !activeNames.has(entry.name)) {
+      fs.rmSync(path.join(scenariosOutRoot, entry.name), { recursive: true, force: true })
+    }
+  }
+
   const { server, url } = await startStaticServer(DIST_DIR)
   let browser
   const results = []
@@ -37,13 +57,7 @@ async function main() {
   try {
     browser = await launchBrowser()
 
-    for (const file of files) {
-      const fullPath = path.join(scenariosDir, file)
-      const mod = await import(pathToFileURL(fullPath).href)
-      const scenario = mod.default || mod
-      const name = scenario.name || path.basename(file, '.mjs')
-      assert(typeof scenario.run === 'function', `Scenario ${file} must export run(ctx)`)
-
+    for (const { scenario, name } of loadedScenarios) {
       const outDir = path.join(scenariosOutRoot, name)
       fs.mkdirSync(outDir, { recursive: true })
 

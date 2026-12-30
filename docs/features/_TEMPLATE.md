@@ -2,7 +2,7 @@
 
 - **Slug:** `<nn-feature-slug>`
 - **Status:** `Draft | In Build | In Critic Review | Approved`
-- **Owner Loop:** `.agents/skills/bloodgame-feature-loop/SKILL.md` (Loop v3.1)
+- **Owner Loop:** `.agents/skills/bloodgame-feature-loop/SKILL.md` (Loop v3.3)
 
 ## 1. Player Fantasy & Goal
 What should the player **feel**, **see**, and **do**? Why is this deeply interactive, fun, and unmistakably GTA-style Stylized PBR rather than generic or static?
@@ -21,6 +21,27 @@ What should the player **feel**, **see**, and **do**? Why is this deeply interac
   - `web/src/app/bootstrap.ts`:
   - `assets/scripts/build_all_assets.py`:
 - **New shared primitive (only if none exists):** justify why it belongs in `sim/core/`, `web/src/engine/`, or `assets/scripts/lib/`.
+
+## 1.3. Visual Composition, Density & Color Script Blueprint (Loop v3.3)
+
+- **3-Shot Matrix (matched directly against `docs/references/ref-01..03`):**
+  | Shot | Reference Match | Camera Angle & Framing (`assertInFrame`) | Hero Focus & Value Separation | Key Sky / Time-of-Day Cue |
+  | --- | --- | --- | --- | --- |
+  | `01-hero-3quarter` | `ref-01-hero-3quarter.jpg` | Front 3/4, low-hero horizon | Clearcoat hero vs matte asphalt + warm-key / cool-fill | Golden Hour |
+  | `02-closeup-detail` | `ref-02-chase-action.jpg` | Rear 3/4 / close prop detail | PBR separation, selective bloom, VFX, grounded contact AO | Golden Hour / Dusk |
+  | `03-overview` | `ref-03-street-overview.jpg` | Elevated intersection / coast | Full sightline density, zero bare aprons or blunt fog cutoffs | Golden Hour |
+- **Macro-Meso-Micro Density Plan (Playable Coastal Ensemble):**
+  - *Macro (horizon & silhouettes):* Enterable buildings, open-air colonnades/pavilions/piers/kiosks, layered cliffs/dunes, multi-tier palms.
+  - *Meso (street/corridor rhythm):* Stepped planters, pergolas, glowing streetlamps, crosswalks, curbs, coastal props.
+  - *Micro (surface & foreground):* Asphalt weathering, tire wear tracks, contact AO, foliage wind sway, feathered VFX pools.
+- **Collider-to-GLB Spatial Anchor Table (1:1 parity — zero split offsets):**
+  | Entity / Asset | Blood AABB / Doorway / Resting Angle | Rendered GLB Bounds & Origin (`minY`) | Verified Parity |
+  | --- | --- | --- | --- |
+  | `<example_prop>` | `<cx, cy, cz, hx, hy, hz, yaw>` | `<matching bounds, minY=0.0>` | `[ ] 1:1` |
+- **Draw-Call Budget Plan (`low <= 80`, `medium <= 120`, `high <= 150`):**
+  | Layer / Slice | Est. Draw Calls (`med`) | Instancing / Batching Strategy |
+  | --- | --- | --- |
+  | `<slice_name>` | `+<N>` | `<shared InstancedMesh / single material atlas>` |
 
 ## 1.5. Living World Depth & Interactivity Matrix (`docs/LIVING_WORLD.md`)
 - **Lifecycle states:** Exact state machine (e.g., `INTACT -> FALLING -> BROKEN -> REPAIRING -> INTACT`).

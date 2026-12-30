@@ -5,15 +5,31 @@ import {
   DIST_DIR,
   WEB_ROOT,
   assert,
+  assertInFrame,
   attachErrorListeners,
   computeImageMetrics,
   createAovContactSheet,
+  createReferenceTriptychCompare,
+  getActiveBudget,
   launchBrowser,
+  loadPerfBudgets,
   startStaticServer,
 } from './lib/harness.mjs'
 
 const OUT_DIR = path.join(ARTIFACTS_DIR, 'lookdev')
-const REF_HERO_PATH = path.resolve(WEB_ROOT, '..', 'docs', 'references', 'ref-01-hero-3quarter.jpg')
+const REFS_DIR = path.resolve(WEB_ROOT, '..', 'docs', 'references')
+const REF_HERO_PATH = path.join(REFS_DIR, 'ref-01-hero-3quarter.jpg')
+const REF_CHASE_PATH = path.join(REFS_DIR, 'ref-02-chase-action.jpg')
+const REF_OVERVIEW_PATH = path.join(REFS_DIR, 'ref-03-street-overview.jpg')
+
+function assertBudget(tier, tel, budget) {
+  assert(tel.drawCalls <= budget.maxDrawCalls, `Preset '${tier}' drawCalls ${tel.drawCalls} > ${budget.maxDrawCalls}`)
+  assert(tel.triangles <= budget.maxTriangles, `Preset '${tier}' triangles ${tel.triangles} > ${budget.maxTriangles}`)
+  assert(
+    tel.textureVramMB <= budget.maxTextureVramMB,
+    `Preset '${tier}' textureVramMB ${tel.textureVramMB} > ${budget.maxTextureVramMB}`,
+  )
+}
 
 async function main() {
   assert(
@@ -22,6 +38,7 @@ async function main() {
   )
   fs.mkdirSync(OUT_DIR, { recursive: true })
 
+  const budgets = loadPerfBudgets()
   const { server, url } = await startStaticServer(DIST_DIR)
   let browser
   const errors = { consoleErrors: [], pageErrors: [], failedRequests: [] }
@@ -35,15 +52,52 @@ async function main() {
     await page.goto(`${url}?mode=solo`, { waitUntil: 'networkidle' })
     await page.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), { timeout: 20000 })
 
-    // 1. Golden Hour (17.6h) front 3/4 Ferrari hero beauty shot (ref-01-hero-3quarter.jpg angle).
+    // 0. Sample & assert low, medium, high, and mediumTwoCar budgets.
+    const presetBudgets = {}
+    for (const tier of ['low', 'medium', 'high']) {
+      const budget = getActiveBudget(budgets, tier)
+      const tel = await page.evaluate((q) => {
+        const dbg = window.__GAME_DEBUG__
+        dbg.setPaused(true)
+        dbg.reset(42)
+        dbg.setTimeOfDay(17.6)
+        dbg.setRenderMode?.('beauty')
+        dbg.setCalibrationRig?.(false)
+        return dbg.setQuality(q)
+      }, tier)
+      assertBudget(tier, tel, budget)
+      presetBudgets[tier] = {
+        drawCalls: tel.drawCalls,
+        triangles: tel.triangles,
+        textureVramMB: tel.textureVramMB,
+      }
+    }
+
+    const mediumBudget = getActiveBudget(budgets, 'medium')
+    const twoCarTel = await page.evaluate(() => {
+      const dbg = window.__GAME_DEBUG__
+      dbg.setQuality('medium')
+      dbg.addPlayer(1)
+      const tel = dbg.getTelemetry()
+      dbg.removePlayer(1)
+      return tel
+    })
+    assertBudget('mediumTwoCar', twoCarTel, mediumBudget)
+    presetBudgets.mediumTwoCar = {
+      drawCalls: twoCarTel.drawCalls,
+      triangles: twoCarTel.triangles,
+      textureVramMB: twoCarTel.textureVramMB,
+    }
+
+    // 1. Golden Hour (17.6h) front-3/4 hero beauty shot (medium default preset).
     const heroState = await page.evaluate(() => {
       const dbg = window.__GAME_DEBUG__
       dbg.setPaused(true)
-      dbg.setQuality('high')
+      dbg.setQuality('medium')
       dbg.reset(42)
-      if (typeof dbg.setTimeOfDay === 'function') dbg.setTimeOfDay(17.6)
-      if (typeof dbg.setRenderMode === 'function') dbg.setRenderMode('beauty')
-      if (typeof dbg.setCalibrationRig === 'function') dbg.setCalibrationRig(false)
+      dbg.setTimeOfDay(17.6)
+      dbg.setRenderMode?.('beauty')
+      dbg.setCalibrationRig?.(false)
       const t = dbg.stepTicks(1, 20, 16)
       const fwdX = -Math.sin(t.vehicle.yaw)
       const fwdZ = -Math.cos(t.vehicle.yaw)
@@ -54,21 +108,20 @@ async function main() {
         1.42,
         t.vehicle.z + fwdZ * 4.8 + rightZ * 3.1,
       ]
-      const camTarget = [t.vehicle.x + 0.4, 0.9, t.vehicle.z - 2.0]
+      const camTarget = [t.vehicle.x + fwdX * 1.1 + rightX * 0.25, 0.85, t.vehicle.z + fwdZ * 1.1 + rightZ * 0.25]
       const tel = dbg.setCamera(camPos, camTarget)
-      return { tel, camPos, camTarget, car: t.vehicle, rightX, rightZ }
+      return { tel, camPos, camTarget, car: t.vehicle, fwdX, fwdZ, rightX, rightZ }
     })
+    const heroFrame = await assertInFrame(page, [heroState.car.x, 0.7, heroState.car.z], '01-golden-hero')
     const goldenPath = path.join(OUT_DIR, '01-golden-hero.png')
     const beautyBuf = await page.screenshot({ path: goldenPath })
 
-    // Capture AOV diagnostic passes at the exact hero camera angle.
+    // AOV diagnostic passes at the exact hero camera angle.
     const hasAov = await page.evaluate(() => typeof window.__GAME_DEBUG__?.setRenderMode === 'function')
     let aovSheetWritten = false
     if (hasAov) {
       const captureMode = async (mode) => {
-        await page.evaluate((m) => {
-          window.__GAME_DEBUG__.setRenderMode(m)
-        }, mode)
+        await page.evaluate((m) => window.__GAME_DEBUG__.setRenderMode(m), mode)
         await page.waitForTimeout(40)
         return page.screenshot()
       }
@@ -76,7 +129,6 @@ async function main() {
       const valueBuf = await captureMode('value')
       const roughnessBuf = await captureMode('roughness')
       await page.evaluate(() => window.__GAME_DEBUG__.setRenderMode('beauty'))
-
       await createAovContactSheet(browser, {
         referencePath: REF_HERO_PATH,
         beautyBuf,
@@ -89,89 +141,101 @@ async function main() {
       aovSheetWritten = true
     }
 
-    // 2. Calibration Rig shot beside the hero car (Golden Hour 17.6h).
-    const hasCalib = await page.evaluate(() => typeof window.__GAME_DEBUG__?.setCalibrationRig === 'function')
-    if (hasCalib) {
-      await page.evaluate(({ car, rightX, rightZ, camPos, camTarget }) => {
-        const dbg = window.__GAME_DEBUG__
-        dbg.setRenderMode?.('beauty')
-        dbg.setCalibrationRig(true, car.x + rightX * 3.0, 0.0, car.z + rightZ * 3.0)
-        dbg.setCamera(
-          [camPos[0] + rightX * 1.4, camPos[1] + 0.25, camPos[2] + rightZ * 1.4],
-          [car.x + rightX * 1.45, 0.85, car.z + rightZ * 1.45],
-        )
-        void camTarget
-      }, heroState)
-      await page.waitForTimeout(40)
-      await page.screenshot({ path: path.join(OUT_DIR, '05-calibration.png') })
-      await page.evaluate(() => window.__GAME_DEBUG__.setCalibrationRig(false))
-    }
-
-    // 3. Rear-left close-up with braking active to verify taillight glow, rims, fender normals, and ground contact shadow.
-    const closeupTel = await page.evaluate(() => {
+    // 2. Golden Hour (17.6h) rear-3/4 dynamic chase action with drift, motion & smoke.
+    const chaseTel = await page.evaluate(() => {
       const dbg = window.__GAME_DEBUG__
-      const t = dbg.stepTicks(2, 6, 16) // INPUT_BRAKE = 2
+      dbg.reset(42)
+      dbg.setQuality('medium')
+      dbg.setTimeOfDay(17.6)
+      dbg.setRenderMode?.('beauty')
+      dbg.setCalibrationRig?.(false)
+      dbg.stepTicks(1, 35, 16)
+      dbg.stepTicks(1 | 4, 28, 16)
+      const t = dbg.stepTicks(1 | 4, 12, 16)
+      const fwdX = -Math.sin(t.vehicle.yaw)
+      const fwdZ = -Math.cos(t.vehicle.yaw)
+      const rightX = Math.cos(t.vehicle.yaw)
+      const rightZ = -Math.sin(t.vehicle.yaw)
       return dbg.setCamera(
-        [t.vehicle.x - 3.6, 0.92, t.vehicle.z + 3.4],
-        [t.vehicle.x - 0.5, 0.65, t.vehicle.z + 0.3],
+        [t.vehicle.x - fwdX * 6.2 + rightX * 2.1, 1.85, t.vehicle.z - fwdZ * 6.2 + rightZ * 2.1],
+        [t.vehicle.x + fwdX * 2.5, 0.85, t.vehicle.z + fwdZ * 2.5],
       )
     })
-    await page.screenshot({ path: path.join(OUT_DIR, '02-closeup-car.png') })
+    const chaseFrame = await assertInFrame(page, [chaseTel.vehicle.x, 0.7, chaseTel.vehicle.z], '02-chase-action')
+    const chaseBuf = await page.screenshot({ path: path.join(OUT_DIR, '02-chase-action.png') })
 
-    // 4. Night (21.5h) streetlamp corridor overview.
+    // 3. Golden Hour (17.6h) elevated street overview.
+    const overviewTel = await page.evaluate(() => {
+      const dbg = window.__GAME_DEBUG__
+      dbg.reset(42)
+      dbg.setQuality('medium')
+      dbg.setTimeOfDay(17.6)
+      const t = dbg.stepTicks(1, 18, 16)
+      return dbg.setCamera([t.vehicle.x + 12.0, 10.5, t.vehicle.z + 20.0], [t.vehicle.x, 0.9, t.vehicle.z - 6.0])
+    })
+    const overviewFrame = await assertInFrame(page, [overviewTel.vehicle.x, 0.7, overviewTel.vehicle.z], '03-street-overview')
+    const overviewBuf = await page.screenshot({ path: path.join(OUT_DIR, '03-street-overview.png') })
+
+    // 4. Night (21.5h) street view.
     const nightTel = await page.evaluate(() => {
       const dbg = window.__GAME_DEBUG__
       dbg.reset(42)
-      if (typeof dbg.setTimeOfDay === 'function') dbg.setTimeOfDay(21.5)
+      dbg.setTimeOfDay(21.5)
       dbg.stepTicks(1, 12, 16)
       return dbg.setCamera([-14.5, 11.5, 34.0], [6.5, 1.2, -10.0])
     })
-    await page.screenshot({ path: path.join(OUT_DIR, '03-night-street.png') })
+    await page.screenshot({ path: path.join(OUT_DIR, '04-night-street.png') })
 
-    // 5. Golden Hour VFX action shot: drift/brake smoke & skids (plus hydrant burst when world supports hydrants).
-    const vfxTel = await page.evaluate(() => {
+    // 5. Golden Hour (17.6h) rear-right 3/4 braking close-up.
+    const closeupTel = await page.evaluate(() => {
       const dbg = window.__GAME_DEBUG__
       dbg.reset(42)
-      if (typeof dbg.setTimeOfDay === 'function') dbg.setTimeOfDay(17.6)
-      const initial = dbg.getTelemetry()
-      const hasHydrants = initial.world?.hydrantsBroken !== undefined
-
-      const driveTo = (tx, tz, maxTicks, shoot, done) => {
-        let t = dbg.getTelemetry()
-        for (let i = 0; i < maxTicks; i++) {
-          const dx = tx - t.vehicle.x
-          const dz = tz - t.vehicle.z
-          const dist = Math.hypot(dx, dz)
-          const desiredYaw = Math.atan2(-dx, -dz)
-          let diff = desiredYaw - t.vehicle.yaw
-          while (diff > Math.PI) diff -= Math.PI * 2
-          while (diff < -Math.PI) diff += Math.PI * 2
-          let bits = 1
-          if (diff > 0.05) bits |= 4
-          else if (diff < -0.05) bits |= 8
-          if (shoot && Math.abs(diff) < 0.2 && dist < 30.0) bits |= 16
-          t = dbg.stepTicks(bits, 1, 16)
-          if (done(t)) return t
-        }
-        return t
-      }
-
-      if (hasHydrants) {
-        driveTo(-7.95, 10.5, 220, true, (c) => (c.world?.hydrantsBroken ?? 0) >= 1)
-      } else {
-        dbg.stepTicks(1, 35, 16)
-      }
-      dbg.stepTicks(1 | 4, 24, 16)
-      const t = dbg.stepTicks(2 | 8, 22, 16)
-      if (hasHydrants) {
-        return dbg.setCamera([-2.0, 3.6, 20.5], [-8.2, 1.1, 10.5])
-      }
+      dbg.setQuality('medium')
+      dbg.setTimeOfDay(17.6)
+      dbg.stepTicks(1, 20, 16)
+      const t = dbg.stepTicks(2, 6, 16) // INPUT_BRAKE = 2
+      const fwdX = -Math.sin(t.vehicle.yaw)
+      const fwdZ = -Math.cos(t.vehicle.yaw)
+      const rightX = Math.cos(t.vehicle.yaw)
+      const rightZ = -Math.sin(t.vehicle.yaw)
       return dbg.setCamera(
-        [t.vehicle.x + 6.5, 2.8, t.vehicle.z + 7.2],
-        [t.vehicle.x, 0.8, t.vehicle.z - 1.5],
+        [t.vehicle.x - fwdX * 3.8 + rightX * 3.0, 0.95, t.vehicle.z - fwdZ * 3.8 + rightZ * 3.0],
+        [t.vehicle.x - fwdX * 0.2, 0.65, t.vehicle.z - fwdZ * 0.2],
       )
     })
-    await page.screenshot({ path: path.join(OUT_DIR, '04-vfx-action.png') })
+    const closeupFrame = await assertInFrame(page, [closeupTel.vehicle.x, 0.7, closeupTel.vehicle.z], '05-closeup-car')
+    await page.screenshot({ path: path.join(OUT_DIR, '05-closeup-car.png') })
+
+    // 6. Calibration spheres beside the hero car (Golden Hour 17.6h).
+    const hasCalib = await page.evaluate(() => typeof window.__GAME_DEBUG__?.setCalibrationRig === 'function')
+    if (hasCalib) {
+      await page.evaluate(({ car, rightX, rightZ, camPos }) => {
+        const dbg = window.__GAME_DEBUG__
+        dbg.reset(42)
+        dbg.setQuality('medium')
+        dbg.setTimeOfDay(17.6)
+        dbg.setRenderMode?.('beauty')
+        const t = dbg.stepTicks(1, 20, 16)
+        dbg.setCalibrationRig(true, t.vehicle.x + rightX * 3.0, 0.0, t.vehicle.z + rightZ * 3.0)
+        dbg.setCamera(
+          [camPos[0] + rightX * 1.4, camPos[1] + 0.25, camPos[2] + rightZ * 1.4],
+          [t.vehicle.x + rightX * 1.45, 0.85, t.vehicle.z + rightZ * 1.45],
+        )
+        void car
+      }, heroState)
+      await page.waitForTimeout(40)
+      await page.screenshot({ path: path.join(OUT_DIR, '06-calibration.png') })
+      await page.evaluate(() => window.__GAME_DEBUG__.setCalibrationRig(false))
+    }
+
+    // 3x2 Reference vs Live triptych compare.
+    await createReferenceTriptychCompare(browser, {
+      refPaths: [REF_HERO_PATH, REF_CHASE_PATH, REF_OVERVIEW_PATH],
+      liveBufs: [beautyBuf, chaseBuf, overviewBuf],
+      labels: ['01-golden-hero', '02-chase-action', '03-street-overview'],
+      outPath: path.join(OUT_DIR, 'ref-triptych-compare.png'),
+      title: 'BLOODGAME LOOKDEV — 3×2 REFERENCE VS LIVE TRIPTYCH (17.6h MEDIUM)',
+    })
 
     // Ensure clean state restoration after capture.
     await page.evaluate(() => {
@@ -181,57 +245,68 @@ async function main() {
     })
 
     const imageMetrics = await computeImageMetrics(browser, goldenPath)
+    const referenceMetrics = fs.existsSync(REF_HERO_PATH)
+      ? await computeImageMetrics(browser, REF_HERO_PATH)
+      : null
+
     const artifacts = [
       'web/test-artifacts/lookdev/01-golden-hero.png',
-      'web/test-artifacts/lookdev/02-closeup-car.png',
-      'web/test-artifacts/lookdev/03-night-street.png',
-      'web/test-artifacts/lookdev/04-vfx-action.png',
+      'web/test-artifacts/lookdev/02-chase-action.png',
+      'web/test-artifacts/lookdev/03-street-overview.png',
+      'web/test-artifacts/lookdev/04-night-street.png',
+      'web/test-artifacts/lookdev/05-closeup-car.png',
+      ...(hasCalib ? ['web/test-artifacts/lookdev/06-calibration.png'] : []),
+      ...(aovSheetWritten ? ['web/test-artifacts/lookdev/aov-contact-sheet.png'] : []),
+      'web/test-artifacts/lookdev/ref-triptych-compare.png',
     ]
-    if (hasCalib) artifacts.push('web/test-artifacts/lookdev/05-calibration.png')
-    if (aovSheetWritten) artifacts.push('web/test-artifacts/lookdev/aov-contact-sheet.png')
 
-    const summary = {
-      ok:
-        errors.consoleErrors.length === 0 &&
-        errors.pageErrors.length === 0 &&
-        errors.failedRequests.length === 0,
+    const ok =
+      errors.consoleErrors.length === 0 &&
+      errors.pageErrors.length === 0 &&
+      errors.failedRequests.length === 0
+
+    const metrics = {
+      ok,
+      presetBudgets,
       golden: {
         drawCalls: heroState.tel.drawCalls,
         triangles: heroState.tel.triangles,
         textureVramMB: heroState.tel.textureVramMB,
       },
-      imageMetrics,
+      chase: {
+        drawCalls: chaseTel.drawCalls,
+        triangles: chaseTel.triangles,
+        activeSmoke: chaseTel.fx?.activeSmoke ?? 0,
+        activeSkids: chaseTel.fx?.activeSkids ?? 0,
+        tireSlip: chaseTel.fx?.tireSlip ?? 0,
+      },
+      overview: {
+        drawCalls: overviewTel.drawCalls,
+        triangles: overviewTel.triangles,
+      },
+      night: {
+        drawCalls: nightTel.drawCalls,
+        triangles: nightTel.triangles,
+        headlightIntensity: nightTel.fx?.headlightIntensity ?? 0,
+      },
       closeup: {
         drawCalls: closeupTel.drawCalls,
         triangles: closeupTel.triangles,
         braking: closeupTel.fx?.braking ?? false,
       },
-      night: {
-        drawCalls: nightTel.drawCalls,
-        triangles: nightTel.triangles,
-        lampsLit: nightTel.world?.lampsLit ?? 0,
+      framing: {
+        hero: heroFrame,
+        chase: chaseFrame,
+        overview: overviewFrame,
+        closeup: closeupFrame,
       },
-      vfx: {
-        drawCalls: vfxTel.drawCalls,
-        triangles: vfxTel.triangles,
-        hydrantsBroken: vfxTel.world?.hydrantsBroken ?? 0,
-        benchesBroken: vfxTel.world?.benchesBroken ?? 0,
-      },
+      referenceMetrics,
+      imageMetrics,
       errors,
-      artifacts,
-    }
-    const metrics = {
-      ok: summary.ok,
-      golden: summary.golden,
-      closeup: summary.closeup,
-      night: summary.night,
-      vfx: summary.vfx,
-      imageMetrics: summary.imageMetrics,
-      errors: summary.errors,
     }
     fs.writeFileSync(path.join(OUT_DIR, 'metrics.json'), JSON.stringify(metrics, null, 2))
-    console.log(JSON.stringify(summary, null, 2))
-    assert(summary.ok, `Lookdev encountered errors: ${JSON.stringify(errors)}`)
+    console.log(JSON.stringify({ ...metrics, artifacts }, null, 2))
+    assert(ok, `Lookdev encountered errors: ${JSON.stringify(errors)}`)
     await context.close()
   } finally {
     if (browser) await browser.close()

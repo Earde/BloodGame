@@ -45,7 +45,7 @@ export function applyMacroVariationPatch(
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-        float laneWear = smoothstep(1.5, 0.25, abs(abs(vRoadWp.x) - 4.2));
+        float laneWear = 1.0 - smoothstep(0.25, 1.5, abs(abs(vRoadWp.x) - 4.2));
         float macroA = sin(vRoadWp.z * 0.065 + vRoadWp.x * 0.14);
         float macroB = cos(vRoadWp.z * 0.032 - vRoadWp.x * 0.08 + 1.1);
         float macro = clamp(0.94 + macroA * 0.04 + macroB * 0.03, 0.86, 1.04);
@@ -55,7 +55,7 @@ export function applyMacroVariationPatch(
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-        float trackPolish = smoothstep(1.4, 0.20, abs(abs(vRoadWp.x) - 4.2));
+        float trackPolish = 1.0 - smoothstep(0.20, 1.4, abs(abs(vRoadWp.x) - 4.2));
         roughnessFactor = clamp(roughnessFactor - trackPolish * 0.04 + 0.02 * sin(vRoadWp.z * 0.09), 0.84, 0.99);`,
       )
   })

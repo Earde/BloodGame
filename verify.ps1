@@ -59,8 +59,10 @@ try {
     Invoke-Step "4/14 glTF asset gate (validator + budgets)" {
         node tests/verify-assets.mjs
     }
-    Invoke-Step "5/14 Dead-resource & shader uniform gate" {
+    Invoke-Step "5/14 Dead-resource & shader uniform gate + self-test" {
         node tests/verify-resources.mjs
+        if ($LASTEXITCODE -ne 0) { return }
+        node tests/test-verify-resources.mjs
     }
 } finally {
     Pop-Location
