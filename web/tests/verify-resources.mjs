@@ -108,11 +108,58 @@ function main() {
     }
   }
 
-  // 3. Scan GLSL template literals in web/src/*.ts containing `void main(`.
+  // 3. Scan GLSL template literals containing `void main(` and `chainOnBeforeCompile(...)` patch blocks.
   const tsFiles = walkFiles(WEB_SRC_DIR, ['.ts'])
   let shadersChecked = 0
   const templateLiteralRe = /`((?:\\.|[^`\\])*)`/g
+  const anyStringLiteralRe = /`((?:\\.|[^`\\])*)`|'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"/g
   const uniformDeclRe = /\buniform\s+(?:(?:lowp|mediump|highp)\s+)?[A-Za-z_]\w*\s+([A-Za-z_]\w*)(?:\s*\[\s*\d+\s*\])?\s*;/g
+
+  const auditUniformsInGlsl = (rawGlsl, rel, kindLabel, shaderIdx) => {
+    const cleaned = stripGlslComments(rawGlsl)
+    let foundUniform = false
+    let um
+    uniformDeclRe.lastIndex = 0
+    while ((um = uniformDeclRe.exec(cleaned)) !== null) {
+      foundUniform = true
+      const uniformName = um[1]
+      const withoutDecl = cleaned.slice(0, um.index) + ' ' + cleaned.slice(um.index + um[0].length)
+      const usageRe = new RegExp(`\\b${uniformName}\\b`)
+      if (!usageRe.test(withoutDecl)) {
+        issues.push({
+          kind: 'unused-glsl-uniform',
+          file: rel,
+          shaderIndex: shaderIdx,
+          uniform: uniformName,
+          message: `GLSL uniform '${uniformName}' in ${rel} (${kindLabel} #${shaderIdx}) is declared but never referenced`,
+        })
+      }
+    }
+    return foundUniform
+  }
+
+  const extractCallBlock = (src, openParenIdx) => {
+    let depth = 0
+    let inQuote = null
+    for (let i = openParenIdx; i < src.length; i++) {
+      const ch = src[i]
+      if (inQuote) {
+        if (ch === '\\') { i++; continue }
+        if (ch === inQuote) inQuote = null
+        continue
+      }
+      if (ch === "'" || ch === '"' || ch === '`') {
+        inQuote = ch
+        continue
+      }
+      if (ch === '(') depth++
+      else if (ch === ')') {
+        depth--
+        if (depth === 0) return src.slice(openParenIdx, i + 1)
+      }
+    }
+    return null
+  }
 
   for (const tsFile of tsFiles) {
     const rel = toPosix(path.relative(REPO_ROOT, tsFile))
@@ -125,24 +172,28 @@ function main() {
       if (!/void\s+main\s*\(/.test(raw)) continue
       shadersChecked++
       shaderIdx++
-      const cleaned = stripGlslComments(raw)
+      auditUniformsInGlsl(raw, rel, 'shader', shaderIdx)
+    }
 
-      let um
-      uniformDeclRe.lastIndex = 0
-      while ((um = uniformDeclRe.exec(cleaned)) !== null) {
-        const uniformName = um[1]
-        // Remove this declaration span, then check remaining shader body for identifier usage.
-        const withoutDecl = cleaned.slice(0, um.index) + ' ' + cleaned.slice(um.index + um[0].length)
-        const usageRe = new RegExp(`\\b${uniformName}\\b`)
-        if (!usageRe.test(withoutDecl)) {
-          issues.push({
-            kind: 'unused-glsl-uniform',
-            file: rel,
-            shaderIndex: shaderIdx,
-            uniform: uniformName,
-            message: `GLSL uniform '${uniformName}' in ${rel} (shader #${shaderIdx}) is declared but never referenced`,
-          })
-        }
+    // Also audit chainOnBeforeCompile(...) patch blocks for dead GLSL uniforms.
+    const chainRe = /\bchainOnBeforeCompile\s*\(/g
+    let patchIdx = 0
+    let cm
+    while ((cm = chainRe.exec(src)) !== null) {
+      const openIdx = cm.index + cm[0].length - 1
+      const callBlock = extractCallBlock(src, openIdx)
+      if (!callBlock) continue
+      const literals = []
+      let lm
+      anyStringLiteralRe.lastIndex = 0
+      while ((lm = anyStringLiteralRe.exec(callBlock)) !== null) {
+        literals.push(lm[1] ?? lm[2] ?? lm[3] ?? '')
+      }
+      const combined = literals.join('\n')
+      if (!/\buniform\s+/.test(combined)) continue
+      patchIdx++
+      if (auditUniformsInGlsl(combined, rel, 'chainOnBeforeCompile', patchIdx)) {
+        shadersChecked++
       }
     }
   }

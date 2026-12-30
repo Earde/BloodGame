@@ -484,9 +484,11 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
   let activeTier: QualityTier = 'high'
   let activeMode: RenderMode = 'beauty'
   let baseLutOpacity = 1.0
+  let currentNightMix = 0.0
   let viewportW = initW
   let viewportH = initH
   let activeShadowMapSize = 2048
+  const tmpSunDir = new THREE.Vector3()
 
   const restoreBeautyMaterials = (): void => {
     for (const [mesh, original] of savedMaterials.entries()) {
@@ -554,31 +556,64 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
     })
   }
 
+  const getActiveCascades = (tier: QualityTier): number =>
+    tier === 'high' ? csmCascades : tier === 'medium' ? 2 : 0
+
+  const syncActiveCascadeBreaks = (): void => {
+    if (activeTier !== 'medium' || csm.breaks.length < 2) return
+    // Keep cascade 0..1 shadow frustums crisp, but extend cascade 1's shader
+    // break past shadowFar so fragments beyond cascade 1 still receive
+    // directional sunlight (unshadowed outside frustum) while cascade 2 is off.
+    const b0 = csm.breaks[0]
+    csm.breaks[1] = 100.0
+    if (csm.breaks.length > 2) csm.breaks[2] = 100.0
+    csm.shaders.forEach((shader) => {
+      const breaksUniform = (shader as { uniforms?: { CSM_cascades?: { value?: THREE.Vector2[] } } } | null)
+        ?.uniforms?.CSM_cascades?.value
+      if (!breaksUniform || breaksUniform.length < 2) return
+      breaksUniform[0].set(0, b0)
+      breaksUniform[1].set(b0, 100.0)
+      if (breaksUniform.length > 2) breaksUniform[2].set(100.0, 100.0)
+    })
+  }
+
   const updateSunDirection = (
     dir: THREE.Vector3,
     color?: THREE.ColorRepresentation,
     intensity?: number,
   ): void => {
-    const towardSky = dir.clone().normalize()
-    csm.lightDirection.copy(towardSky).negate()
-    lowSunLight.position.copy(towardSky).multiplyScalar(80)
+    tmpSunDir.copy(dir).normalize()
+    csm.lightDirection.copy(tmpSunDir).negate()
+    lowSunLight.position.copy(tmpSunDir).multiplyScalar(80)
 
-    for (const light of csm.lights) {
+    const activeCascades = getActiveCascades(activeTier)
+    for (let i = 0; i < csm.lights.length; i++) {
+      const light = csm.lights[i]
+      const lightEnabled = i < activeCascades
       if (color !== undefined) light.color.set(color)
       if (intensity !== undefined) light.intensity = intensity
+      light.visible = lightEnabled
+      light.castShadow = lightEnabled
     }
     if (color !== undefined) lowSunLight.color.set(color)
     if (intensity !== undefined) lowSunLight.intensity = intensity
+    lowSunLight.visible = activeTier === 'low'
   }
 
   const setNightMix = (mix01: number): void => {
     const m = clamp01(mix01)
+    currentNightMix = m
     // Preserve crisp golden LUT during daytime/sunset; ease back subtly at night.
     baseLutOpacity = 1.0 - m * 0.42
     if (activeMode === 'beauty') {
       lutEffect.blendMode.opacity.value = baseLutOpacity
     }
-    vignetteEffect.darkness = 0.24 + m * 0.07
+    if (activeTier === 'high') {
+      vignetteEffect.blendMode.opacity.value = 1.0
+      vignetteEffect.darkness = 0.24 + m * 0.07
+    } else {
+      vignetteEffect.blendMode.opacity.value = 0.0
+    }
   }
 
   const setCalibrationRig = (visible: boolean, x?: number, y?: number, z?: number): void => {
@@ -594,7 +629,12 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
 
   const applyQuality = (tier: QualityTier): void => {
     activeTier = tier
+    const dprCap = tier === 'low' ? 1.0 : tier === 'medium' ? 1.5 : 2.0
+    const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
+    renderer.setPixelRatio(Math.min(rawDpr, dprCap))
+
     const useComposer = tier !== 'low'
+    const activeCascades = getActiveCascades(tier)
     renderer.shadowMap.enabled = useComposer
     lowSunLight.visible = !useComposer
 
@@ -602,24 +642,37 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
     activeShadowMapSize = useComposer ? targetMapSize : 0
     csm.shadowMapSize = targetMapSize
 
-    for (const light of csm.lights) {
-      light.visible = useComposer
-      light.castShadow = useComposer
-      if (useComposer && (light.shadow.mapSize.x !== targetMapSize || light.shadow.mapSize.y !== targetMapSize)) {
+    for (let i = 0; i < csm.lights.length; i++) {
+      const light = csm.lights[i]
+      const lightEnabled = i < activeCascades
+      light.visible = lightEnabled
+      light.castShadow = lightEnabled
+      if (lightEnabled && (light.shadow.mapSize.x !== targetMapSize || light.shadow.mapSize.y !== targetMapSize)) {
         light.shadow.mapSize.set(targetMapSize, targetMapSize)
         if (light.shadow.map) {
           light.shadow.map.dispose()
           light.shadow.map = null
         }
+      } else if (!lightEnabled && light.shadow.map) {
+        light.shadow.map.dispose()
+        light.shadow.map = null
       }
+    }
+
+    if (tier === 'high') {
+      vignetteEffect.blendMode.opacity.value = 1.0
+      vignetteEffect.darkness = 0.24 + currentNightMix * 0.07
+    } else {
+      vignetteEffect.blendMode.opacity.value = 0.0
     }
 
     n8aoPass.enabled = useComposer
     if (useComposer) {
       n8aoPass.configuration.aoSamples = tier === 'high' ? 16 : 8
       n8aoPass.configuration.denoiseSamples = tier === 'high' ? 8 : 4
-      csm.updateFrustums()
+      resize(viewportW, viewportH)
     }
+    renderer.shadowMap.type = tier === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap
     renderer.shadowMap.needsUpdate = useComposer
   }
 
@@ -632,6 +685,7 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
     composer.setSize(w, h)
     n8aoPass.setSize(Math.max(1, Math.floor(w * pr)), Math.max(1, Math.floor(h * pr)))
     csm.updateFrustums()
+    syncActiveCascadeBreaks()
   }
 
   const render = (): void => {
@@ -646,7 +700,8 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
 
   const getExtraVramBytes = (): number => {
     if (activeTier === 'low') {
-      return 32 * 32 * 32 * 4 // LUT texture still resident until dispose
+      // low skips CSM shadows, EffectComposer, N8AO, and LUT3D completely.
+      return 0
     }
     const pr = renderer.getPixelRatio()
     const pw = Math.max(1, Math.floor(viewportW * pr))
@@ -654,8 +709,9 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
     const fullPx = pw * ph
     const halfPx = Math.max(1, Math.floor(pw / 2)) * Math.max(1, Math.floor(ph / 2))
 
-    // CSM shadow maps (3 cascades, 32-bit depth).
-    const csmBytes = csmCascades * activeShadowMapSize * activeShadowMapSize * 4
+    const activeCascades = getActiveCascades(activeTier)
+    // CSM shadow maps (2 cascades on medium, 3 on high, 32-bit depth).
+    const csmBytes = activeCascades * activeShadowMapSize * activeShadowMapSize * 4
     // EffectComposer ping-pong HalfFloat RGBA (8 B/px each) + depth buffer (4 B/px).
     const composerBytes = fullPx * (8 * 2 + 4)
     // N8AO half-res internal targets (write/read/depthDownsample) + full-res output target.

@@ -267,9 +267,11 @@ export async function createEnvironment(
   scene.add(hemi)
 
   const sunDir = new THREE.Vector3(0.76, 0.26, -0.58).normalize()
+  // State holder for sun color/intensity/position; csm.lights (medium/high) and
+  // lowSunLight (low) are the sole directional sun sources added to the scene.
   const sun = new THREE.DirectionalLight('#ffca82', 2.45)
+  sun.visible = false
   sun.position.copy(sunDir).multiplyScalar(48)
-  scene.add(sun)
 
   const rimFill = new THREE.DirectionalLight('#6c9be8', 0.75)
   rimFill.position.set(-26, 18, 28)
@@ -294,7 +296,11 @@ export async function createEnvironment(
   ])
 
   sunsetHdr.mapping = THREE.EquirectangularReflectionMapping
+  sunsetHdr.generateMipmaps = false
+  sunsetHdr.minFilter = THREE.LinearFilter
   nightHdr.mapping = THREE.EquirectangularReflectionMapping
+  nightHdr.generateMipmaps = false
+  nightHdr.minFilter = THREE.LinearFilter
 
   const skyGeo = new THREE.SphereGeometry(18, 40, 24)
   const { mat: skyMat, uniforms: skyU } = createSkyMaterial(sunsetHdr, nightHdr)
@@ -632,7 +638,7 @@ export async function createEnvironment(
     carTaillightMat,
     sunDir,
     trackedTextures,
-    extraVramBytes: pmremVramBytes + pipeline.getExtraVramBytes(),
+    extraVramBytes: pmremVramBytes,
     applyQuality,
     applyAtmosphere,
     dispose,

@@ -540,8 +540,8 @@ async function boot(): Promise<void> {
 
   function snapshotDebugTelemetry(): DebugTelemetry {
     const t = sim.readTelemetry()
-    const shadowVramMB = quality === 'high' ? 16 : quality === 'medium' ? 4 : 0
-    const textureVramMB = Number((baseTextureVramMB + shadowVramMB).toFixed(2))
+    const pipelineVramMB = env.pipeline.getExtraVramBytes() / (1024 * 1024)
+    const textureVramMB = Number((baseTextureVramMB + pipelineVramMB).toFixed(2))
     return {
       ...t,
       quality,

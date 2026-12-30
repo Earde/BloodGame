@@ -220,6 +220,16 @@ async function main() {
       errors,
       artifacts,
     }
+    const metrics = {
+      ok: summary.ok,
+      golden: summary.golden,
+      closeup: summary.closeup,
+      night: summary.night,
+      vfx: summary.vfx,
+      imageMetrics: summary.imageMetrics,
+      errors: summary.errors,
+    }
+    fs.writeFileSync(path.join(OUT_DIR, 'metrics.json'), JSON.stringify(metrics, null, 2))
     console.log(JSON.stringify(summary, null, 2))
     assert(summary.ok, `Lookdev encountered errors: ${JSON.stringify(errors)}`)
     await context.close()
