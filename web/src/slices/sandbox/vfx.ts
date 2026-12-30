@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { createMeshPool, flushMeshPools } from '../../engine/pool'
+import { composeInstanceMatrix, createMeshPool, flushMeshPools } from '../../engine/pool'
 import { chainOnBeforeCompile } from '../../engine/shader-utils'
 import type { InstanceHandler, RenderSlice, SliceContext } from '../../engine/slice'
 import { createVfxAtlas } from '../../engine/vfx-atlas'
@@ -125,7 +125,7 @@ export function createVfxSlice(
   const skidMat = new THREE.MeshBasicMaterial({
     map: skidTex,
     transparent: true,
-    opacity: 0.52,
+    opacity: 0.34,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
@@ -159,11 +159,7 @@ export function createVfxSlice(
 
   const handleSkid: InstanceHandler = (buf, o) => {
     if (sk >= CAP_SKID) return
-    tmpPos.set(buf[o + 1], buf[o + 2], buf[o + 3])
-    tmpEuler.set(buf[o + 5], buf[o + 4], buf[o + 6], 'YXZ')
-    tmpQuat.setFromEuler(tmpEuler)
-    tmpScale.set(buf[o + 7], buf[o + 8], buf[o + 9])
-    tmpMat.compose(tmpPos, tmpQuat, tmpScale)
+    composeInstanceMatrix(buf, o, tmpPos, tmpEuler, tmpQuat, tmpScale, tmpMat)
     skidPool.setMatrixAt(sk, tmpMat)
     skidOpacityAttr.setX(sk, Math.max(0.05, Math.min(1.0, buf[o + 13])))
     sk++
@@ -201,6 +197,7 @@ export function createVfxSlice(
       flushMeshPools(pools)
     },
     dispose() {
+      for (const p of pools) scene.remove(p)
       skidGeo.dispose()
       skidMat.dispose()
       smokeGeo.dispose()

@@ -41,7 +41,7 @@ from slices.vehicle.wheel_hardware import (
     rebuild_flush_taillight_rings,
 )
 
-DROP_NAMES = ("carpet", "steering_", "interior_light")
+DROP_NAMES = ("carpet", "steering_")
 
 TRIM_SUB_BUDGETS = {
     "grills": 850,
@@ -129,10 +129,29 @@ def _build_smooth_drl_ribbon(src_obj: bpy.types.Object, side_sign: float) -> bpy
     return mesh_obj
 
 
+def _extract_apillar_trim() -> bpy.types.Object | None:
+    """Keep only the A-pillar / windshield header backing from interior_light so glass seats cleanly."""
+    il = bpy.data.objects.get("interior_light")
+    if il is None:
+        return None
+    clean_weld_and_normals(
+        il, merge_dist=0.0005, recalc_normals=True,
+        delete_faces_pred=lambda f: not (f.calc_center_median().y > 0.05 and f.calc_center_median().z > 0.88),
+    )
+    if tri_count(il) == 0:
+        bpy.data.objects.remove(il, do_unlink=True)
+        return None
+    decimate_object(il, 1200, preserve_sharp=True, sharp_angle_deg=42.0)
+    print(f"  Preserved A-pillar/header trim from interior_light: {tri_count(il):,} tris")
+    return il
+
+
 def _bucket_meshes() -> dict[str, list[bpy.types.Object]]:
     buckets: dict[str, list[bpy.types.Object]] = {role: [] for role in TARGET_BUDGETS}
     for o in list(mesh_objs()):
         nl = o.name.lower()
+        if nl == "interior_light":
+            continue
         if nl == "body":
             buckets["car_body"].append(o)
         elif nl == "glass":
@@ -290,6 +309,7 @@ def build_sports_car(out_dir: str) -> None:
         print(f"  Ferrari axis check: lights_y={ly:.3f} red_y={ry:.3f} -> rot_z={rot_z:.2f}")
 
     normalize_root_and_center(objs, rot_z_rad=rot_z, target_axis=1, target_size=4.52)
+    apillar_trim = _extract_apillar_trim()
     buckets = _bucket_meshes()
 
     for go in buckets["car_glass"]:
@@ -353,7 +373,8 @@ def build_sports_car(out_dir: str) -> None:
     # Build solid recessed taillight reflector cups BEFORE replacing rings, then flush LED rings.
     tl_housing = build_taillight_reflector_housing(joined_map["car_taillights"])
     joined_map["car_taillights"], _ = rebuild_flush_taillight_rings(joined_map["car_taillights"])
-    joined_map["car_trim"] = _finalize_car_trim(joined_map["car_trim"], role_mats["car_trim"], [tl_housing])
+    tl_extras = [tl_housing] + ([apillar_trim] if apillar_trim is not None else [])
+    joined_map["car_trim"] = _finalize_car_trim(joined_map["car_trim"], role_mats["car_trim"], tl_extras)
 
     # Build ventilated brake rotors (merged into car_rims) and painted calipers (merged into car_body).
     hubs = compute_wheel_hubs(joined_map["car_tires"], joined_map["car_rims"])

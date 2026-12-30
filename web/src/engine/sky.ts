@@ -44,17 +44,17 @@ float skyWave(vec2 p) {
 float skyFbm(vec2 p) {
   mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
   vec2 warp = vec2(
-    skyWave(p * 0.62 + vec2(1.7, -2.3)),
-    skyWave(p * 0.68 + vec2(-3.1, 2.9))
+    skyWave(p * 0.78 + vec2(1.7, -2.3)),
+    skyWave(p * 0.84 + vec2(-3.1, 2.9))
   ) - 0.5;
-  vec2 q = p + warp * 0.85;
+  vec2 q = p + warp * 0.92;
   float sum = 0.0;
   float amp = 0.50;
   float norm = 0.0;
   for (int i = 0; i < 5; i++) {
     sum += amp * skyWave(q);
     norm += amp;
-    q = rot * q * 2.03 + vec2(1.9, 1.3) + warp * 0.14;
+    q = rot * q * 2.12 + vec2(1.9, 1.3) + warp * 0.22;
     amp *= 0.50;
   }
   return sum / max(norm, 0.0001);
@@ -66,48 +66,98 @@ void main() {
   vec3 moonDir = normalize(uMoonDir + vec3(1e-5));
   float elev = clamp(d.y, -1.0, 1.0);
   float hUp = max(elev, 0.0);
-  float horizonBand = exp(-hUp * 8.0);
+  float horizonBand = exp(-hUp * 7.2);
   float nightMix = clamp(uNightMix, 0.0, 1.0);
 
   float sunDot = max(dot(d, sunDir), 0.0001);
   float moonDot = max(dot(d, moonDir), 0.0001);
+  float goldenAmt = 1.0 - smoothstep(0.32, 0.72, sunDir.y);
 
-  float cloudHorizon = smoothstep(0.02, 0.26, elev);
-  vec2 cloudUv = d.xz / max(hUp + 0.24, 0.18);
-  vec2 cloudScale = cloudUv * 0.72 + vec2(1.4, -0.8);
+  float cloudHorizon = smoothstep(0.015, 0.095, elev);
+  vec2 cloudUv = d.xz / max(hUp + 0.14, 0.12);
+  vec2 cloudScale = vec2(cloudUv.x * 2.05, cloudUv.y * 2.65) + vec2(3.1, -1.8);
+  vec2 cirrusUv = vec2(cloudUv.x * 1.55 + cloudUv.y * 0.65, cloudUv.y * 4.4 - cloudUv.x * 0.55) + vec2(1.4, 2.7);
   float baseShape = 0.0;
   float cloudDensity = 0.0;
+  float cloudPuff = 0.0;
+  float cirrusDensity = 0.0;
   if (elev > 0.01) {
     baseShape = skyFbm(cloudScale);
-    float detailShape = skyFbm(cloudScale * 1.95 + vec2(-2.2, 1.5));
-    float cloudField = baseShape * 0.72 + detailShape * 0.28;
-    cloudDensity = smoothstep(0.48, 0.78, cloudField) * cloudHorizon;
+    float detailShape = skyFbm(cloudScale * 2.45 + vec2(-2.2, 1.5));
+    float wisp = skyFbm(cloudScale * 4.8 + vec2(3.4, -2.1));
+    cloudPuff = baseShape * 0.52 + detailShape * 0.30 + wisp * 0.18;
+    float edgeSoft = (cloudPuff - 0.5) * 1.65 + (wisp - 0.5) * 0.36;
+    float edgeLo = mix(0.06, 0.04, goldenAmt);
+    float edgeHi = mix(0.42, 0.36, goldenAmt);
+    float zenithFade = 1.0 - smoothstep(0.42, 0.88, hUp) * 0.42;
+    cloudDensity = smoothstep(edgeLo, edgeHi, edgeSoft) * cloudHorizon * zenithFade;
+    float cirrusA = skyFbm(cirrusUv);
+    float cirrusB = skyWave(cirrusUv * 2.6 + vec2(-1.3, 0.8));
+    float cirrusBand = cirrusA * 0.68 + cirrusB * 0.32;
+    cirrusDensity = smoothstep(0.54, 0.84, cirrusBand) * smoothstep(0.04, 0.18, elev) * (1.0 - smoothstep(0.55, 0.92, hUp) * 0.45);
   }
 
   vec3 daySky = vec3(0.0);
   if (nightMix < 0.999) {
     vec2 uvHdr = dirToEquirect(d, uHdrYaw);
     vec3 sunsetRaw = max(texture2D(uSunsetTex, uvHdr).rgb, vec3(0.0));
-    daySky = clamp(sunsetRaw * 0.58, vec3(0.0), vec3(2.4));
-    daySky = mix(daySky, uHorizonTint, clamp(horizonBand * 0.42, 0.0, 1.0));
+    vec3 hdrBase = clamp(sunsetRaw * 0.62, vec3(0.0), vec3(2.4));
+    hdrBase = mix(hdrBase, uHorizonTint, clamp(horizonBand * 0.38, 0.0, 1.0));
+
+    // Vice Coast Golden Hour: softened coastal cerulean zenith blending into peach-coral horizon.
+    vec2 dHoriz = normalize(d.xz + vec2(1e-5));
+    vec2 sHoriz = normalize(sunDir.xz + vec2(1e-5));
+    float azGlow = smoothstep(-0.35, 0.95, dot(dHoriz, sHoriz));
+    float hShift = hUp - (azGlow - 0.5) * 0.055;
+
+    vec3 gZenith = vec3(0.068, 0.188, 0.505);
+    vec3 gMid = mix(vec3(0.185, 0.325, 0.610), vec3(0.46, 0.40, 0.56), azGlow * 0.45);
+    vec3 gCoral = mix(vec3(0.68, 0.44, 0.50), vec3(0.96, 0.50, 0.38), azGlow);
+    vec3 gHorizon = mix(vec3(0.82, 0.54, 0.46), vec3(1.10, 0.64, 0.34), azGlow);
+
+    vec3 sGrad = mix(gHorizon, gCoral, smoothstep(0.0, 0.085, hShift));
+    sGrad = mix(sGrad, gMid, smoothstep(0.055, 0.195, hShift));
+    sGrad = mix(sGrad, gZenith, smoothstep(0.15, 0.38, hShift));
+    sGrad = mix(sGrad, hdrBase * vec3(1.0, 0.88, 0.90), 0.14);
+
+    daySky = mix(hdrBase, sGrad, goldenAmt);
+
     float mieGlow = (
-      pow(max(0.0001, sunDot), 6.0) * 0.18 +
-      pow(max(0.0001, sunDot), 36.0) * 0.28 +
-      pow(max(0.0001, sunDot), 160.0) * 0.42
+      pow(max(0.0001, sunDot), 10.0) * 0.09 +
+      pow(max(0.0001, sunDot), 48.0) * 0.18 +
+      pow(max(0.0001, sunDot), 220.0) * 0.42
     ) * uSunIntensity;
-    daySky += uSunGlow * mieGlow;
+    daySky += uSunGlow * mieGlow * mix(1.0, 0.72, goldenAmt);
+
+    if (cirrusDensity > 0.001) {
+      vec3 cDay = mix(vec3(0.92, 0.90, 0.94), uSunGlow * 1.05, 0.25);
+      vec3 cGold = mix(vec3(0.96, 0.72, 0.68), vec3(1.22, 0.82, 0.56), azGlow);
+      daySky = mix(daySky, mix(cDay, cGold, goldenAmt), clamp(cirrusDensity * 0.38, 0.0, 1.0));
+    }
 
     if (cloudDensity > 0.001) {
       vec2 sunStep = sunDir.xz * 0.16;
-      float litSample = skyFbm(cloudScale + sunStep);
-      float cloudLit = clamp(0.5 + (baseShape - litSample) * 3.2, 0.0, 1.0);
-      float forwardScatter = pow(max(0.0001, sunDot), 6.0);
-      float silverLining = forwardScatter * (1.0 - cloudDensity * 0.55) * cloudHorizon;
-      vec3 cloudShadow = mix(vec3(0.42, 0.46, 0.62), uHorizonTint * 0.56, 0.36);
-      vec3 cloudWarm = mix(vec3(1.00, 0.88, 0.76), uSunGlow, 0.55);
-      vec3 dayCloudCol = mix(cloudShadow, cloudWarm, clamp(cloudLit * 0.82 + 0.18, 0.0, 1.0));
-      dayCloudCol += uSunGlow * silverLining * 0.42 * uSunIntensity;
-      daySky = mix(daySky, dayCloudCol, clamp(cloudDensity * 0.58, 0.0, 1.0));
+      float litNear = skyFbm(cloudScale + sunStep);
+      float litFar = skyFbm(cloudScale + sunStep * 2.0);
+      float occ = clamp((baseShape - litNear) * 5.2 + (baseShape - litFar) * 2.4, -1.0, 1.0);
+      float topBias = smoothstep(0.05, 0.24, elev) * 0.18 + (cloudPuff - 0.5) * 0.34;
+      float cloudLit = smoothstep(0.14, 0.86, clamp(0.48 + occ * 0.55 + topBias, 0.0, 1.0));
+      float forwardScatter = pow(max(0.0001, sunDot), 5.0);
+      float rimEdge = (1.0 - smoothstep(0.28, 0.88, cloudDensity)) * cloudHorizon;
+      float silverLining = (forwardScatter * 0.58 + rimEdge * 0.48) * (1.0 - cloudDensity * 0.38);
+
+      vec3 dayCloudShadow = mix(vec3(0.48, 0.52, 0.66), uHorizonTint * 0.62, 0.30);
+      vec3 dayCloudWarm = mix(vec3(0.96, 0.88, 0.82), uSunGlow, 0.44);
+      vec3 goldCloudShadow = mix(vec3(0.40, 0.34, 0.54), vec3(0.62, 0.36, 0.48), azGlow);
+      vec3 goldCloudWarm = mix(vec3(1.04, 0.64, 0.50), vec3(1.28, 0.78, 0.46), azGlow);
+
+      vec3 cloudShadow = mix(dayCloudShadow, goldCloudShadow, goldenAmt);
+      vec3 cloudWarm = mix(dayCloudWarm, goldCloudWarm, goldenAmt);
+      float altWarm = 1.0 - smoothstep(0.08, 0.30, hUp);
+      vec3 dayCloudCol = mix(cloudShadow, cloudWarm, clamp(cloudLit * 0.88 + altWarm * 0.16, 0.0, 1.0));
+      vec3 rimCol = mix(uSunGlow, vec3(1.30, 0.80, 0.48), goldenAmt);
+      dayCloudCol += rimCol * silverLining * 0.30 * uSunIntensity;
+      daySky = mix(daySky, clamp(dayCloudCol, vec3(0.0), vec3(1.7)), clamp(cloudDensity * mix(0.58, 0.78, goldenAmt), 0.0, 1.0));
     }
   }
 
@@ -147,7 +197,7 @@ void main() {
     sky = mix(sky, uGroundTint, clamp(g, 0.0, 1.0));
   }
 
-  gl_FragColor = vec4(clamp(sky, vec3(0.0), vec3(4.0)), 1.0);
+  gl_FragColor = vec4(clamp(sky, vec3(0.0), vec3(2.8)), 1.0);
 }
 `
 
@@ -293,9 +343,9 @@ export async function createSkySystem(
     uSunsetTex: { value: sunsetHdr },
     uSunDir: { value: new THREE.Vector3(0.76, 0.26, -0.58).normalize() },
     uMoonDir: { value: new THREE.Vector3(-0.48, 0.56, -0.67).normalize() },
-    uHorizonTint: { value: new THREE.Color('#ffaa72') },
-    uSunGlow: { value: new THREE.Color('#ffc478') },
-    uGroundTint: { value: new THREE.Color('#3b3238') },
+    uHorizonTint: { value: new THREE.Color('#ff8248') },
+    uSunGlow: { value: new THREE.Color('#ff9e56') },
+    uGroundTint: { value: new THREE.Color('#745e62') },
     uSunIntensity: { value: 0.92 },
     uMoonIntensity: { value: 0.0 },
     uNightMix: { value: 0.0 },
@@ -326,10 +376,10 @@ export async function createSkySystem(
 
   const applyGolden = () => {
     uniforms.uSunDir.value.copy(sunDirs.golden)
-    uniforms.uHorizonTint.value.set('#ffaa72')
-    uniforms.uSunGlow.value.set('#ffc478')
-    uniforms.uGroundTint.value.set('#463840')
-    uniforms.uSunIntensity.value = 0.92
+    uniforms.uHorizonTint.value.set('#f09468')
+    uniforms.uSunGlow.value.set('#ffb470')
+    uniforms.uGroundTint.value.set('#645258')
+    uniforms.uSunIntensity.value = 0.86
     uniforms.uMoonIntensity.value = 0.0
     uniforms.uNightMix.value = 0.0
     uniforms.uHdrYaw.value = 1.15
@@ -394,6 +444,8 @@ export async function createSkySystem(
     applyDay,
     applyNight,
     dispose: () => {
+      scene.remove(skyDome)
+      scene.remove(stars)
       dayEnvRT.dispose()
       sunsetEnvRT.dispose()
       nightEnvRT.dispose()

@@ -67,7 +67,7 @@ async function main() {
       try {
         const targetUrl = `${url}turntable.html?asset=${encodeURIComponent(assetRel)}&env=${encodeURIComponent(DEFAULT_ENV)}`
         await page.goto(targetUrl, { waitUntil: 'networkidle' })
-        await page.waitForFunction(() => Boolean(window.__TURNTABLE__?.ready), { timeout: 20000 })
+        await page.waitForFunction(() => Boolean(window.__TURNTABLE__?.ready), undefined, { timeout: 20000 })
 
         const frames = []
         let stats = null

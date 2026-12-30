@@ -8,6 +8,7 @@ import {
   assertInFrame,
   attachErrorListeners,
   computeImageMetrics,
+  computeRegionLightingMetrics,
   createAovContactSheet,
   createReferenceTriptychCompare,
   getActiveBudget,
@@ -50,7 +51,7 @@ async function main() {
     attachErrorListeners(page, 'lookdev', errors)
 
     await page.goto(`${url}?mode=solo`, { waitUntil: 'networkidle' })
-    await page.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), { timeout: 20000 })
+    await page.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), undefined, { timeout: 20000 })
 
     // 0. Sample & assert low, medium, high, and mediumTwoCar budgets.
     const presetBudgets = {}
@@ -113,19 +114,51 @@ async function main() {
       return { tel, camPos, camTarget, car: t.vehicle, fwdX, fwdZ, rightX, rightZ }
     })
     const heroFrame = await assertInFrame(page, [heroState.car.x, 0.7, heroState.car.z], '01-golden-hero')
+    const heroLightingRects = await page.evaluate((car) => {
+      const dbg = window.__GAME_DEBUG__
+      const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v)
+      const projectRect = (pts) => {
+        let x0 = 1, y0 = 1, x1 = 0, y1 = 0
+        for (const [x, y, z] of pts) {
+          const p = dbg.projectWorldPoint(x, y, z)
+          if (!p.inFront) continue
+          const u = clamp01((p.ndcX + 1) * 0.5)
+          const v = clamp01((1 - p.ndcY) * 0.5)
+          if (u < x0) x0 = u
+          if (u > x1) x1 = u
+          if (v < y0) y0 = v
+          if (v > y1) y1 = v
+        }
+        if (x1 <= x0 || y1 <= y0) return [0.35, 0.4, 0.65, 0.7]
+        return [x0, y0, x1, y1]
+      }
+      const hx = car.x, hz = car.z
+      const heroPts = []
+      for (const sx of [-0.85, 0.85]) {
+        for (const sy of [0.35, 1.15]) {
+          for (const sz of [-1.85, 1.85]) heroPts.push([hx + sx, sy, hz + sz])
+        }
+      }
+      const roadPts = []
+      for (const sx of [-3.5, 3.5]) {
+        for (const sz of [-4.5, 4.5]) roadPts.push([hx + sx, 0.02, hz + sz])
+      }
+      return { hero: projectRect(heroPts), road: projectRect(roadPts) }
+    }, heroState.car)
     const goldenPath = path.join(OUT_DIR, '01-golden-hero.png')
     const beautyBuf = await page.screenshot({ path: goldenPath })
 
     // AOV diagnostic passes at the exact hero camera angle.
     const hasAov = await page.evaluate(() => typeof window.__GAME_DEBUG__?.setRenderMode === 'function')
     let aovSheetWritten = false
+    let clayBuf = null
     if (hasAov) {
       const captureMode = async (mode) => {
         await page.evaluate((m) => window.__GAME_DEBUG__.setRenderMode(m), mode)
         await page.waitForTimeout(40)
         return page.screenshot()
       }
-      const clayBuf = await captureMode('clay')
+      clayBuf = await captureMode('clay')
       const valueBuf = await captureMode('value')
       const roughnessBuf = await captureMode('roughness')
       await page.evaluate(() => window.__GAME_DEBUG__.setRenderMode('beauty'))
@@ -245,6 +278,14 @@ async function main() {
     })
 
     const imageMetrics = await computeImageMetrics(browser, goldenPath)
+    const beautyHero = await computeRegionLightingMetrics(browser, goldenPath, heroLightingRects.hero)
+    const beautyRoad = await computeRegionLightingMetrics(browser, goldenPath, heroLightingRects.road)
+    const clayHero = clayBuf ? await computeRegionLightingMetrics(browser, clayBuf, heroLightingRects.hero) : null
+    const clayRoad = clayBuf ? await computeRegionLightingMetrics(browser, clayBuf, heroLightingRects.road) : null
+    const heroShadowBuried = clayHero
+      ? clayHero.meanLuminance < 0.40 || clayHero.warmCoolDelta < -0.04
+      : beautyHero.meanLuminance < 0.14 && beautyHero.highlightRatio < 0.02
+    const heroLighting = { beautyHero, beautyRoad, clayHero, clayRoad, heroShadowBuried }
     const referenceMetrics = fs.existsSync(REF_HERO_PATH)
       ? await computeImageMetrics(browser, REF_HERO_PATH)
       : null
@@ -300,6 +341,7 @@ async function main() {
         overview: overviewFrame,
         closeup: closeupFrame,
       },
+      heroLighting,
       referenceMetrics,
       imageMetrics,
       errors,

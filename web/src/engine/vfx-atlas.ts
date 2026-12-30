@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { clamp01, smoothstep } from './shader-utils'
 
 export interface VfxAtlasHandle {
   noiseAtlasTex: THREE.DataTexture
@@ -6,15 +7,6 @@ export interface VfxAtlasHandle {
   sparkGlintTex: THREE.DataTexture
   trackedTextures: THREE.DataTexture[]
   dispose: () => void
-}
-
-function clamp01(v: number): number {
-  return v < 0 ? 0 : v > 1 ? 1 : v
-}
-
-function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = clamp01((x - edge0) / (edge1 - edge0))
-  return t * t * (3 - 2 * t)
 }
 
 function mod(n: number, p: number): number {

@@ -68,7 +68,7 @@ async function main() {
 
       try {
         await page.goto(url, { waitUntil: 'networkidle' })
-        await page.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), { timeout: 15000 })
+        await page.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), undefined, { timeout: 15000 })
 
         const report = await scenario.run({
           page,

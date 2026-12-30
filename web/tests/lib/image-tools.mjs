@@ -373,4 +373,78 @@ export async function computeImageMetrics(browser, imgPath) {
   }
 }
 
+/**
+ * Computes lighting and warm/cool separation stats over a normalized screen rect [x0, y0, x1, y1].
+ * @param {import('playwright').Browser} browser
+ * @param {string | Buffer} imgSource
+ * @param {[number, number, number, number]} rectNorm
+ */
+export async function computeRegionLightingMetrics(browser, imgSource, rectNorm) {
+  assertLocal(Array.isArray(rectNorm) && rectNorm.length === 4, 'computeRegionLightingMetrics requires [x0, y0, x1, y1]')
+  const dataUrl = Buffer.isBuffer(imgSource)
+    ? `data:image/png;base64,${imgSource.toString('base64')}`
+    : (() => {
+        assertLocal(fs.existsSync(imgSource), `Missing image for computeRegionLightingMetrics: ${imgSource}`)
+        return `data:${extToMime(imgSource)};base64,${fs.readFileSync(imgSource).toString('base64')}`
+      })()
+
+  const ctx = await browser.newContext({ viewport: { width: 640, height: 360 } })
+  const page = await ctx.newPage()
+  try {
+    await page.goto('about:blank')
+    return await page.evaluate(async ({ src, rect }) => {
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image()
+        el.onload = () => resolve(el)
+        el.onerror = () => reject(new Error('Failed to decode PNG for region lighting metrics'))
+        el.src = src
+      })
+
+      const scale = Math.min(1, 320 / img.width, 180 / img.height)
+      const w = Math.max(1, Math.round(img.width * scale))
+      const h = Math.max(1, Math.round(img.height * scale))
+      const canvas = document.createElement('canvas')
+      canvas.width = w
+      canvas.height = h
+      const g = canvas.getContext('2d')
+      g.drawImage(img, 0, 0, w, h)
+
+      const x0 = Math.max(0, Math.min(w - 1, Math.floor(Math.max(0, Math.min(1, rect[0])) * w)))
+      const y0 = Math.max(0, Math.min(h - 1, Math.floor(Math.max(0, Math.min(1, rect[1])) * h)))
+      const x1 = Math.max(x0 + 1, Math.min(w, Math.ceil(Math.max(0, Math.min(1, rect[2])) * w)))
+      const y1 = Math.max(y0 + 1, Math.min(h, Math.ceil(Math.max(0, Math.min(1, rect[3])) * h)))
+      const rw = x1 - x0
+      const rh = y1 - y0
+      const rgba = g.getImageData(x0, y0, rw, rh).data
+      const pixelCount = rw * rh
+
+      let lumaSum = 0
+      let highlightCount = 0
+      let shadowCount = 0
+      let warmCoolSum = 0
+      for (let i = 0; i < pixelCount; i++) {
+        const o = i * 4
+        const r = rgba[o] / 255
+        const gg = rgba[o + 1] / 255
+        const b = rgba[o + 2] / 255
+        const l = 0.2126 * r + 0.7152 * gg + 0.0722 * b
+        lumaSum += l
+        if (l > 0.72) highlightCount++
+        if (l < 0.24) shadowCount++
+        warmCoolSum += r - b
+      }
+
+      return {
+        meanLuminance: Number((lumaSum / pixelCount).toFixed(4)),
+        highlightRatio: Number((highlightCount / pixelCount).toFixed(4)),
+        shadowRatio: Number((shadowCount / pixelCount).toFixed(4)),
+        warmCoolDelta: Number((warmCoolSum / pixelCount).toFixed(4)),
+        pixelCount,
+      }
+    }, { src: dataUrl, rect: rectNorm })
+  } finally {
+    await ctx.close()
+  }
+}
+
 export { createAovContactSheet, createReferenceTriptychCompare } from './image-compare.mjs'

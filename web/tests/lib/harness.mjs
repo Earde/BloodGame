@@ -8,6 +8,7 @@ export {
   createFilmstrip,
   createBaselineCompare,
   computeImageMetrics,
+  computeRegionLightingMetrics,
   createAovContactSheet,
   createReferenceTriptychCompare,
 } from './image-tools.mjs'

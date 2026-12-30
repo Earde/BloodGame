@@ -69,12 +69,15 @@ These 3 user-approved renders are the **non-negotiable visual benchmark** every 
 - **Readable visual hierarchy:** High-contrast vehicles and interactable props pop against lower-frequency, slightly warmer/desaturated road and building backgrounds.
 - **Chamfered edges:** Hero meshes and prominent props use beveled/chamfered edges (`0.02–0.08m`) so golden sunlight catches crisp edge highlights.
 
-### 4.1 Playable Coastal Architectural Ensemble (Loop v3.3)
+### 4.1 Playable Coastal Architectural Ensemble & LookDev Rules (Loop v3.4)
 
 Achieve `ref-01..03` urban/coastal richness with **zero fake buildings** by layering only 100% playable, open, or enterable architecture:
 - **Anchor structures:** 100% enterable Hero buildings (real interiors, working/breakable doors, `WorldClock` lights) paired with **100% open-air walkable/drivable Art Deco colonnades, covered patio pavilions, pergolas, boardwalks/piers, and coastal kiosks/lifeguard towers**.
 - **Foreground & edge density:** Stepped planters (with 1:1 matching collision), benches, streetlamps, bollards, and layered multi-tier palm groves breaking sightlines at low, mid, and high heights.
-- **Background & horizon continuity:** Layered organic coastal cliffs/dunes, sandy beaches, and extended ocean sweeping past fog — **zero bare concrete aprons, zero empty olive fields, and zero blunt road fog cutoffs**.
+- **Horizon Closure & Non-Linear Vista Rule:** Ban dead-straight road corridors terminating in a bare hill/mound or abrupt fog wall. Close both road ends and inland sightlines with curving vistas, layered coastal headlands, rocky outcrops, and multi-tier palm groves sweeping past fog — **zero bare concrete aprons, zero empty olive fields, and zero blunt road fog cutoffs**.
+- **Sun-on-Hero Azimuth Rule:** Golden Hour key sun azimuth must illuminate the hero vehicle and primary boulevard with crisp raking light and readable warm-vs-cool contrast — never bury the hero shot behind East/side building shadows (verified via `heroLighting` in `metrics.json`).
+- **Multi-Material Architectural Tint & Glazing Depth Rule:** Never apply whole-building monochromatic `setColorAt` tinting across walls, trim, pilasters, and roofs together. Split tintable stucco wall submeshes from untinted cream/stone trim/pilasters/awnings, and build recessed dark reflective glazing over real interior depth (never flat gray daytime stickers or solid orange nighttime slabs).
+- **Interior Clearance Rule:** Enterable buildings and drive-in bays must preserve clear vehicle/player lanes (`>= 0.45 m` margin from interior stools, counters, and columns) verified in framing screenshots.
 
 ## 5. "Anti-Slop" Visual Red Flags (Auto-Fail / Heavy Penalty)
 

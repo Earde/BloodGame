@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import {
   BASELINES_DIR,
   assert,
+  assertInFrame,
   attachErrorListeners,
   createBaselineCompare,
   getActiveBudget,
@@ -36,7 +37,7 @@ async function main() {
     attachErrorListeners(page, '', errors)
 
     await page.goto(url, { waitUntil: 'networkidle' })
-    await page.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), { timeout: 15000 })
+    await page.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), undefined, { timeout: 15000 })
 
     // 1. Deterministic start state screenshot.
     const before = await page.evaluate(() => {
@@ -45,6 +46,7 @@ async function main() {
       return dbg.reset(42)
     })
     const startStats = await page.evaluate(() => window.__GAME_DEBUG__.sampleCanvasStats())
+    const startFrame = await assertInFrame(page, [before.vehicle.x, 0.7, before.vehicle.z], '01-start-chase car')
     const startPngPath = path.join(outDir, '01-start-chase.png')
     const startPng = await page.screenshot({ path: startPngPath })
 
@@ -55,6 +57,7 @@ async function main() {
       return dbg.stepTicks(5, 30, 16)
     })
     const afterStats = await page.evaluate(() => window.__GAME_DEBUG__.sampleCanvasStats())
+    const afterFrame = await assertInFrame(page, [after.vehicle.x, 0.7, after.vehicle.z], '02-after-chase car')
     const afterChasePath = path.join(outDir, '02-after-chase.png')
     const afterPng = await page.screenshot({ path: afterChasePath })
 
@@ -72,6 +75,7 @@ async function main() {
         [t.vehicle.x, 0.58, t.vehicle.z],
       )
     })
+    const sideFrame = await assertInFrame(page, [after.vehicle.x, 0.58, after.vehicle.z], '03-after-side-wheel car')
     const sidePath = path.join(outDir, '03-after-side-wheel.png')
     await page.screenshot({ path: sidePath })
 
@@ -84,6 +88,7 @@ async function main() {
         [t.vehicle.x, 1.0, t.vehicle.z - 8],
       )
     })
+    const overviewFrame = await assertInFrame(page, [after.vehicle.x, 0.7, after.vehicle.z], '04-after-overview car')
     const overviewPath = path.join(outDir, '04-after-overview.png')
     await page.screenshot({ path: overviewPath })
 
@@ -122,6 +127,7 @@ async function main() {
       budgetTier: activeBudget.tier,
       before,
       after,
+      framing: { start: startFrame, after: afterFrame, side: sideFrame, overview: overviewFrame },
       canvasStats: { start: startStats, after: afterStats },
       baselineCompare,
       errors,

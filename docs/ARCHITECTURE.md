@@ -1,4 +1,4 @@
-# BloodGame — Agent-First Architecture Contract (Loop v3.2)
+# BloodGame — Agent-First Architecture Contract (Loop v3.4)
 
 > **Core Principle:** Every system is organized as thin, reusable primitives + isolated vertical slices + minimal composition roots. AI agents read `docs/ARCHITECTURE.md` and `docs/CODEBASE_MAP.json` **first**, reuse existing primitives, and edit only the disjoint slice files they own.
 
@@ -78,19 +78,19 @@ assets/scripts/                      # Blender 5.3 modular asset builders
 | Blood Core | `sim/core/cursor.blood` | `FloatCursor` (`new`, `read_f32`, `read_clamped_f32`, `read_u32`, `read_destructible`, `read_interactable`, `write_f32`, `write_destructible`, `write_interactable`), `push_instance` |
 | TS Engine | `web/src/engine/abi.ts` | Exact 1:1 mirror of `sim/core/abi.blood` |
 | TS Engine | `web/src/engine/slice.ts` | `AtmosphereState`, `SliceContext`, `InstanceHandler`, `RenderSlice`, `buildDispatchTable`, `dispatchInstances` |
-| TS Engine | `web/src/engine/pool.ts` | `createMeshPool`, `extractGltfPools`, `disposeGltfScene`, `flushMeshPools`, `estimateTextureVramMB` |
+| TS Engine | `web/src/engine/pool.ts` | `createMeshPool`, `extractGltfPools`, `collectMaterialTextures`, `composeInstanceMatrix`, `SingleMeshPoolResult`, `extractSingleMeshPool`, `disposeGltfScene`, `flushMeshPools`, `estimateTextureVramMB` |
 | TS Engine | `web/src/engine/wasm.ts` | `SimBridge`, `WorldAbiConfig`, `PlayerState`, `SimTelemetry` |
 | TS Engine | `web/src/engine/renderer-core.ts` | `createRenderPipeline`, `QualityTier`, `RenderMode`, `RenderPipelineOptions`, `RenderPipelineHandle` |
-| TS Engine | `web/src/engine/shader-utils.ts` | `chainOnBeforeCompile`, `ValueModeEffect`, `clamp01`, `createViceCoastLut3D`, `createRoughnessAovMaterialCache`, `createCalibrationRig` |
+| TS Engine | `web/src/engine/shader-utils.ts` | `chainOnBeforeCompile`, `ValueModeEffect`, `clamp01`, `smoothstep`, `createViceCoastLut3D`, `createRoughnessAovMaterialCache`, `createCalibrationRig` |
 | TS Engine | `web/src/engine/sky.ts` | `SKY_VERT`, `SKY_FRAG`, `createPinpointStars`, `createSkySystem` |
 | TS Engine | `web/src/engine/materials.ts` | `PbrTextureSet`, `loadPbrSet`, `applyMacroVariationPatch`, `FoliageWindHandle`, `applyFoliageWindPatch` |
 | TS Engine | `web/src/engine/vfx-atlas.ts` | `createVfxAtlas`, `VfxAtlasHandle` |
 | TS Engine | `web/src/engine/net.ts` | `P2PNet`, `NetMode`, `SignalKind`, `NetStatus`, `WorldEvent`, `P2PCallbacks` |
 | TS Engine | `web/src/engine/audio-synth.ts` | `AudioSynthBase`, `EngineSkidLoop` |
 | TS Engine | `web/src/engine/canvas-stats.ts` | `sampleCanvasStats`, `CanvasStats` |
-| Py Asset Lib | `assets/scripts/lib/blender_utils.py` | `REPO_ROOT`, `SOURCES_DIR`, `TEX_DIR`, `clear_scene`, `mesh_objs`, `tri_count`, `box_matrix`, `world_bounds`, `apply_transform_and_unparent`, `decimate_object`, `join_and_assign` |
-| Py Asset Lib | `assets/scripts/lib/pbr_materials.py` | `ensure_node_tree`, `make_pbr_mat`, `make_matte_dielectric_mat`, `make_satin_alloy_mat`, `make_clearcoat_paint_mat`, `make_emissive_mat`, `make_tinted_glass_mat`, `make_textured_pbr_mat` |
-| Test Lib | `web/tests/lib/harness.mjs`, `web/tests/lib/image-tools.mjs` | Shared Playwright launch/capture harness & image diff/contact-sheet helpers |
+| Py Asset Lib | `assets/scripts/lib/blender_utils.py` | `REPO_ROOT`, `SOURCES_DIR`, `TEX_DIR`, `RGBA`, `srgb_to_linear`, `hex_to_linear`, `paint_obj`, `make_box`, `apply_box_uv`, `clear_scene`, `mesh_objs`, `tri_count`, `box_matrix`, `world_bounds`, `apply_transform_and_unparent`, `decimate_object`, `join_and_assign`, `downscale_scene_images` |
+| Py Asset Lib | `assets/scripts/lib/pbr_materials.py` | `ensure_node_tree`, `make_pbr_mat`, `make_matte_dielectric_mat`, `make_satin_alloy_mat`, `make_clearcoat_paint_mat`, `make_emissive_mat`, `make_tinted_glass_mat`, `make_textured_pbr_mat`, `make_stucco_material` |
+| Test Lib | `web/tests/lib/harness.mjs`, `web/tests/lib/image-tools.mjs` | Shared Playwright launch/capture harness, `assertInFrame`, `computeImageMetrics`, `computeRegionLightingMetrics`, & image diff/contact-sheet helpers |
 
 ## 3. Two-Tier Wire ABI & Flags Contract
 
@@ -134,7 +134,7 @@ Budgets live in [web/tests/arch-budgets.json](../web/tests/arch-budgets.json) an
 - Non-test Blood functions: `cc <= 30`, `exprs <= 1000`
 - Zero module cycles, zero cross-slice deps, zero core-to-game / slice-to-world / engine-to-slice / lib-to-slice imports, zero `@ts-ignore`, zero dead `.ts`/`.py` files, `blood lint --dead --entry=sim.root sim` exits `0`, 1:1 ABI parity, fresh `docs/CODEBASE_MAP.json`.
 
-For multi-asset or multi-slice builds, apply the **Loop v3.2 Recursive Multi-Agent Tree** ([RECURSIVE_AGENTS.md](RECURSIVE_AGENTS.md)): `D0 Coordinator` -> `D1 Domain Leads` -> `D2 Slice Leads` -> `D3 Micro-Specialists` (max depth 3). Every node owning `>= 2` independent assets, `>= 2` independent slices/files, or `> ~200` SLOC across distinct concerns fans out in parallel with strictly disjoint `OWNED_PATHS` / `FORBIDDEN_PATHS`, locked composition roots, local checks before bubble-up, and `<= 25`-line handoffs. Fresh-context `research` Critics remain flat under `D0`.
+For multi-asset or multi-slice builds, apply the **Loop v3.4 Recursive Multi-Agent Tree** ([RECURSIVE_AGENTS.md](RECURSIVE_AGENTS.md)): `D0 Coordinator` -> `D1 Domain Leads` -> `D2 Slice Leads` -> `D3 Micro-Specialists` (max depth 3). Every node owning `>= 2` independent assets, `>= 2` independent slices/files, or `> ~200` SLOC across distinct concerns fans out in parallel with strictly disjoint `OWNED_PATHS` / `FORBIDDEN_PATHS`, locked composition roots, local checks before bubble-up, and `<= 25`-line handoffs. Fresh-context `research` Critics remain flat under `D0`.
 
 | Specialist Role | Disjoint Owned Paths | Must NOT Touch |
 | --- | --- | --- |

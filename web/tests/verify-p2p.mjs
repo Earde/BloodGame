@@ -6,6 +6,7 @@ import {
   MIME,
   assert,
   assertDeltaGreater,
+  assertInFrame,
   attachErrorListeners,
   getActiveBudget,
   launchBrowser,
@@ -94,12 +95,12 @@ async function main() {
     attachErrorListeners(clientPage, 'client', errors)
 
     await hostPage.goto(`${srv.url}?mode=host&room=proof&signal=http`, { waitUntil: 'networkidle' })
-    await hostPage.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), { timeout: 15000 })
+    await hostPage.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), undefined, { timeout: 15000 })
     await clientPage.goto(`${srv.url}?mode=client&room=proof&signal=http`, { waitUntil: 'networkidle' })
-    await clientPage.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), { timeout: 15000 })
+    await clientPage.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), undefined, { timeout: 15000 })
 
-    await hostPage.waitForFunction(() => { const s = window.__GAME_DEBUG__.getNetStatus(); return s.peerCount === 1 && s.dataChannelState === 'open' }, { timeout: 15000 })
-    await clientPage.waitForFunction(() => { const s = window.__GAME_DEBUG__.getNetStatus(); return s.connected && s.localPlayerId === 1 && s.snapshotsReceived >= 3 }, { timeout: 15000 })
+    await hostPage.waitForFunction(() => { const s = window.__GAME_DEBUG__.getNetStatus(); return s.peerCount === 1 && s.dataChannelState === 'open' }, undefined, { timeout: 15000 })
+    await clientPage.waitForFunction(() => { const s = window.__GAME_DEBUG__.getNetStatus(); return s.connected && s.localPlayerId === 1 && s.snapshotsReceived >= 3 }, undefined, { timeout: 15000 })
 
     await hostPage.evaluate(() => { window.__GAME_DEBUG__.reset(42); window.__GAME_DEBUG__.setTimeOfDay(17.6) })
     await clientPage.waitForTimeout(250)
@@ -141,14 +142,21 @@ async function main() {
       const active = dbg.getPlayers().filter((p) => p.active)
       const cx = active.reduce((s, p) => s + p.x, 0) / active.length
       const cz = active.reduce((s, p) => s + p.z, 0) / active.length
-      dbg.setCamera([cx - 8, 12, cz + 18], [cx, 0.8, cz - 2])
+      const spanX = Math.max(...active.map((p) => p.x)) - Math.min(...active.map((p) => p.x))
+      const spanZ = Math.max(...active.map((p) => p.z)) - Math.min(...active.map((p) => p.z))
+      const span = Math.max(spanX, spanZ)
+      const dist = Math.max(20, 14 + span * 1.1)
+      const height = Math.max(12.5, 8 + span * 0.45)
+      dbg.setCamera([cx - 5, height, cz + dist], [cx, 0.9, cz - 1.5])
     })
+    const hp0 = hostAfter.players.find((p) => p.id === 0)
+    const hp1 = hostAfter.players.find((p) => p.id === 1)
+    const p0Frame = await assertInFrame(hostPage, [hp0.x, 0.7, hp0.z], 'p2p-05-host-overview p0')
+    const p1Frame = await assertInFrame(hostPage, [hp1.x, 0.7, hp1.z], 'p2p-05-host-overview p1')
     await hostPage.screenshot({ path: path.join(outDir, 'p2p-05-host-overview.png') })
 
     const hostPlayersFinal = hostAfter.players
     const clientPlayersFinal = clientAfter.players
-    const hp0 = hostPlayersFinal.find((p) => p.id === 0)
-    const hp1 = hostPlayersFinal.find((p) => p.id === 1)
     const cp0 = clientPlayersFinal.find((p) => p.id === 0)
     const cp1 = clientPlayersFinal.find((p) => p.id === 1)
 
@@ -174,6 +182,7 @@ async function main() {
       ok: true,
       budgetTier: activeBudget.tier,
       clientIdleInstanceCount,
+      framing: { p0: p0Frame, p1: p1Frame },
       convergence: {
         player0PosErrorM: Number(p0Error.toFixed(4)),
         player1PosErrorM: Number(p1Error.toFixed(4)),

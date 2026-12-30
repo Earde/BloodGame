@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { FLAG_EMISSIVE } from '../../engine/abi'
 import { applyMacroVariationPatch, loadPbrSet } from '../../engine/materials'
-import { createMeshPool, flushMeshPools } from '../../engine/pool'
+import { composeInstanceMatrix, createMeshPool, flushMeshPools } from '../../engine/pool'
 import type { QualityTier } from '../../engine/renderer-core'
 import { createSkySystem } from '../../engine/sky'
 import type { AtmosphereState, InstanceHandler, RenderSlice, SliceContext } from '../../engine/slice'
@@ -92,22 +92,14 @@ export async function createEnvironmentSlice(
   let be = 0
   let rd = 0
 
-  const composeTransform = (buf: Float32Array, o: number) => {
-    tmpPos.set(buf[o + 1], buf[o + 2], buf[o + 3])
-    tmpEuler.set(buf[o + 5], buf[o + 4], buf[o + 6], 'YXZ')
-    tmpQuat.setFromEuler(tmpEuler)
-    tmpScale.set(buf[o + 7], buf[o + 8], buf[o + 9])
-    tmpMat.compose(tmpPos, tmpQuat, tmpScale)
-  }
-
   const handleRoad: InstanceHandler = (buf, o) => {
     if (rd >= CAP_ROAD) return
-    composeTransform(buf, o)
+    composeInstanceMatrix(buf, o, tmpPos, tmpEuler, tmpQuat, tmpScale, tmpMat)
     roadPool.setMatrixAt(rd++, tmpMat)
   }
 
   const handleBox: InstanceHandler = (buf, o) => {
-    composeTransform(buf, o)
+    composeInstanceMatrix(buf, o, tmpPos, tmpEuler, tmpQuat, tmpScale, tmpMat)
     const r = buf[o + 10]
     const g = buf[o + 11]
     const b = buf[o + 12]
@@ -240,7 +232,7 @@ export async function createEnvironmentSlice(
 
     out.timeOfDay = timeOfDay
     out.headlightIntensity = headlightIntensity
-    out.hlBoost = 3.0 + night * 3.0
+    out.hlBoost = night > 0.01 ? 2.6 + night * 1.4 : 0.0
     out.tlBaseBoost = 1.6
     out.tlBrakeBoost = 3.4
     return out
@@ -276,6 +268,9 @@ export async function createEnvironmentSlice(
     applyQuality,
     applyAtmosphere,
     dispose() {
+      for (const p of pools) scene.remove(p)
+      scene.remove(hemi)
+      scene.remove(rimFill)
       sky.dispose()
       unitBoxGeo.dispose()
       roadMat.dispose()

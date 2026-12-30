@@ -244,4 +244,28 @@ runCase('csm-chain-order-fail-and-cross-scope-pass', (root) => {
   ])
 })
 
+runCase('nondeterministic-slice-clock', (root) => {
+  writeFixtureFile(root, 'web/src/engine/clock_helper.ts', [
+    'export function nowMs() { return performance.now() + Date.now() + Math.random() }',
+    '',
+  ].join('\n'))
+  writeFixtureFile(root, 'web/src/slices/bad_clock.ts', [
+    '// performance.now() and Date.now() and Math.random() in comments are safe',
+    'export const doc = "performance.now() Date.now() Math.random()"',
+    'export function update() {',
+    '  const a = performance.now()',
+    '  const b = Date.now()',
+    '  const c = Math.random()',
+    '  return a + b + c',
+    '}',
+    '',
+  ].join('\n'))
+}, (report) => {
+  assert.equal(report.ok, false)
+  const hits = report.issues.filter((i) => i.kind === 'nondeterministic-slice-clock')
+  assert.equal(hits.length, 3)
+  assert.ok(hits.every((h) => h.file === 'web/src/slices/bad_clock.ts'))
+  assert.deepEqual(hits.map((h) => h.call), ['performance.now', 'Date.now', 'Math.random'])
+})
+
 console.log(JSON.stringify({ ok: true, passed: results.length, cases: results }, null, 2))

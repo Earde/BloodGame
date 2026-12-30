@@ -48,7 +48,7 @@ export function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v
 }
 
-function smoothstep(edge0: number, edge1: number, x: number): number {
+export function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = clamp01((x - edge0) / (edge1 - edge0))
   return t * t * (3 - 2 * t)
 }
@@ -73,7 +73,7 @@ export function createViceCoastLut3D(size = 32): THREE.Data3DTexture {
         const sCurve = (x: number): number => {
           const lifted = x * 0.992 + 0.004
           const centered = lifted - 0.48
-          return clamp01(0.48 + centered * (1.07 - 0.14 * centered * centered * 4.0))
+          return clamp01(0.48 + centered * (1.09 - 0.16 * centered * centered * 4.0))
         }
 
         let cr = sCurve(rin)
@@ -82,20 +82,22 @@ export function createViceCoastLut3D(size = 32): THREE.Data3DTexture {
 
         const luma = 0.2126 * cr + 0.7152 * cg + 0.0722 * cb
         const shadowW = Math.pow(1 - smoothstep(0.0, 0.46, luma), 1.35)
-        const highW = smoothstep(0.40, 0.94, luma)
+        const highW = smoothstep(0.38, 0.90, luma) * (1 - 0.35 * smoothstep(0.88, 1.0, luma))
 
-        cr += -0.010 * shadowW + 0.024 * highW
-        cg += 0.004 * shadowW + 0.008 * highW
-        cb += 0.024 * shadowW - 0.018 * highW
+        cr += -0.010 * shadowW + 0.026 * highW
+        cg += 0.002 * shadowW + 0.009 * highW
+        cb += 0.018 * shadowW - 0.024 * highW
 
         const maxC = Math.max(cr, cg, cb)
         const minC = Math.min(cr, cg, cb)
         const sat = maxC - minC
-        const vib = 0.08 * (1 - sat)
+        const vib = 0.06 * (1 - sat)
         const gLuma = 0.2126 * cr + 0.7152 * cg + 0.0722 * cb
-        cr = gLuma + (cr - gLuma) * (1 + vib)
-        cg = gLuma + (cg - gLuma) * (1 + vib)
-        cb = gLuma + (cb - gLuma) * (1 + vib)
+        const blueBias = cb > Math.max(cr, cg) ? clamp01((cb - Math.max(cr, cg)) * 1.4) : 0
+        const satScale = 1 + vib - 0.10 * blueBias
+        cr = gLuma + (cr - gLuma) * satScale
+        cg = gLuma + (cg - gLuma) * satScale
+        cb = gLuma + (cb - gLuma) * satScale
 
         data[ptr++] = Math.round(clamp01(cr) * 255)
         data[ptr++] = Math.round(clamp01(cg) * 255)
@@ -118,11 +120,13 @@ export function createViceCoastLut3D(size = 32): THREE.Data3DTexture {
 }
 
 const ROUGHNESS_AOV_VERT = /* glsl */ `
-uniform mat3 uUvTransform;
-varying vec2 vAovUv;
+uniform mat3 uRoughUvTransform;
+uniform mat3 uMetalUvTransform;
+varying vec2 vRoughUv;
+varying vec2 vMetalUv;
 void main() {
-  vec3 uvTransformed = uUvTransform * vec3(uv, 1.0);
-  vAovUv = uvTransformed.xy;
+  vRoughUv = (uRoughUvTransform * vec3(uv, 1.0)).xy;
+  vMetalUv = (uMetalUvTransform * vec3(uv, 1.0)).xy;
   vec4 mvPosition = vec4(position, 1.0);
   #ifdef USE_INSTANCING
     mvPosition = instanceMatrix * mvPosition;
@@ -138,17 +142,22 @@ uniform float uHasRoughMap;
 uniform float uHasMetalMap;
 uniform sampler2D uRoughnessMap;
 uniform sampler2D uMetalnessMap;
-varying vec2 vAovUv;
+varying vec2 vRoughUv;
+varying vec2 vMetalUv;
 void main() {
   float rough = uRoughness;
   if (uHasRoughMap > 0.5) {
-    rough *= texture2D(uRoughnessMap, vAovUv).g;
+    rough *= texture2D(uRoughnessMap, vRoughUv).g;
   }
   float metal = uMetalness;
   if (uHasMetalMap > 0.5) {
-    metal *= texture2D(uMetalnessMap, vAovUv).b;
+    metal *= texture2D(uMetalnessMap, vMetalUv).b;
   }
-  gl_FragColor = vec4(clamp(rough, 0.0, 1.0), clamp(metal, 0.0, 1.0), 0.18, 1.0);
+  vec3 linearOut = pow(
+    max(vec3(clamp(rough, 0.0, 1.0), clamp(metal, 0.0, 1.0), 0.18), vec3(0.0001)),
+    vec3(2.2)
+  );
+  gl_FragColor = vec4(linearOut, 1.0);
 }
 `
 
@@ -161,32 +170,43 @@ export function createRoughnessAovMaterialCache(): {
   dummyTex.needsUpdate = true
 
   const get = (src: THREE.Material): THREE.ShaderMaterial => {
-    const existing = cache.get(src)
-    if (existing) return existing
-
     let roughness = 0.7
     let metalness = 0.0
     let roughMap: THREE.Texture | null = null
     let metalMap: THREE.Texture | null = null
-    const uvMatrix = new THREE.Matrix3()
+    const roughUvMatrix = new THREE.Matrix3()
+    const metalUvMatrix = new THREE.Matrix3()
 
     if (src instanceof THREE.MeshStandardMaterial || src instanceof THREE.MeshPhysicalMaterial) {
       roughness = src.roughness
       metalness = src.metalness
       roughMap = src.roughnessMap
       metalMap = src.metalnessMap
-      const refMap = roughMap ?? metalMap ?? src.map
-      if (refMap) {
-        refMap.updateMatrix()
-        uvMatrix.copy(refMap.matrix)
+      if (roughMap) {
+        roughMap.updateMatrix()
+        roughUvMatrix.copy(roughMap.matrix)
       }
+      if (metalMap) {
+        metalMap.updateMatrix()
+        metalUvMatrix.copy(metalMap.matrix)
+      }
+    }
+
+    const existing = cache.get(src)
+    if (existing) {
+      existing.uniforms.uRoughness.value = roughness
+      existing.uniforms.uMetalness.value = metalness
+      existing.uniforms.uRoughUvTransform.value.copy(roughUvMatrix)
+      existing.uniforms.uMetalUvTransform.value.copy(metalUvMatrix)
+      return existing
     }
 
     const mat = new THREE.ShaderMaterial({
       vertexShader: ROUGHNESS_AOV_VERT,
       fragmentShader: ROUGHNESS_AOV_FRAG,
       uniforms: {
-        uUvTransform: { value: uvMatrix },
+        uRoughUvTransform: { value: roughUvMatrix },
+        uMetalUvTransform: { value: metalUvMatrix },
         uRoughness: { value: roughness },
         uMetalness: { value: metalness },
         uHasRoughMap: { value: roughMap ? 1.0 : 0.0 },

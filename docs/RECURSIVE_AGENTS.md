@@ -1,6 +1,6 @@
-# BloodGame — Recursive Multi-Agent Tree Protocol (Loop v3.3)
+# BloodGame — Recursive Multi-Agent Tree Protocol (Loop v3.4)
 
-> **Goal:** Visual-First Studio Pipeline — keep every agent's context window sharp, focused, and high-signal. Loop v3.3 decomposes work into a bounded recursive tree (`D0 -> D1 -> D2 -> D3`) with upfront spatial art-direction planning (`Stage 1.2`), 5 disjoint visual-craft Wave B leads, strict disjoint file ownership, local verification gates before bubble-up, compact handoffs, **mandatory Stage 2.2 Dual Fresh-Context Visual Pre-Critics**, and flat fresh-context Stage 1.5 / Stage 4 Critics (**zero bar weakening:** all official Critic gates stay `>= 8.0`, min dim `>= 7`, `criticalDefects: []`).
+> **Goal:** Visual-First Studio Pipeline — keep every agent's context window sharp, focused, and high-signal. Loop v3.4 decomposes work into a bounded recursive tree (`D0 -> D1 -> D2 -> D3`) with upfront spatial art-direction planning (`Stage 1.2` incl. Sun-on-Hero shadow corridor, horizon closure, dedicated chase cam & interior clearance), 5 disjoint visual-craft Wave B leads, strict disjoint file ownership, local verification gates before bubble-up, compact handoffs, **mandatory Stage 2.2 Dual Fresh-Context Visual Pre-Critics** (incl. `heroLighting` Sun-on-Hero telemetry), and flat fresh-context Stage 1.5 / Stage 4 Critics (**zero bar weakening:** all official Critic gates stay `>= 8.0`, min dim `>= 7`, `criticalDefects: []`).
 
 Companion contracts: [ARCHITECTURE.md](ARCHITECTURE.md), [CODEBASE_MAP.json](CODEBASE_MAP.json), [CRITIC_RUBRIC.md](CRITIC_RUBRIC.md), and [../.agents/skills/bloodgame-feature-loop/SKILL.md](../.agents/skills/bloodgame-feature-loop/SKILL.md).
 
@@ -126,7 +126,7 @@ To preserve impartiality and zero confirmation bias:
 
 ```text
 You are **D1: Art Direction & Spatial Composition Planner** for BloodGame (`c:\Users\EardeBearda\source\repos\BloodGame`).
-Follow `docs/RECURSIVE_AGENTS.md` (Loop v3.3, Stage 1.2). Read-only planning role (do NOT write game code, assets, or composition roots).
+Follow `docs/RECURSIVE_AGENTS.md` (Loop v3.4, Stage 1.2). Read-only planning role (do NOT write game code, assets, or composition roots).
 
 READ FIRST:
 - `docs/references/ref-01-hero-3quarter.jpg`, `docs/references/ref-02-chase-action.jpg`, `docs/references/ref-03-street-overview.jpg`
@@ -134,11 +134,12 @@ READ FIRST:
 - Feature spec: `docs/features/<NN>-<slug>.md`
 
 DELIVERABLE (write into `docs/features/<NN>-<slug>.md` § Spatial Composition Blueprint, or return compact plan if spec is locked):
-1. **Macro Layout & Sightlines:** Road/coast/building zones, hero focal axis, foreground/midground/horizon layering, negative-space balance.
-2. **3-Shot Framing Matrix:** Exact camera targets, hero screen occupancy, horizon line, and `assertInFrame(...)` anchor bounds for `01-hero-3quarter`, `02-chase-action`, `03-street-overview`.
-3. **Playable Coastal Ensemble Plan:** Enterable buildings, street furniture clusters, palm/shrub organic variation (zero copy-paste rows), night emissive rhythm.
-4. **Collider-to-GLB Anchor Table:** Exact Blood collider dimensions/positions mapped 1:1 to GLB bounds (`minY = 0.0`, doorway clearances, curb heights).
-5. **Draw-Call Budget Plan:** Per-preset (`low <= 80`, `medium <= 120`, `high <= 150`) draw-call & material-group allocation (`<= 4-6` material groups per architectural GLB; instanced pools + merged static hardware).
+1. **Macro Layout, Sightlines & Sun-on-Hero Shadow Corridor Check:** Road/coast/building zones, hero focal axis, foreground/midground/horizon layering, negative-space balance, and Golden Hour sun azimuth verifying the hero vehicle & primary boulevard receive direct raking sunlight (never buried behind East/side building shadows).
+2. **Horizon Closure & Inland Density Plan:** Close both road ends and inland sightlines behind buildings with curving vistas, layered coastal headlands, rocky outcrops, and multi-tier palm groves (ban dead-straight corridors terminating in a bare hill/fog wall).
+3. **3-Shot Framing Matrix:** Exact camera targets, hero screen occupancy, horizon line, and `assertInFrame(...)` anchor bounds for `01-hero-3quarter`, a **dedicated trailing rear-3/4 `02-chase-action`** camera (never reusing `01-hero-3quarter`), and `03-street-overview`.
+4. **Playable Coastal Ensemble Plan:** Enterable buildings (separate tintable walls vs untinted trim/pilasters + recessed dark reflective glazing), street furniture clusters, palm/shrub organic variation (zero copy-paste rows), night emissive rhythm.
+5. **Collider-to-GLB Anchor Table:** Exact Blood collider dimensions/positions mapped 1:1 to GLB bounds (`minY = 0.0`, doorway clearances, curb heights, and **`>= 0.45 m` interior vehicle/player clearance** from stools/counters/columns).
+6. **Draw-Call Budget Plan:** Per-preset (`low <= 80`, `medium <= 120`, `high <= 150`) draw-call & material-group allocation (`<= 4-6` material groups per architectural GLB; instanced pools + merged static hardware).
 
 FORBIDDEN_PATHS:
 - All code (`sim/`, `web/src/`), assets (`assets/`), `web/tests/perf-budgets.json`, `docs/CRITIC_RUBRIC.md`, `docs/CODEBASE_MAP.json`.
@@ -206,7 +207,7 @@ Send a compact handoff (<= 25 lines) via `send_message`: STATUS, FILES, METRICS,
 ### 7.4 Stage 2.2 Mandatory Pre-Critic A — Composition, Density & Horizon (`TypeName: "research"`)
 
 ```text
-You are **Stage 2.2 Pre-Critic A: Composition, Density & Horizon** for BloodGame (Loop v3.3 — MANDATORY flat fresh-context gate BEFORE Stage 3).
+You are **Stage 2.2 Pre-Critic A: Composition, Density & Horizon** for BloodGame (Loop v3.4 — MANDATORY flat fresh-context gate BEFORE Stage 3).
 You have read-only tools and zero build history. Grade strictly side-by-side against `docs/references/*.jpg` and `docs/ART_BIBLE.md`.
 *(This gate targets PASS >= 7.5 with zero structural composition defects; it does NOT replace Stage 4 Quad Critics at >= 8.0.)*
 
@@ -215,9 +216,9 @@ INSPECT (read_file):
 - Live LookDev: `web/test-artifacts/lookdev/ref-triptych-compare.png`, `web/test-artifacts/lookdev/aov-contact-sheet.png` (`clay` + `value` + `beauty`), `web/test-artifacts/lookdev/04-night-street.png`, `web/test-artifacts/lookdev/metrics.json`
 
 CHECK:
-1. Macro framing, hero placement, sightlines, and negative-space parity vs the 3x2 `ref-triptych-compare.png`.
-2. Grounded density & coastal ensemble: zero empty road/horizon slabs, organic palm/prop variation (no copy-paste rows), `minY = 0` contact on tires/curbs/props/thresholds.
-3. Horizon layering & `metrics.json`: `referenceMetrics` deltas, `dominantColorShare`, `edgeDensity`, and **`upperBandJumpCount`** (check for hard sky/horizon banding or abrupt silhouette pops).
+1. Macro framing, hero placement, sightlines, distinct **dedicated trailing rear-3/4 `02-chase-action`** angle, and negative-space parity vs the 3x2 `ref-triptych-compare.png`.
+2. Grounded density, interior clearance (`>= 0.45 m` from stools/columns), & coastal ensemble: zero empty road/horizon slabs, organic palm/prop variation (no copy-paste rows), `minY = 0` contact on tires/curbs/props/thresholds.
+3. Horizon closure & inland backdrop (`metrics.json`): verify BOTH road ends and the inland backdrop behind buildings are framed with curving vistas/headlands/groves (never a dead-straight corridor ending in a bare hill/fog wall); check `referenceMetrics` deltas, `dominantColorShare`, `edgeDensity`, and **`upperBandJumpCount`**.
 4. Night street spatial readability (`04-night-street.png`): road corridor depth, silhouette separation, lighting rhythm without dead voids.
 
 RETURN (<= 25 lines via `send_message`):
@@ -231,7 +232,7 @@ RETURN (<= 25 lines via `send_message`):
 ### 7.5 Stage 2.2 Mandatory Pre-Critic B — Materials, Lighting & Hero Craft (`TypeName: "research"`)
 
 ```text
-You are **Stage 2.2 Pre-Critic B: Materials, Lighting & Hero Craft** for BloodGame (Loop v3.3 — MANDATORY flat fresh-context gate BEFORE Stage 3).
+You are **Stage 2.2 Pre-Critic B: Materials, Lighting & Hero Craft** for BloodGame (Loop v3.4 — MANDATORY flat fresh-context gate BEFORE Stage 3).
 You have read-only tools and zero build history. Grade strictly side-by-side against `docs/references/*.jpg`, `docs/ART_BIBLE.md`, and `docs/SHADER_COOKBOOK.md`.
 *(This gate targets PASS >= 7.5 with zero structural lighting/material defects; it does NOT replace Stage 4 Quad Critics at >= 8.0.)*
 
@@ -240,10 +241,10 @@ INSPECT (read_file):
 - Live LookDev: `web/test-artifacts/lookdev/ref-triptych-compare.png`, `web/test-artifacts/lookdev/aov-contact-sheet.png` (`beauty` + `roughness` + `value`), `web/test-artifacts/lookdev/04-night-street.png`, `web/test-artifacts/lookdev/05-closeup-car.png`, `web/test-artifacts/lookdev/06-calibration.png`, `web/test-artifacts/lookdev/metrics.json`
 
 CHECK:
-1. Hero craft (`05-closeup-car.png`): taillight cavities, brake discs/calipers, glass Fresnel, clearcoat vs matte tire/trim contrast, texture seams, shadow grounding.
-2. Calibration & lighting (`06-calibration.png`, `04-night-street.png`): chrome horizon reflection, matte 18% gray key/fill separation, cool shadows vs warm key, selective HDR bloom (`>= 1.50`), night emissive glow vs dark glass reflection contrast.
-3. Material & exposure metrics (`metrics.json`): `referenceMetrics` deltas, `colorEntropyBits`, `luminanceContrast`, **`clippedWhiteRatio`**, and **`crushedBlackRatio`** (flag blown highlights or pitch-black voids).
-4. Grounding & shading artifacts: `CSM` peter-panning/acne, `N8AO` dirty halos, flipped normals, z-fighting, flat leaf-card foliage.
+1. Hero craft (`05-closeup-car.png`): taillight cavities, brake discs/calipers, glass Fresnel, clearcoat vs matte tire/trim contrast, A-pillar/buttress seams, shadow grounding, zero daylight headlight bloom smudge.
+2. Sun-on-Hero lighting & calibration (`metrics.json` `heroLighting`, `06-calibration.png`, `04-night-street.png`): verify **`heroLighting.heroShadowBuried === false`**, readable **`hero.meanLuminance`**, positive **`hero.warmCoolDelta`**, and sunlit **`road.meanLuminance`**; chrome horizon reflection, matte 18% gray key/fill separation, cool shadows vs warm key, selective HDR bloom (`>= 1.50`), night emissive glow vs dark glass reflection contrast.
+3. Multi-material architectural tint, glazing & ORM hygiene (`aov-contact-sheet.png`): reject whole-building monochromatic `setColorAt` (walls must separate from untinted cream trim/pilasters), reject flat gray daytime windows or solid orange night slabs (require recessed dark reflective glazing over interior depth), and confirm packed ORM meshes keep scalar `roughness=1.0, metalness=1.0, color='#ffffff'`.
+4. Material/exposure metrics & shading artifacts (`metrics.json`): `referenceMetrics` deltas, `colorEntropyBits`, `luminanceContrast`, **`clippedWhiteRatio`**, **`crushedBlackRatio`**, `CSM` peter-panning/acne, `N8AO` halos, flipped normals, z-fighting, flat leaf-card foliage.
 
 RETURN (<= 25 lines via `send_message`):
 - VERDICT: PASS | FIX_FIRST

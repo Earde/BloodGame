@@ -1,9 +1,9 @@
 ---
 name: bloodgame-lookdev
-description: BloodGame's Loop v3.3 4-Layer Sequential LookDev workflow (Form/Clay -> Materials/Normal/Roughness -> Lighting/Value/Calibration/Grade -> Event-Driven VFX & Audio), 3x2 ref-triptych-compare.png, night/closeup/calibration captures, extended metrics.json diagnostics, and Mandatory Stage 2.2 Dual Fresh-Context Pre-Critics. Use during Stage 2 fast lookdev, Stage 2.2 pre-critic gating, and Stage 5 visual polish whenever iterating on lighting, materials, shaders, post-processing, or VFX.
+description: BloodGame's Loop v3.4 4-Layer Sequential LookDev workflow (Form/Clay -> Materials/Normal/Roughness -> Lighting/Value/Calibration/Grade -> Event-Driven VFX & Audio), 3x2 ref-triptych-compare.png, night/closeup/calibration captures, extended metrics.json diagnostics (incl. heroLighting Sun-on-Hero), and Mandatory Stage 2.2 Dual Fresh-Context Pre-Critics. Use during Stage 2 fast lookdev, Stage 2.2 pre-critic gating, and Stage 5 visual polish whenever iterating on lighting, materials, shaders, post-processing, or VFX.
 ---
 
-# BloodGame — 4-Layer Sequential LookDev Workflow (Loop v3.3)
+# BloodGame — 4-Layer Sequential LookDev Workflow (Loop v3.4)
 
 Stop guessing why a scene feels flat by tweaking ten knobs at once. Work strictly **bottom-up through Layers A → D** using `npm --prefix web run lookdev` (`~8s` fast capture), inspecting outputs side-by-side against `docs/references/*.jpg` via `read_file`.
 
@@ -87,13 +87,14 @@ Use `capture-lookdev.mjs` metrics as **objective sanity checks** alongside visua
 | `luminanceContrast` | Spread / contrast ratio of scene luminance (`value` pass) | Clear dynamic range: crisp sunlit highlights + legible cool shadows | Too low -> hazy/washed-out gray image (lower fog/AO haze, boost sun key vs sky fill). Too high -> crushed pitch-black shadows or clipped blown highlights (check HDRI exposure, `LUT3D`, and emissive `<= 5.0`). |
 | `clippedWhiteRatio` | Fraction of pixels blown to near-white highlight clipping | Low share matching `referenceMetrics` (small crisp glints only) | Elevated -> blown sky, overexposed HDRI/sun key, or emissive `> 5.0` flooding bloom. Lower exposure, clamp emissives, verify `luminanceThreshold >= 1.50`. |
 | `crushedBlackRatio` | Fraction of pixels crushed to near-black shadow clipping | Low share matching `referenceMetrics` (deep dark crevices only) | Elevated -> unlit pitch-black shadows, pure-black dielectric albedo, or aggressive `LUT3D` toe. Raise cool sky/IBL fill and keep albedo in sRGB `50–200`. |
+| `heroLighting` | Projected screen-rect lighting stats over the hero car & surrounding road in `01-golden-hero.png` — albedo-independent `clayHero`/`clayRoad` plus `beautyHero`/`beautyRoad` (`meanLuminance`, `highlightRatio`, `shadowRatio`, `warmCoolDelta`, `heroShadowBuried`) | `heroShadowBuried: false` (`clayHero.meanLuminance >= 0.40`, `clayHero.warmCoolDelta >= -0.04`) | `heroShadowBuried: true` (`clayHero.meanLuminance < 0.40` or `clayHero.warmCoolDelta < -0.04`) -> building shadow is burying the hero car. Adjust Golden Hour sun azimuth/elevation or building siting in Stage 1.2/2. |
 | `upperBandJumpCount` | Abrupt luminance/color discontinuities across upper sky/horizon rows | Minimal, matching natural clouds/horizon silhouettes | Elevated -> hard sky-gradient banding, clipped skybox seam, z-fighting skyline, or bare flat horizon edge. Smooth sky shader/dithering and add midground horizon dressing. |
 
-## Mandatory Stage 2.2 Dual Fresh-Context Pre-Critics (Loop v3.3)
+## Mandatory Stage 2.2 Dual Fresh-Context Pre-Critics (Loop v3.4)
 
 Before Stage 3, `D0` **MUST** spawn **two brand-new flat `TypeName: "research"` Pre-Critics** in parallel (prompt templates in `docs/RECURSIVE_AGENTS.md` §7.4–7.5):
-- **`Pre-Critic A: Composition, Density & Horizon`** — inspects `ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, and `metrics.json` (`referenceMetrics`, `upperBandJumpCount`).
-- **`Pre-Critic B: Materials, Lighting & Hero Craft`** — inspects `ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, `05-closeup-car.png`, `06-calibration.png`, and `metrics.json` (`referenceMetrics`, `clippedWhiteRatio`, `crushedBlackRatio`).
+- **`Pre-Critic A: Composition, Density & Horizon`** — inspects `ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, and `metrics.json` (`referenceMetrics`, `upperBandJumpCount`), incl. horizon closure & dedicated trailing `02-chase-action` framing.
+- **`Pre-Critic B: Materials, Lighting & Hero Craft`** — inspects `ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, `05-closeup-car.png`, `06-calibration.png`, and `metrics.json` (`referenceMetrics`, **`heroLighting`**, `clippedWhiteRatio`, `crushedBlackRatio`), incl. multi-material architectural tint separation, glazing depth, and packed ORM scalar guards.
 
 **Gate:** Both must return **`PASS >= 7.5`** with **zero structural composition or lighting/material defects** (max **2 fast ~8s LookDev micro-loops**). *(Stage 2.2 never replaces the flat Stage 4 Quad Critics, whose unchanged `docs/CRITIC_RUBRIC.md` bar is `averageScore >= 8.0`, min dim `>= 7`, `criticalDefects: []`.)*
 

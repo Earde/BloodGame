@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { SliceContext } from './slice'
 
 export interface MeshPoolOptions {
   castShadow?: boolean
@@ -63,6 +64,113 @@ export function extractGltfPools(
     unused.dispose()
   }
   return pools
+}
+
+export function collectMaterialTextures(
+  mat: THREE.Material,
+  maxAniso: number,
+  out: THREE.Texture[],
+): void {
+  const m = mat as THREE.MeshStandardMaterial
+  const texList: Array<THREE.Texture | null | undefined> = [
+    m.map,
+    m.normalMap,
+    m.roughnessMap,
+    m.metalnessMap,
+    m.aoMap,
+    m.emissiveMap,
+    m.alphaMap,
+  ]
+  const aniso = Math.min(8, Math.max(1, maxAniso))
+  for (const t of texList) {
+    if (!t) continue
+    t.anisotropy = aniso
+    t.needsUpdate = true
+    if (!out.includes(t)) out.push(t)
+  }
+}
+
+export function composeInstanceMatrix(
+  buf: Float32Array,
+  offset: number,
+  pos: THREE.Vector3,
+  euler: THREE.Euler,
+  quat: THREE.Quaternion,
+  scale: THREE.Vector3,
+  mat: THREE.Matrix4,
+): THREE.Matrix4 {
+  pos.set(buf[offset + 1], buf[offset + 2], buf[offset + 3])
+  euler.set(buf[offset + 5], buf[offset + 4], buf[offset + 6], 'YXZ')
+  quat.setFromEuler(euler)
+  scale.set(buf[offset + 7], buf[offset + 8], buf[offset + 9])
+  return mat.compose(pos, quat, scale)
+}
+
+export interface SingleMeshPoolResult {
+  pool: THREE.InstancedMesh
+  material: THREE.Material
+}
+
+export function extractSingleMeshPool(
+  gltfScene: THREE.Object3D,
+  expectedName: string,
+  cap: number,
+  castShadow: boolean,
+  ctx: SliceContext,
+  trackedTextures: THREE.Texture[],
+  ownedMaterials: THREE.Material[],
+): SingleMeshPoolResult {
+  gltfScene.updateMatrixWorld(true)
+  let sourceMesh: THREE.Mesh | null = null
+  const extraGeos: THREE.BufferGeometry[] = []
+  const extraMats: THREE.Material[] = []
+
+  gltfScene.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return
+    if (!sourceMesh && (obj.name === expectedName || obj.name.startsWith(expectedName))) {
+      sourceMesh = obj
+      return
+    }
+    extraGeos.push(obj.geometry)
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
+    for (const m of mats) extraMats.push(m)
+  })
+
+  if (!sourceMesh) {
+    gltfScene.traverse((obj) => {
+      if (!sourceMesh && obj instanceof THREE.Mesh) sourceMesh = obj
+    })
+  }
+  if (!sourceMesh) {
+    throw new Error(`Missing mesh '${expectedName}' in GLTF scene`)
+  }
+
+  const mesh = sourceMesh as THREE.Mesh
+  const geo = mesh.geometry.clone()
+  geo.applyMatrix4(mesh.matrixWorld)
+  mesh.geometry.dispose()
+
+  const rawMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material
+  const hasVertexColors = Boolean(geo.getAttribute('color'))
+  if (rawMat instanceof THREE.MeshStandardMaterial) {
+    rawMat.vertexColors = hasVertexColors
+    rawMat.envMapIntensity = Math.min(rawMat.envMapIntensity ?? 1.0, 0.85)
+    collectMaterialTextures(rawMat, ctx.maxAniso, trackedTextures)
+  }
+  ctx.setupMaterial(rawMat)
+  ownedMaterials.push(rawMat)
+
+  for (const g of extraGeos) g.dispose()
+  for (const m of extraMats) {
+    if (m !== rawMat) m.dispose()
+  }
+
+  const pool = createMeshPool(geo, rawMat, cap, {
+    castShadow,
+    receiveShadow: true,
+    scene: ctx.scene,
+  })
+  return { pool, material: rawMat }
 }
 
 export function disposeGltfScene(root: THREE.Object3D): void {

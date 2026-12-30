@@ -2,7 +2,7 @@
 
 - **Slug:** `<nn-feature-slug>`
 - **Status:** `Draft | In Build | In Critic Review | Approved`
-- **Owner Loop:** `.agents/skills/bloodgame-feature-loop/SKILL.md` (Loop v3.3)
+- **Owner Loop:** `.agents/skills/bloodgame-feature-loop/SKILL.md` (Loop v3.4)
 
 ## 1. Player Fantasy & Goal
 What should the player **feel**, **see**, and **do**? Why is this deeply interactive, fun, and unmistakably GTA-style Stylized PBR rather than generic or static?
@@ -22,22 +22,25 @@ What should the player **feel**, **see**, and **do**? Why is this deeply interac
   - `assets/scripts/build_all_assets.py`:
 - **New shared primitive (only if none exists):** justify why it belongs in `sim/core/`, `web/src/engine/`, or `assets/scripts/lib/`.
 
-## 1.3. Visual Composition, Density & Color Script Blueprint (Loop v3.3)
+## 1.3. Visual Composition, Density & Color Script Blueprint (Loop v3.4)
 
+- **Sun-on-Hero Azimuth & Shadow Corridor Check:** `<Golden Hour sun azimuth/elevation + confirmation that hero vehicle & boulevard sit in direct raking sunlight, not behind building shadows; target heroLighting.heroShadowBuried === false>`
+- **Horizon Closure & Inland Density Plan:** `<How BOTH road ends and inland backdrop behind buildings close with curving vistas/headlands/groves — zero bare mounds or blunt fog walls>`
+- **Multi-Material Tint & Glazing Depth Check:** `<Tintable wall submeshes separated from untinted cream/stone trim & pilasters; recessed dark reflective glazing over interior depth; packed ORM scalar guards>`
 - **3-Shot Matrix (matched directly against `docs/references/ref-01..03`):**
   | Shot | Reference Match | Camera Angle & Framing (`assertInFrame`) | Hero Focus & Value Separation | Key Sky / Time-of-Day Cue |
   | --- | --- | --- | --- | --- |
   | `01-hero-3quarter` | `ref-01-hero-3quarter.jpg` | Front 3/4, low-hero horizon | Clearcoat hero vs matte asphalt + warm-key / cool-fill | Golden Hour |
-  | `02-closeup-detail` | `ref-02-chase-action.jpg` | Rear 3/4 / close prop detail | PBR separation, selective bloom, VFX, grounded contact AO | Golden Hour / Dusk |
-  | `03-overview` | `ref-03-street-overview.jpg` | Elevated intersection / coast | Full sightline density, zero bare aprons or blunt fog cutoffs | Golden Hour |
+  | `02-chase-action` | `ref-02-chase-action.jpg` | **Dedicated trailing rear 3/4** (distinct from `01-hero-3quarter`) | PBR separation, selective bloom, VFX, grounded contact AO | Golden Hour / Dusk |
+  | `03-overview` | `ref-03-street-overview.jpg` | Elevated intersection / coast | Full sightline density, closed horizon, zero bare aprons | Golden Hour |
 - **Macro-Meso-Micro Density Plan (Playable Coastal Ensemble):**
   - *Macro (horizon & silhouettes):* Enterable buildings, open-air colonnades/pavilions/piers/kiosks, layered cliffs/dunes, multi-tier palms.
   - *Meso (street/corridor rhythm):* Stepped planters, pergolas, glowing streetlamps, crosswalks, curbs, coastal props.
   - *Micro (surface & foreground):* Asphalt weathering, tire wear tracks, contact AO, foliage wind sway, feathered VFX pools.
 - **Collider-to-GLB Spatial Anchor Table (1:1 parity — zero split offsets):**
-  | Entity / Asset | Blood AABB / Doorway / Resting Angle | Rendered GLB Bounds & Origin (`minY`) | Verified Parity |
-  | --- | --- | --- | --- |
-  | `<example_prop>` | `<cx, cy, cz, hx, hy, hz, yaw>` | `<matching bounds, minY=0.0>` | `[ ] 1:1` |
+  | Entity / Asset | Blood AABB / Doorway / Resting Angle | Rendered GLB Bounds & Origin (`minY`) | Interior Clearance (`>= 0.45 m`) | Verified Parity |
+  | --- | --- | --- | --- | --- |
+  | `<example_prop>` | `<cx, cy, cz, hx, hy, hz, yaw>` | `<matching bounds, minY=0.0>` | `<N/A or min m>` | `[ ] 1:1` |
 - **Draw-Call Budget Plan (`low <= 80`, `medium <= 120`, `high <= 150`):**
   | Layer / Slice | Est. Draw Calls (`med`) | Instancing / Batching Strategy |
   | --- | --- | --- |

@@ -1,9 +1,9 @@
 ---
 name: bloodgame-art-asset
-description: Reproducible Loop v3.3 Top-1% Stylized PBR 3D asset, PBR texture & HDRI pipeline for BloodGame (Poly Haven API manifest, modular Blender 5.3 builders, material-merging draw-call discipline, Blender QA sanity checks, foliage spherical normals, enterable architecture, per-asset --only/--asset fast iteration, and hard Stage 1.5 6-tile dual-lighting + close-up HDRI Studio Turntable Critic gate). Use whenever sourcing, importing, normalizing, texturing, or budgeting .glb, HDRI, or PBR texture assets.
+description: Reproducible Loop v3.4 Top-1% Stylized PBR 3D asset, PBR texture & HDRI pipeline for BloodGame (Poly Haven API manifest, modular Blender 5.3 builders, material-merging draw-call discipline, multi-material tint & glazing depth separation, packed ORM scalar guard, Blender QA sanity checks, foliage spherical normals, enterable architecture w/ >= 0.45m clearance, per-asset --only/--asset fast iteration, and hard Stage 1.5 6-tile dual-lighting + close-up HDRI Studio Turntable Critic gate). Use whenever sourcing, importing, normalizing, texturing, or budgeting .glb, HDRI, or PBR texture assets.
 ---
 
-# BloodGame — Loop v3.3 Stylized PBR Asset & HDRI Pipeline
+# BloodGame — Loop v3.4 Stylized PBR Asset & HDRI Pipeline
 
 Read `docs/ART_BIBLE.md`, `docs/SHADER_COOKBOOK.md`, `docs/LIVING_WORLD.md`, `docs/references/`, and `docs/PERFORMANCE_BUDGETS.md` **before** sourcing or building any asset.
 
@@ -57,7 +57,9 @@ Every unique material slot on a mesh costs an extra WebGL2 draw call per instanc
 - **Enterable Architecture Requirements (`docs/LIVING_WORLD.md`):** Zero fake unenterable buildings ever. Every building `.glb` must have:
   - An **open, real interior shell** (inner walls, floor, ceiling, window openings with proper thickness — no hollow single-sided facades).
   - **Separate openable/breakable door meshes** hinged and sized flush inside the doorway opening (never welded into the wall mesh).
-  - **Interior furniture / storytelling props** visible through windows and playable upon entry.
+  - **Separate tintable wall vs untinted trim/pilaster/awning slots** (never apply whole-building monochromatic `setColorAt`), plus **recessed dark reflective glazing over real interior depth** (never flat gray daytime stickers or solid orange night slabs).
+  - **Packed ORM scalar guard:** meshes with packed `roughnessMap`/`metalnessMap` must keep TS scalar overrides at `roughness = 1.0`, `metalness = 1.0`, `color = '#ffffff'`.
+  - **Interior furniture / storytelling props** visible through windows and playable upon entry, maintaining **`>= 0.45 m` clearance** along drive-in/walkable lanes.
 
 ## 3. Asset Budget Gate (`assets/asset-budgets.json`)
 

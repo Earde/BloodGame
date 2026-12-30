@@ -12,6 +12,7 @@ const SMOOTHSTEP_NUM_RE = /\bsmoothstep\s*\(\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*,\s*
 const POW_CALL_RE = /(?<![.\w])pow\s*\(/g
 const CELL_HASH_RE = /fract\s*\(\s*sin\s*\(\s*dot\s*\(/
 const OCEAN_WATER_MARKER_RE = /ocean|water|vOceanNormal|uFoamWidth|shoreMask/i
+const SLICE_CLOCK_RE = /\b(performance\.now|Date\.now|Math\.random)\s*\(/g
 const CONTROL_KEYWORDS = new Set(['if', 'for', 'while', 'switch', 'catch', 'with'])
 const CSM_TOKEN_RE = /[{}]|(?<!\bfunction\s+)(?<![.\w])(chainOnBeforeCompile|applyMacroVariationPatch|applyAlbedoLiftPatch|(?:csm\.)?setupMaterial)\s*\(\s*([A-Za-z_]\w*)(?=\s*[,)])/g
 
@@ -386,6 +387,22 @@ export function runResourceChecks(repoRoot = DEFAULT_REPO_ROOT) {
     }
 
     auditCsmChainOrder(src, rel, issues)
+
+    if (rel.startsWith('web/src/slices/')) {
+      const masked = maskCommentsAndStrings(src)
+      SLICE_CLOCK_RE.lastIndex = 0
+      let cm2
+      while ((cm2 = SLICE_CLOCK_RE.exec(masked)) !== null) {
+        const line = lineOfOffset(src, cm2.index)
+        issues.push({
+          kind: 'nondeterministic-slice-clock',
+          file: rel,
+          line,
+          call: cm2[1],
+          message: `Non-deterministic call '${cm2[1]}()' in ${rel}:${line}; drive slice animation from Blood telemetry.tick * 0.016`,
+        })
+      }
+    }
   }
 
   return {

@@ -1,4 +1,4 @@
-# BloodGame — Independent Fresh-Context Quad-Critic Rubric (Loop v3.1)
+# BloodGame — Independent Fresh-Context Quad-Critic Rubric (Loop v3.4)
 
 > **HARD RULE — ZERO SELF-GRADING:** The agent that implemented a feature may **NEVER** approve its own work or declare a feature "done." After `pwsh -File verify.ps1` exits `0`, it MUST invoke **four fresh-context read-only subagents** (`TypeName: "research"`) in parallel with zero-overlap charters:
 > 1. **Visual Director Critic**
@@ -57,7 +57,7 @@ If **any** Critic returns `FAIL`, the feature enters the **Polish Loop** (max 3 
 **Inputs (MUST read ALL 3 reference images FIRST via `read_file` before scoring):**
 - `docs/references/ref-01-hero-3quarter.jpg`, `ref-02-chase-action.jpg`, `ref-03-street-overview.jpg`
 - `docs/ART_BIBLE.md`, `docs/features/<slug>.md`
-- `web/test-artifacts/lookdev/aov-contact-sheet.png`, `05-calibration.png`, `metrics.json`
+- `web/test-artifacts/lookdev/ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, `05-closeup-car.png`, `06-calibration.png`, `metrics.json` (`referenceMetrics`, `heroLighting`)
 - ALL `web/test-artifacts/turntables/*.png`
 - ALL gameplay PNGs: solo (`01`..`04`), P2P (`p2p-01`..`p2p-05`), scenarios (`01`..`04` + `05-baseline-compare.png` if present)
 
@@ -166,7 +166,7 @@ Each Critic MUST return **strict JSON** (no polite hedging, no hand-waving):
 
 ### Visual Director Critic (`TypeName: "research"`, `Role: "Visual Director Critic"`)
 > You are an independent senior Art Director & Visual QA Critic for BloodGame. Do NOT modify files. Be ruthless — NEVER grade on a curve or say "good for a browser game."
-> FIRST read ALL 3 reference renders (`docs/references/ref-01-hero-3quarter.jpg`, `ref-02-chase-action.jpg`, `ref-03-street-overview.jpg`), then `docs/ART_BIBLE.md`, `docs/CRITIC_RUBRIC.md`, `docs/features/<slug>.md`, LookDev artifacts (`web/test-artifacts/lookdev/aov-contact-sheet.png`, `05-calibration.png`, `metrics.json`), ALL `web/test-artifacts/turntables/*.png`, and ALL solo/P2P/scenario PNGs.
+> FIRST read ALL 3 reference renders (`docs/references/ref-01-hero-3quarter.jpg`, `ref-02-chase-action.jpg`, `ref-03-street-overview.jpg`), then `docs/ART_BIBLE.md`, `docs/CRITIC_RUBRIC.md`, `docs/features/<slug>.md`, LookDev artifacts (`web/test-artifacts/lookdev/ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, `05-closeup-car.png`, `06-calibration.png`, `metrics.json` incl. `referenceMetrics` & `heroLighting`), ALL `web/test-artifacts/turntables/*.png`, and ALL solo/P2P/scenario PNGs.
 > Score strictly against `docs/references/` (8 = matches refs at 60 FPS). Pass requires `averageScore >= 8.0`, no dimension `< 7`, `criticalDefects: []`. Return ONLY the strict JSON verdict object defined in `docs/CRITIC_RUBRIC.md`.
 
 ### Gameplay, P2P & Performance Critic (`TypeName: "research"`, `Role: "Gameplay P2P Perf Critic"`)

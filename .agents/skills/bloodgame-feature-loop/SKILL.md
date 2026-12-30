@@ -1,9 +1,9 @@
 ---
 name: bloodgame-feature-loop
-description: End-to-end Loop v3.3 Visual-First Studio feature delivery and polish loop for BloodGame (Stages 1 -> 1.2 -> 1.5 -> 2 -> 2.2 -> 2.5 -> 3 -> 4 -> 5: Spec + Reuse-First Audit -> Art Direction & Spatial Composition Blueprint -> Recursive Asset Leads & 6-Tile Dual-Lighting Turntable Critic -> Wave A Sim + 5-Lead Visual Wave B -> Mandatory Stage 2.2 Dual Visual Pre-Critics -> Scenario & P2P Lead w/ assertInFrame -> 14-Step Technical Gate incl. test-verify-resources.mjs & static GLSL safety -> Flat Fresh-Context Quad Critics -> Max-3-Round Polish Loop). Use whenever building, upgrading, or polishing any gameplay, rendering, asset, HUD, audio, or multiplayer feature in BloodGame.
+description: End-to-end Loop v3.4 Visual-First Studio feature delivery and polish loop for BloodGame (Stages 1 -> 1.2 -> 1.5 -> 2 -> 2.2 -> 2.5 -> 3 -> 4 -> 5: Spec + Reuse-First Audit -> Sun-on-Hero/Horizon/Clearance Blueprint -> Recursive Asset Leads & 6-Tile Dual-Lighting Turntable Critic w/ Multi-Mat Tint & ORM Guards -> Wave A Sim + 5-Lead Visual Wave B -> Mandatory Stage 2.2 Dual Visual Pre-Critics w/ heroLighting -> Scenario & P2P Lead w/ assertInFrame -> 14-Step Technical Gate incl. nondeterministic-slice-clock -> Flat Fresh-Context Quad Critics -> Max-3-Round Polish Loop). Use whenever building, upgrading, or polishing any gameplay, rendering, asset, HUD, audio, or multiplayer feature in BloodGame.
 ---
 
-# BloodGame — Loop v3.3: Visual-First Studio Feature Loop
+# BloodGame — Loop v3.4: Visual-First Studio Feature Loop
 
 Follow these stages in exact order: **`1 -> 1.2 -> 1.5 -> 2 -> 2.2 -> 2.5 -> 3 -> 4 -> 5`**, using the **`D0 -> D1 -> D2 -> D3` recursive delegation protocol** in `docs/RECURSIVE_AGENTS.md` (max depth `3`; **Never-Fill-Context Rule:** any node owning `>= 2` independent assets, `>= 2` independent slices/files, or `> ~200` SLOC across distinct concerns spawns parallel `TypeName: "self"` children with disjoint `OWNED_PATHS`/`FORBIDDEN_PATHS` and compact `<= 25`-line handoffs).
 
@@ -21,10 +21,10 @@ Follow these stages in exact order: **`1 -> 1.2 -> 1.5 -> 2 -> 2.2 -> 2.5 -> 3 -
 
 ## Stage 1.2 — Art Direction & Spatial Composition Blueprint (`D1` Planner)
 Spawn **`D1: Art Direction & Spatial Composition Planner`** (`docs/RECURSIVE_AGENTS.md` §7.1) before building assets or scene code to lock:
-- Macro layout, focal sightlines, and foreground/midground/horizon layering.
-- 3-shot framing matrix (`01-hero-3quarter`, `02-chase-action`, `03-street-overview`) with `assertInFrame(...)` anchor targets.
-- Playable Coastal Ensemble plan (enterable buildings, street furniture clusters, organic palm/shrub variation, night emissive rhythm).
-- Collider-to-GLB anchor table (1:1 Blood collider bounds ↔ GLB dimensions, `minY = 0.0`, doorway clearances).
+- Macro layout, focal sightlines, foreground/midground/horizon layering, **Horizon Closure & inland density** (no dead-straight road ending in a bare hill/fog wall), and **Sun-on-Hero azimuth check** (direct raking golden sunlight on hero vehicle & boulevard).
+- 3-shot framing matrix (`01-hero-3quarter`, **dedicated trailing rear-3/4 `02-chase-action`**, `03-street-overview`) with `assertInFrame(...)` anchor targets.
+- Playable Coastal Ensemble plan (enterable buildings with separate tintable walls vs untinted trim/pilasters & recessed glazing, street furniture clusters, organic palm/shrub variation, night emissive rhythm).
+- Collider-to-GLB anchor table (1:1 Blood collider bounds ↔ GLB dimensions, `minY = 0.0`, doorway clearances, **`>= 0.45 m` interior vehicle/player clearance** from stools/columns).
 - Per-preset draw-call budget plan (`low <= 80`, `medium <= 120`, `high <= 150`; `<= 4–6` material groups per architectural GLB).
 
 ## Stage 1.5 — Recursive Asset Leads & Hard 6-Tile Dual-Lighting Turntable Critic
@@ -32,7 +32,7 @@ Spawn **`D1: Art Direction & Spatial Composition Planner`** (`docs/RECURSIVE_AGE
 2. Declare CC0/CC-BY models, HDRIs, and PBR textures in `assets/manifest.json` and fetch via `node assets/scripts/fetch_cc0_assets.mjs`.
 3. Delegate modular Blender 5.3 slice builders **recursively** (`D0 -> D1 Asset Domain Leads -> D2/D3 single-asset micro-specialists`, `TypeName: "self"`):
    - Each `D1` Asset Domain Lead fans out to disjoint `D2`/`D3` leaf specialists owning **1 asset** inside `assets/scripts/slices/<name>/` and reusing `assets/scripts/lib/{blender_utils,pbr_materials}.py`.
-   - Enforce material-merging draw-call discipline (`<= 4–6` material groups per architectural GLB; static hardware baked/joined into existing slots for `0` extra draw calls).
+   - Enforce material-merging draw-call discipline (`<= 4–6` material groups per architectural GLB; static hardware baked/joined into existing slots for `0` extra draw calls), **separate tintable wall submeshes from untinted trim/pilasters/awnings** (ban whole-building monochromatic `setColorAt`), and **recessed dark reflective glazing over real interior depth**.
    - Leaves run `--only <file.glb>` and `verify-assets.mjs --asset <file.glb>`; `D1` Leads run 6-tile `verify-turntable.mjs --asset <list>` and inspect all 6 tiles (`front34`, `side`, `rear34`, `closeup`, `night`, `top34`).
    - `D0` Integrator registers 1-line entries in `assets/scripts/build_all_assets.py` `BUILDERS` dict once after all child agents return.
 4. Run full `node web/tests/verify-assets.mjs`, `npm --prefix web run build`, and 6-tile `node web/tests/verify-turntable.mjs`.
@@ -59,9 +59,9 @@ Read `.agents/skills/bloodgame-lookdev/SKILL.md`, `docs/SHADER_COOKBOOK.md`, and
    - Run `node web/tests/verify-resources.mjs && node web/tests/test-verify-resources.mjs && npm --prefix web run typecheck && npm --prefix web run build && npm --prefix web run lookdev`.
 
 ## Stage 2.2 — MANDATORY Dual Fresh-Context Visual Pre-Critics (Before Stage 3!)
-`D0` spawns **both** flat fresh-context `TypeName: "research"` Pre-Critics in parallel (`docs/RECURSIVE_AGENTS.md` §7.4–7.5) inspecting `ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, `05-closeup-car.png`, `06-calibration.png`, and `metrics.json` (`referenceMetrics`, `clippedWhiteRatio`, `crushedBlackRatio`, `upperBandJumpCount`):
-- **`Pre-Critic A: Composition, Density & Horizon`**
-- **`Pre-Critic B: Materials, Lighting & Hero Craft`**
+`D0` spawns **both** flat fresh-context `TypeName: "research"` Pre-Critics in parallel (`docs/RECURSIVE_AGENTS.md` §7.4–7.5) inspecting `ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, `05-closeup-car.png`, `06-calibration.png`, and `metrics.json` (`referenceMetrics`, **`heroLighting`**, `clippedWhiteRatio`, `crushedBlackRatio`, `upperBandJumpCount`):
+- **`Pre-Critic A: Composition, Density & Horizon`** — checks closed horizon/inland backdrop, distinct trailing `02-chase-action`, and interior clearance.
+- **`Pre-Critic B: Materials, Lighting & Hero Craft`** — checks **`heroLighting.heroShadowBuried === false`**, multi-material tint & glazing separation, packed ORM scalar guards, and hero close-up craft.
 
 **Exit rule:** Both must return **`PASS >= 7.5`** with **zero structural composition or lighting/material defects** before Stage 2.5/3. If either returns `FIX_FIRST`, route fixes to the owning Wave B lead(s) and re-run up to **2 fast ~8s LookDev micro-loops** with fresh Pre-Critics. *(Stage 2.2 accelerates convergence; it NEVER replaces the Stage 4 Quad Critics.)*
 
@@ -77,7 +77,7 @@ Run the single fail-fast verification pipeline from the repo root:
 pwsh -File verify.ps1
 ```
 
-Must exit `0` across **all 14 steps** (incl. Step 1 `verify-architecture.mjs` + `test-verify-architecture.mjs`, Step 5 `verify-resources.mjs` + **`test-verify-resources.mjs` & static GLSL safety**, Step 7 `blood lint` + `--dead`, Step 11 6-tile `verify-turntable.mjs`, and Step 14 `verify-scenarios.mjs` w/ `assertInFrame`). **Never** weaken budgets, delete/skip tests, add `@ts-ignore`, or silence lints.
+Must exit `0` across **all 14 steps** (incl. Step 1 `verify-architecture.mjs` + `test-verify-architecture.mjs`, Step 5 `verify-resources.mjs` + **`test-verify-resources.mjs` & static GLSL/`nondeterministic-slice-clock` safety**, Step 7 `blood lint` + `--dead`, Step 11 6-tile `verify-turntable.mjs`, and Step 14 `verify-scenarios.mjs` w/ `assertInFrame`). **Never** weaken budgets, delete/skip tests, add `@ts-ignore`, or silence lints.
 
 ## Stage 4 — Independent Flat Fresh-Context QUAD Critics (Zero Overlap)
 Set spec status to `In Critic Review`. Follow `docs/CRITIC_RUBRIC.md` §8 and `docs/RECURSIVE_AGENTS.md` §6: `D0` invokes **four brand-new flat fresh-context subagents in parallel** (`TypeName: "research"`, zero build history, never nested under a `D1` Lead):

@@ -1,16 +1,39 @@
 import * as THREE from 'three'
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { FLAG_BRAKING } from '../../engine/abi'
-import { createMeshPool, disposeGltfScene, extractGltfPools, flushMeshPools } from '../../engine/pool'
+import { composeInstanceMatrix, createMeshPool, disposeGltfScene, extractGltfPools, flushMeshPools } from '../../engine/pool'
 import type { QualityTier } from '../../engine/renderer-core'
+import { smoothstep } from '../../engine/shader-utils'
 import type { AtmosphereState, InstanceHandler, RenderSlice, SliceContext } from '../../engine/slice'
 import { MESH_CAR } from '../world-abi'
 
 const CAP_CAR = 32
 
-function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)))
-  return t * t * (3 - 2 * t)
+function createCarShadowProxyGeometry(): THREE.BufferGeometry {
+  // Watertight low-poly Italian spider hull (36 tris) inset inside sports_car.glb [-Z forward].
+  const profile: ReadonlyArray<readonly [number, number]> = [
+    [-2.14, 0.22], [-2.18, 0.48], [-1.55, 0.72], [-0.98, 1.06], [-0.42, 1.14],
+    [0.28, 1.02], [1.22, 0.90], [2.08, 0.84], [2.14, 0.38], [1.75, 0.22],
+  ]
+  const n = profile.length
+  const hw = 0.89
+  const positions: number[] = []
+  const indices: number[] = []
+  for (let i = 0; i < n; i++) positions.push(-hw, profile[i][1], profile[i][0])
+  for (let i = 0; i < n; i++) positions.push(hw, profile[i][1], profile[i][0])
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n
+    indices.push(i, j, n + j, i, n + j, n + i)
+  }
+  for (let i = 1; i < n - 1; i++) {
+    indices.push(0, i + 1, i)
+    indices.push(n, n + i, n + i + 1)
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geo.setIndex(indices)
+  geo.computeVertexNormals()
+  return geo
 }
 
 function createContactShadowTextureFromAo(aoTex: THREE.Texture): THREE.CanvasTexture {
@@ -64,20 +87,21 @@ varying vec2 vUv;
 varying vec3 vWp;
 void main() {
   float trackMask = (1.0 - smoothstep(23.0, 24.2, abs(vWp.x))) * (1.0 - smoothstep(88.5, 90.5, abs(vWp.z)));
-  float fwd = smoothstep(0.0, 0.06, vUv.y) * pow(max(0.0001, 1.0 - vUv.y), 1.15) * (1.0 - smoothstep(0.52, 1.0, vUv.y));
-  float cL = mix(0.33, 0.22, vUv.y);
-  float cR = mix(0.67, 0.78, vUv.y);
-  float w = 0.105 + vUv.y * 0.28;
+  float fwd = smoothstep(0.0, 0.08, vUv.y) * pow(max(0.0001, 1.0 - vUv.y), 1.45) * (1.0 - smoothstep(0.62, 0.98, vUv.y));
+  float sideFade = smoothstep(0.0, 0.18, vUv.x) * (1.0 - smoothstep(0.82, 1.0, vUv.x));
+  float cL = mix(0.37, 0.22, vUv.y);
+  float cR = mix(0.63, 0.78, vUv.y);
+  float w = 0.12 + vUv.y * 0.28;
   float dL = (vUv.x - cL) / w;
   float dR = (vUv.x - cR) / w;
-  float dC = (vUv.x - 0.50) / (0.18 + vUv.y * 0.24);
+  float dC = (vUv.x - 0.50) / (0.20 + vUv.y * 0.28);
   float bL = exp(-dL * dL);
   float bR = exp(-dR * dR);
-  float centerFill = exp(-dC * dC) * 0.36;
-  float beam = min(1.0, bL + bR + centerFill);
-  float centerWarm = smoothstep(0.0, 0.42, beam);
-  vec3 col = mix(vec3(1.0, 0.89, 0.68), vec3(1.0, 0.97, 0.90), centerWarm);
-  float alpha = beam * fwd * trackMask * uOpacity * 0.44;
+  float centerFill = exp(-dC * dC) * 0.22;
+  float beam = 1.0 - exp(-(bL * 0.85 + bR * 0.85 + centerFill));
+  float centerWarm = smoothstep(0.0, 0.50, beam);
+  vec3 col = mix(vec3(1.0, 0.85, 0.62), vec3(1.0, 0.95, 0.84), centerWarm);
+  float alpha = beam * fwd * sideFade * trackMask * uOpacity * 0.36;
   gl_FragColor = vec4(col * alpha, alpha);
 }
 `
@@ -103,19 +127,21 @@ export async function createVehicleSlice(
     envMapIntensity: 0.58,
   })
   const carGlassMat = new THREE.MeshPhysicalMaterial({
-    color: '#26364a',
-    roughness: 0.045,
-    metalness: 0.68,
+    color: '#182330',
+    roughness: 0.06,
+    metalness: 0.25,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
-    envMapIntensity: 1.55,
+    clearcoatRoughness: 0.02,
+    envMapIntensity: 1.45,
+    opacity: 0.88,
+    transparent: true,
     side: THREE.DoubleSide,
   })
   const carTiresMat = new THREE.MeshStandardMaterial({
-    color: '#23272f',
-    roughness: 0.90,
+    color: '#2a2e36',
+    roughness: 0.88,
     metalness: 0.0,
-    envMapIntensity: 0.14,
+    envMapIntensity: 0.16,
   })
   const carRimsMat = new THREE.MeshStandardMaterial({
     color: '#a2aab8',
@@ -129,8 +155,13 @@ export async function createVehicleSlice(
     metalness: 0.25,
     envMapIntensity: 0.35,
   })
-  const carHeadlightMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(3.0, 2.65, 1.9),
+  const carHeadlightMat = new THREE.MeshStandardMaterial({
+    color: '#d8dee8',
+    emissive: new THREE.Color('#ffda9e'),
+    emissiveIntensity: 0.0,
+    roughness: 0.12,
+    metalness: 0.28,
+    envMapIntensity: 0.9,
     side: THREE.DoubleSide,
     toneMapped: false,
   })
@@ -145,6 +176,7 @@ export async function createVehicleSlice(
   setupMaterial(carTiresMat)
   setupMaterial(carRimsMat)
   setupMaterial(carTrimMat)
+  setupMaterial(carHeadlightMat)
 
   const gltfPools = extractGltfPools(
     carGltf.scene,
@@ -195,11 +227,24 @@ export async function createVehicleSlice(
   })
   const carHeadlightConePool = createMeshPool(hlConeGeo, hlConeMat, CAP_CAR, { scene })
 
+  const carShadowProxyGeo = createCarShadowProxyGeometry()
+  const carShadowProxyMat = new THREE.MeshBasicMaterial({
+    colorWrite: false,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  })
+  const carShadowProxyPool = createMeshPool(carShadowProxyGeo, carShadowProxyMat, CAP_CAR, {
+    castShadow: true,
+    receiveShadow: false,
+    scene,
+  })
+  carShadowProxyPool.userData = { skipAov: true }
+
   const carPools = [
     carBodyPool, carGlassPool, carTiresPool, carRimsPool, carTrimPool,
     carHeadlightPool, carTaillightPool,
   ]
-  const allPools = [...carPools, carBlobPool, carHeadlightConePool]
+  const allPools = [...carPools, carShadowProxyPool, carBlobPool, carHeadlightConePool]
 
   const tmpPos = new THREE.Vector3()
   const tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ')
@@ -212,28 +257,20 @@ export async function createVehicleSlice(
   let cb = 0
   let hc = 0
   let hlOn = false
+  let useProxyShadow = true
 
   const handleCar: InstanceHandler = (buf, o) => {
     const px = buf[o + 1]
     const py = buf[o + 2]
     const pz = buf[o + 3]
     const yaw = buf[o + 4]
-    const pitch = buf[o + 5]
-    const roll = buf[o + 6]
-    const sx = buf[o + 7]
-    const sy = buf[o + 8]
-    const sz = buf[o + 9]
     const r = buf[o + 10]
     const g = buf[o + 11]
     const b = buf[o + 12]
     const flags = Math.round(buf[o + 13])
 
     if (cc < CAP_CAR) {
-      tmpPos.set(px, py, pz)
-      tmpEuler.set(pitch, yaw, roll, 'YXZ')
-      tmpQuat.setFromEuler(tmpEuler)
-      tmpScale.set(sx, sy, sz)
-      tmpMat.compose(tmpPos, tmpQuat, tmpScale)
+      composeInstanceMatrix(buf, o, tmpPos, tmpEuler, tmpQuat, tmpScale, tmpMat)
       carBodyPool.setMatrixAt(cc, tmpMat)
       tmpColor.setRGB(r, g, b, THREE.SRGBColorSpace)
       carBodyPool.setColorAt(cc, tmpColor)
@@ -245,11 +282,12 @@ export async function createVehicleSlice(
       carTaillightPool.setMatrixAt(cc, tmpMat)
       const isBraking = (flags & FLAG_BRAKING) !== 0
       if (isBraking) {
-        tmpColor.setRGB(1.18, 0.0, 0.015)
+        tmpColor.setRGB(2.45, 0.04, 0.05)
       } else {
-        tmpColor.setRGB(0.62, 0.0, 0.008)
+        tmpColor.setRGB(1.15, 0.02, 0.03)
       }
       carTaillightPool.setColorAt(cc, tmpColor)
+      if (useProxyShadow) carShadowProxyPool.setMatrixAt(cc, tmpMat)
       cc++
     }
     if (cb < CAP_CAR) {
@@ -280,22 +318,29 @@ export async function createVehicleSlice(
       cc = 0
       cb = 0
       hc = 0
-      hlOn = atmosphere.headlightIntensity > 0.1
-      hlOpacityUniform.value = atmosphere.headlightIntensity * 0.95
-      const hlb = atmosphere.hlBoost
-      carHeadlightMat.color.setRGB(1.0 * hlb, 0.88 * hlb, 0.62 * hlb)
+      const h = ((atmosphere.timeOfDay % 24) + 24) % 24
+      const hlNight = Math.max(0, Math.min(1, atmosphere.headlightIntensity))
+      const hlHourGate = h >= 18.15 || h < 6.3 ? 1.0 : 0.0
+      const hlActive = hlNight > 0.01 && hlHourGate > 0.0 ? hlNight : 0.0
+      hlOn = hlActive > 0.01
+      hlOpacityUniform.value = hlActive * 0.95
+      const hlb = hlOn ? Math.min(4.2, Math.max(0.0, atmosphere.hlBoost)) * hlActive : 0.0
+      const goldenDrl = !hlOn && h >= 16.5 && h < 18.15 ? 0.72 : 0.0
+      carHeadlightMat.emissiveIntensity = hlOn ? hlb : goldenDrl
     },
     endFrame() {
       for (const p of carPools) p.count = cc
+      carShadowProxyPool.count = useProxyShadow ? cc : 0
       carBlobPool.count = cb
       carHeadlightConePool.count = hc
       flushMeshPools(allPools)
     },
     applyQuality(tier: QualityTier) {
-      const castShadow = tier !== 'low'
-      carBodyPool.castShadow = castShadow
-      carGlassPool.castShadow = castShadow
-      carTiresPool.castShadow = castShadow
+      useProxyShadow = tier === 'medium'
+      carBodyPool.castShadow = tier === 'high'
+      carGlassPool.castShadow = tier === 'high'
+      carTiresPool.castShadow = tier !== 'low'
+      carShadowProxyPool.castShadow = useProxyShadow
       if (tier === 'low') {
         carBodyMat.clearcoat = 0.0
         carGlassMat.clearcoat = 0.0
@@ -303,10 +348,14 @@ export async function createVehicleSlice(
         carBodyMat.clearcoat = 1.0
         carBodyMat.clearcoatRoughness = 0.16
         carGlassMat.clearcoat = 1.0
+        carGlassMat.clearcoatRoughness = 0.02
       }
     },
     dispose() {
+      for (const p of allPools) scene.remove(p)
       for (const p of carPools) p.geometry.dispose()
+      carShadowProxyGeo.dispose()
+      carShadowProxyMat.dispose()
       hlConeGeo.dispose()
       hlConeMat.dispose()
       carBlobMat.dispose()

@@ -23,8 +23,6 @@ import {
   ValueModeEffect,
 } from './shader-utils'
 
-export { chainOnBeforeCompile }
-
 export type QualityTier = 'low' | 'medium' | 'high'
 export type RenderMode = 'beauty' | 'clay' | 'value' | 'roughness' | 'normal'
 
@@ -244,16 +242,19 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
     activeMode = mode
 
     if (mode === 'beauty') {
+      bloomEffect.blendMode.opacity.value = 1.0
       valueEffect.blendMode.opacity.value = 0.0
       lutEffect.blendMode.opacity.value = baseLutOpacity
       return
     }
     if (mode === 'value') {
+      bloomEffect.blendMode.opacity.value = 1.0
       valueEffect.blendMode.opacity.value = 1.0
       lutEffect.blendMode.opacity.value = 0.0
       return
     }
 
+    bloomEffect.blendMode.opacity.value = 0.0
     valueEffect.blendMode.opacity.value = 0.0
     lutEffect.blendMode.opacity.value = 0.0
 

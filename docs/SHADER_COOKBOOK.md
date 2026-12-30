@@ -1,4 +1,4 @@
-# BloodGame — Stylized PBR Shader & Rendering Cookbook (Loop v3.0)
+# BloodGame — Stylized PBR Shader & Rendering Cookbook (Loop v3.4)
 
 > Practical WebGL2 + Three.js `0.175` + `pmndrs/postprocessing` + `n8ao` + `CSM` recipes for BloodGame's **dumb projector** (`web/src/`). Zero gameplay or physics logic may live in TypeScript or GLSL — shaders read flat instance/telemetry data from Blood (`sim/`) and local projection time/uniforms only.
 
@@ -28,7 +28,7 @@ Before handing off any shader edit, audit every `pow`, `sqrt`, `normalize`, `smo
 Cell-based hash noise (`floor()` / `fract(sin(dot(...)))`) causes severe polygonal/triangular precision seams on Intel Arc D3D11 ANGLE WebGL2.
 - **Always** use **grid-free analytic multi-sine domain-warped FBM** for sky domes, clouds, and water/ocean shaders.
 - **Never** use `floor()`-indexed lattice hashes or `fract(sin(dot(...)))` inside fullscreen sky or coastal water shaders.
-- Static enforcement: `web/tests/verify-resources.mjs` (plus self-test `web/tests/test-verify-resources.mjs`) automatically fails **Step 5/14** on `inverted-smoothstep`, `driver-unsafe-cell-hash`, `unsafe-glsl-pow`, and `csm-chain-order`.
+- Static enforcement: `web/tests/verify-resources.mjs` (plus self-test `web/tests/test-verify-resources.mjs`) automatically fails **Step 5/14** on `inverted-smoothstep`, `driver-unsafe-cell-hash`, `unsafe-glsl-pow`, `csm-chain-order`, and **`nondeterministic-slice-clock`** (visual slices under `web/src/slices/` must drive animation deterministically from Blood `telemetry.tick * 0.016`, never `performance.now()`, `Date.now()`, or `Math.random()`).
 
 ---
 
@@ -47,6 +47,11 @@ All dielectrics keep base albedo inside **sRGB `50–200`** (never pure `#000` b
 | Wood (unfinished / bench) | Dielectric | `95–155` | `0.0` | `0.60–0.80` | Grain normal map (`Non-Color`) |
 | Wood (varnished / lacquered) | Dielectric coat | `90–145` | `0.0` | `0.20` (base) | `clearcoat: 0.8–1.0`, `clearcoatRoughness: 0.08–0.12` |
 | Coastal stucco / plaster | Dielectric | `155–200` | `0.0` | `0.80–0.92` | High roughness, warm sunset bounce |
+
+### 2.1 Packed ORM Scalar Guard & Linear AOV Rule
+
+- **Packed ORM scalar guard:** When a loaded GLB material already carries a `roughnessMap` or `metalnessMap`, keep scalar overrides at **`roughness = 1.0`, `metalness = 1.0`, and `color = '#ffffff'`** so TypeScript never double-multiplies packed ORM channels into overly glossy/dark plastic.
+- **Linear roughness AOV encoding:** `ROUGHNESS_AOV_FRAG` encodes `pow(max(vec3(rough, metal, 0.18), 0.0001), vec3(2.2))` and `setRenderMode()` disables `bloomEffect` for `clay`, `normal`, and `roughness` passes so diagnostic AOV sheets separate glass, alloy, tar cracks, and stucco cleanly.
 
 ---
 

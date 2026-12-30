@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import math
+import os
 from collections.abc import Callable
 import bmesh
 import bpy
+
+from lib.blender_utils import TEX_DIR
 
 
 RGBA = tuple[float, float, float, float]
@@ -159,6 +162,90 @@ def make_textured_pbr_mat(
     nt.links.new(nor_node.outputs["Color"], nmap.inputs["Color"])
     nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
 
+    return mat
+
+
+def _enhance_stucco_maps(nor_img: bpy.types.Image, arm_img: bpy.types.Image) -> None:
+    """Amplify real plaster normal relief and roughness mottling without repeating grids."""
+    w, h = nor_img.size[0], nor_img.size[1]
+    if w > 0 and h > 0:
+        px = list(nor_img.pixels)
+        for y in range(h):
+            row = y * w * 4
+            for x in range(w):
+                i = row + x * 4
+                n = ((x * 374761393 + y * 668265263) ^ ((x * y) * 1274126177)) & 0xFFFF
+                gr = (n / 65535.0 - 0.5) * 0.045
+                px[i] = max(0.0, min(1.0, 0.5 + (px[i] - 0.5) * 3.6 + gr))
+                px[i + 1] = max(0.0, min(1.0, 0.5 + (px[i + 1] - 0.5) * 3.6 - gr * 0.7))
+        nor_img.pixels[:] = px
+        nor_img.update()
+        nor_img.pack()
+    aw, ah = arm_img.size[0], arm_img.size[1]
+    if aw > 0 and ah > 0:
+        apx = list(arm_img.pixels)
+        for y in range(ah):
+            row = y * aw * 4
+            for x in range(aw):
+                i = row + x * 4
+                n = ((x * 1597334677 + y * 3812015801) >> 16) & 0xFFFF
+                gr = (n / 65535.0 - 0.5) * 0.08
+                apx[i + 1] = max(0.70, min(0.96, 0.85 + (apx[i + 1] - 0.72) * 2.2 + gr))
+        arm_img.pixels[:] = apx
+        arm_img.update()
+        arm_img.pack()
+
+
+def make_stucco_material(
+    name: str = "stucco_mat",
+    vcol_layer: str = "Color",
+    normal_strength: float = 0.68,
+    roughness: float = 0.86,
+    enhance: bool = False,
+    scale_512: bool = False,
+    tex_set: str = "beige_wall_001",
+) -> bpy.types.Material:
+    """Vertex-colored plaster stucco backed by a Poly Haven ARM + normal map set when present."""
+    mat = bpy.data.materials.new(name=name)
+    nt = ensure_node_tree(mat)
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    vcol = nt.nodes.new("ShaderNodeVertexColor")
+    vcol.layer_name = vcol_layer
+    nt.links.new(vcol.outputs["Color"], bsdf.inputs["Base Color"])
+    bsdf.inputs["Roughness"].default_value = roughness
+    bsdf.inputs["Metallic"].default_value = 0.0
+
+    arm_p = os.path.join(TEX_DIR, tex_set, f"{tex_set}_arm_1k.jpg")
+    nor_p = os.path.join(TEX_DIR, tex_set, f"{tex_set}_nor_gl_1k.jpg")
+    if os.path.exists(nor_p) and os.path.exists(arm_p):
+        tc = nt.nodes.new("ShaderNodeTexCoord")
+        arm_i = bpy.data.images.load(arm_p, check_existing=True)
+        nor_i = bpy.data.images.load(nor_p, check_existing=True)
+        if scale_512:
+            arm_i.scale(512, 512)
+            nor_i.scale(512, 512)
+        if enhance:
+            _enhance_stucco_maps(nor_i, arm_i)
+        arm_i.colorspace_settings.name = "Non-Color"
+        nor_i.colorspace_settings.name = "Non-Color"
+
+        arm_n = nt.nodes.new("ShaderNodeTexImage")
+        arm_n.image = arm_i
+        nt.links.new(tc.outputs["UV"], arm_n.inputs["Vector"])
+        sep = nt.nodes.new("ShaderNodeSeparateColor")
+        nt.links.new(arm_n.outputs["Color"], sep.inputs["Color"])
+        nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
+
+        nor_n = nt.nodes.new("ShaderNodeTexImage")
+        nor_n.image = nor_i
+        nt.links.new(tc.outputs["UV"], nor_n.inputs["Vector"])
+        nmap = nt.nodes.new("ShaderNodeNormalMap")
+        nmap.inputs["Strength"].default_value = normal_strength
+        nt.links.new(nor_n.outputs["Color"], nmap.inputs["Color"])
+        nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
     return mat
 
 

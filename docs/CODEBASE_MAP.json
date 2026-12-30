@@ -353,19 +353,22 @@
       },
       {
         "exports": [
+          "collectMaterialTextures",
+          "composeInstanceMatrix",
           "createMeshPool",
           "disposeGltfScene",
           "estimateTextureVramMB",
           "extractGltfPools",
+          "extractSingleMeshPool",
           "flushMeshPools",
           "type:GltfPoolSpec",
-          "type:MeshPoolOptions"
+          "type:MeshPoolOptions",
+          "type:SingleMeshPoolResult"
         ],
         "file": "web/src/engine/pool.ts"
       },
       {
         "exports": [
-          "chainOnBeforeCompile",
           "createRenderPipeline",
           "type:QualityTier",
           "type:RenderMode",
@@ -381,7 +384,8 @@
           "clamp01",
           "createCalibrationRig",
           "createRoughnessAovMaterialCache",
-          "createViceCoastLut3D"
+          "createViceCoastLut3D",
+          "smoothstep"
         ],
         "file": "web/src/engine/shader-utils.ts"
       },
