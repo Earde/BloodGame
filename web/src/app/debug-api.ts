@@ -19,6 +19,27 @@ export interface DebugTelemetry extends SimTelemetry {
   textureVramMB: number
 }
 
+export interface LookDevSubject {
+  label: string
+  center: [number, number, number]
+  halfExtents: [number, number, number]
+  groundExtent: number
+}
+
+export interface LookDevShotDescriptor {
+  pos: [number, number, number]
+  target: [number, number, number]
+  timeOfDay: number
+}
+
+export interface LookDevShots {
+  hero: LookDevShotDescriptor
+  chase: LookDevShotDescriptor
+  overview: LookDevShotDescriptor
+  closeup: LookDevShotDescriptor
+  night: LookDevShotDescriptor
+}
+
 export interface GameDebugApi {
   ready: boolean
   setPaused: (paused: boolean) => void
@@ -38,6 +59,8 @@ export interface GameDebugApi {
   getAudioTelemetry: () => AudioTelemetry
   getPlayers: () => PlayerState[]
   getNetStatus: () => NetStatus
+  getLookDevSubject: () => LookDevSubject
+  getLookDevShots: () => LookDevShots
   sampleCanvasStats: () => CanvasStats
   projectWorldPoint: (x: number, y: number, z: number) => {
     ndcX: number
@@ -177,6 +200,55 @@ export function installDebugApi(opts: InstallDebugApiOptions): void {
     getAudioTelemetry: () => audio.getTelemetry(),
     getPlayers: () => sim.readAllPlayers(),
     getNetStatus: () => net.getStatus(),
+    getLookDevSubject() {
+      const p0 = sim.readAllPlayers()[0]
+      const px = p0 ? p0.x : 0
+      const py = p0 ? p0.y : 0
+      const pz = p0 ? p0.z : 0
+      return {
+        label: 'vehicle',
+        center: [px, py + 0.6, pz],
+        halfExtents: [0.95, 0.52, 2.15],
+        groundExtent: 6.0,
+      }
+    },
+    getLookDevShots() {
+      const p0 = sim.readAllPlayers()[0]
+      const vx = p0 ? p0.x : 0
+      const vz = p0 ? p0.z : 0
+      const yaw = p0 ? p0.yaw : 0
+      const fwdX = -Math.sin(yaw)
+      const fwdZ = -Math.cos(yaw)
+      const rightX = Math.cos(yaw)
+      const rightZ = -Math.sin(yaw)
+      return {
+        hero: {
+          timeOfDay: 17.6,
+          pos: [vx + fwdX * 4.8 + rightX * 3.1, 1.42, vz + fwdZ * 4.8 + rightZ * 3.1],
+          target: [vx + fwdX * 1.1 + rightX * 0.25, 0.85, vz + fwdZ * 1.1 + rightZ * 0.25],
+        },
+        chase: {
+          timeOfDay: 17.6,
+          pos: [vx - fwdX * 6.2 + rightX * 2.1, 1.85, vz - fwdZ * 6.2 + rightZ * 2.1],
+          target: [vx + fwdX * 2.5, 0.85, vz + fwdZ * 2.5],
+        },
+        overview: {
+          timeOfDay: 17.6,
+          pos: [vx + 12.0, 10.5, vz + 20.0],
+          target: [vx, 0.9, vz - 6.0],
+        },
+        closeup: {
+          timeOfDay: 17.6,
+          pos: [vx - fwdX * 3.8 + rightX * 3.0, 0.95, vz - fwdZ * 3.8 + rightZ * 3.0],
+          target: [vx - fwdX * 0.2, 0.65, vz - fwdZ * 0.2],
+        },
+        night: {
+          timeOfDay: 21.5,
+          pos: [-14.5, 11.5, 34.0],
+          target: [6.5, 1.2, -10.0],
+        },
+      }
+    },
     sampleCanvasStats: () => sampleCanvasStats(renderer),
     projectWorldPoint(x, y, z) {
       camera.updateMatrixWorld()

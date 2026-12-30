@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { FLAG_BRAKING } from '../../engine/abi'
+import { FLAG_BRAKING, MAX_PLAYERS } from '../../engine/abi'
+import { createContactShadowPool } from '../../engine/decals'
 import { composeInstanceMatrix, createMeshPool, disposeGltfScene, extractGltfPools, flushMeshPools } from '../../engine/pool'
 import type { QualityTier } from '../../engine/renderer-core'
 import { smoothstep } from '../../engine/shader-utils'
@@ -123,8 +124,8 @@ export async function createVehicleSlice(
     roughness: 0.28,
     metalness: 0.18,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.16,
-    envMapIntensity: 0.58,
+    clearcoatRoughness: 0.065,
+    envMapIntensity: 1.35,
   })
   const carGlassMat = new THREE.MeshPhysicalMaterial({
     color: '#182330',
@@ -212,6 +213,7 @@ export async function createVehicleSlice(
     polygonOffsetFactor: -1,
   })
   const carBlobPool = createMeshPool(sharedDiscGeo, carBlobMat, CAP_CAR, { scene })
+  const contactShadowPool = createContactShadowPool(MAX_PLAYERS, scene)
 
   const hlOpacityUniform = { value: 0.0 }
   const hlConeGeo = new THREE.PlaneGeometry(4.8, 14.0)
@@ -255,6 +257,7 @@ export async function createVehicleSlice(
 
   let cc = 0
   let cb = 0
+  let cs = 0
   let hc = 0
   let hlOn = false
   let useProxyShadow = true
@@ -298,6 +301,9 @@ export async function createVehicleSlice(
       tmpMat.compose(tmpPos, tmpQuat, tmpScale)
       carBlobPool.setMatrixAt(cb++, tmpMat)
     }
+    if (cs < MAX_PLAYERS) {
+      contactShadowPool.setShadow(cs++, px, Math.max(0.025, py + 0.025), pz, yaw, 2.35, 4.75, 0.72)
+    }
     if (hlOn && hc < CAP_CAR) {
       const fx = -Math.sin(yaw)
       const fz = -Math.cos(yaw)
@@ -317,6 +323,7 @@ export async function createVehicleSlice(
     beginFrame(atmosphere: AtmosphereState) {
       cc = 0
       cb = 0
+      cs = 0
       hc = 0
       const h = ((atmosphere.timeOfDay % 24) + 24) % 24
       const hlNight = Math.max(0, Math.min(1, atmosphere.headlightIntensity))
@@ -325,13 +332,14 @@ export async function createVehicleSlice(
       hlOn = hlActive > 0.01
       hlOpacityUniform.value = hlActive * 0.95
       const hlb = hlOn ? Math.min(4.2, Math.max(0.0, atmosphere.hlBoost)) * hlActive : 0.0
-      const goldenDrl = !hlOn && h >= 16.5 && h < 18.15 ? 0.72 : 0.0
+      const goldenDrl = !hlOn && h >= 16.5 && h < 18.15 ? 1.65 : 0.0
       carHeadlightMat.emissiveIntensity = hlOn ? hlb : goldenDrl
     },
     endFrame() {
       for (const p of carPools) p.count = cc
       carShadowProxyPool.count = useProxyShadow ? cc : 0
       carBlobPool.count = cb
+      contactShadowPool.setCount(cs)
       carHeadlightConePool.count = hc
       flushMeshPools(allPools)
     },
@@ -346,7 +354,7 @@ export async function createVehicleSlice(
         carGlassMat.clearcoat = 0.0
       } else {
         carBodyMat.clearcoat = 1.0
-        carBodyMat.clearcoatRoughness = 0.16
+        carBodyMat.clearcoatRoughness = 0.065
         carGlassMat.clearcoat = 1.0
         carGlassMat.clearcoatRoughness = 0.02
       }
@@ -354,6 +362,7 @@ export async function createVehicleSlice(
     dispose() {
       for (const p of allPools) scene.remove(p)
       for (const p of carPools) p.geometry.dispose()
+      contactShadowPool.dispose()
       carShadowProxyGeo.dispose()
       carShadowProxyMat.dispose()
       hlConeGeo.dispose()

@@ -6,14 +6,18 @@ import math
 import os
 import bmesh
 import bpy
+import mathutils
 
 from lib.blender_utils import (
     SOURCES_DIR,
+    apply_bevel_and_weighted_normals,
     apply_transform_and_unparent,
+    bake_ao_cavity_height_vcol,
     clear_scene,
     decimate_object,
     drop_unused_images,
     export_glb,
+    hex_to_linear,
     join_and_assign,
     mesh_objs,
     normalize_root_and_center,
@@ -70,18 +74,64 @@ TARGET_BUDGETS = {
 
 def _build_role_materials() -> dict[str, bpy.types.Material]:
     return {
-        "car_body": make_clearcoat_paint_mat("mat_car_body", (1.0, 1.0, 1.0, 1.0), 0.20, 0.32),
-        "car_glass": make_tinted_glass_mat("mat_car_glass", (0.04, 0.08, 0.14, 0.54), 0.04, 0.28),
-        "car_tires": make_matte_dielectric_mat("mat_car_tires", (0.015, 0.017, 0.022, 1.0), 0.88, 0.0),
-        "car_rims": make_satin_alloy_mat("mat_car_rims", (0.52, 0.56, 0.62, 1.0), 0.34, 0.86),
-        "car_trim": make_matte_dielectric_mat("mat_car_trim", (0.018, 0.020, 0.024, 1.0), 0.78, 0.18),
-        "car_headlights": make_emissive_mat(
-            "mat_car_headlights", (1.0, 0.94, 0.80, 1.0), 0.10, (1.0, 0.92, 0.76, 1.0), 3.2
-        ),
-        "car_taillights": make_emissive_mat(
-            "mat_car_taillights", (0.28, 0.002, 0.002, 1.0), 0.30, (1.0, 0.003, 0.003, 1.0), 1.6
-        ),
+        "car_body": make_clearcoat_paint_mat("mat_car_body", hex_to_linear("#c8ccd2"), 0.20, 0.30, coat_weight=1.0, coat_roughness=0.06),
+        "car_glass": make_tinted_glass_mat("mat_car_glass", hex_to_linear("#141e2a"), 0.06, 0.0, ior=1.52, alpha=0.86, specular_ior_level=0.75),
+        "car_tires": make_matte_dielectric_mat("mat_car_tires", hex_to_linear("#2c3038"), 0.80, 0.0),
+        "car_rims": make_satin_alloy_mat("mat_car_rims", (0.58, 0.62, 0.68, 1.0), 0.24, 0.90),
+        "car_trim": make_matte_dielectric_mat("mat_car_trim", hex_to_linear("#2c313a"), 0.74, 0.14),
+        "car_headlights": make_emissive_mat("mat_car_headlights", (1.0, 0.94, 0.80, 1.0), 0.10, (1.0, 0.92, 0.76, 1.0), 3.2),
+        "car_taillights": make_emissive_mat("mat_car_taillights", (0.28, 0.002, 0.002, 1.0), 0.30, (1.0, 0.003, 0.003, 1.0), 1.6),
     }
+
+
+def _link_bm(name: str, bm: bmesh.types.BMesh, smooth: bool = False) -> bpy.types.Object:
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(obj)
+    for p in obj.data.polygons:
+        p.use_smooth = smooth
+    obj.data.update()
+    return obj
+
+
+def _build_rear_diffuser_and_header_seams() -> bpy.types.Object:
+    """Seal rear diffuser backing plate, lower fins, and windshield-header interior seam."""
+    bm = bmesh.new()
+    boxes = [
+        ((0.0, -2.075, 0.360), (1.38, 0.055, 0.205)),   # Rear diffuser recessed backing plate
+        ((-0.40, -2.125, 0.310), (0.018, 0.11, 0.11)),  # Left diffuser strake
+        ((0.40, -2.125, 0.310), (0.018, 0.11, 0.11)),   # Right diffuser strake
+        ((0.0, 0.295, 1.148), (1.14, 0.048, 0.022)),    # Windshield header gasket backing
+    ]
+    for center, size in boxes:
+        xf = mathutils.Matrix.Translation(center) @ mathutils.Matrix.Diagonal((size[0], size[1], size[2], 1.0))
+        bmesh.ops.create_cube(bm, size=1.0, matrix=xf)
+    return _link_bm("rear_diffuser_and_header_seams", bm, smooth=False)
+
+
+def _build_dual_exhaust_tips() -> bpy.types.Object:
+    """Build crisp hollow dual chrome exhaust tips seated inside the rear diffuser aperture."""
+    bm = bmesh.new()
+    segs, y_rear, y_front, z_c, r_out, r_in = 18, -2.248, -2.115, 0.398, 0.032, 0.024
+    for cx in (-0.056, 0.056):
+        ro_b, ro_f, ri_b, ri_f = [], [], [], []
+        for i in range(segs):
+            a = 2.0 * math.pi * (i / float(segs))
+            ca, sa = math.cos(a), math.sin(a)
+            ro_b.append(bm.verts.new((cx + ca * r_out, y_rear, z_c + sa * r_out)))
+            ro_f.append(bm.verts.new((cx + ca * r_out, y_front, z_c + sa * r_out)))
+            ri_b.append(bm.verts.new((cx + ca * r_in, y_rear + 0.005, z_c + sa * r_in)))
+            ri_f.append(bm.verts.new((cx + ca * r_in, y_front, z_c + sa * r_in)))
+        for i in range(segs):
+            j = (i + 1) % segs
+            bm.faces.new((ro_b[i], ro_b[j], ro_f[j], ro_f[i]))
+            bm.faces.new((ri_f[i], ri_f[j], ri_b[j], ri_b[i]))
+            bm.faces.new((ro_b[i], ri_b[i], ri_b[j], ro_b[j]))
+        bm.faces.new(ri_f[::-1])
+    return _link_bm("dual_exhaust_tips", bm, smooth=True)
 
 
 def _build_smooth_drl_ribbon(src_obj: bpy.types.Object, side_sign: float) -> bpy.types.Object | None:
@@ -281,6 +331,7 @@ def _finalize_car_trim(
         build_front_intake_radiator(),
         build_wheel_well_liner("wheel_well_rl", -1.0, -1.490, 0.357, 0.398, 0.56, 0.902, segs=14),
         build_wheel_well_liner("wheel_well_rr", +1.0, -1.491, 0.357, 0.398, 0.56, 0.902, segs=14),
+        _build_rear_diffuser_and_header_seams(),
     ]
     if extra_objs:
         extra_trim.extend(extra_objs)
@@ -356,13 +407,11 @@ def build_sports_car(out_dir: str) -> None:
             decimate_object(joined, TARGET_BUDGETS["car_trim"], preserve_sharp=False)
 
         if role == "car_body":
-            apply_edge_split(joined, angle_deg=40.0)
-            bpy.ops.object.select_all(action="DESELECT")
-            joined.select_set(True)
-            bpy.context.view_layer.objects.active = joined
-            wn = joined.modifiers.new(name="SmoothPanelNormals", type="WEIGHTED_NORMAL")
-            wn.mode, wn.weight, wn.thresh, wn.keep_sharp = "FACE_AREA", 50, 0.01, True
-            bpy.ops.object.modifier_apply(modifier=wn.name)
+            apply_edge_split(joined, angle_deg=42.0)
+            apply_bevel_and_weighted_normals(joined, width=0.0, weight=65)
+        elif role == "car_rims":
+            apply_edge_split(joined, angle_deg=42.0)
+            apply_bevel_and_weighted_normals(joined, width=0.0, weight=65)
         elif role == "car_headlights":
             for v in joined.data.vertices:
                 if v.co.y > 1.78:
@@ -375,17 +424,24 @@ def build_sports_car(out_dir: str) -> None:
     joined_map["car_taillights"], _ = rebuild_flush_taillight_rings(joined_map["car_taillights"])
     tl_extras = [tl_housing] + ([apillar_trim] if apillar_trim is not None else [])
     joined_map["car_trim"] = _finalize_car_trim(joined_map["car_trim"], role_mats["car_trim"], tl_extras)
+    apply_edge_split(joined_map["car_trim"], angle_deg=38.0)
+    apply_bevel_and_weighted_normals(joined_map["car_trim"], width=0.0, weight=65)
 
-    # Build ventilated brake rotors (merged into car_rims) and painted calipers (merged into car_body).
+    # Build ventilated brake rotors + dual exhaust tips (car_rims) and painted calipers (car_body).
     hubs = compute_wheel_hubs(joined_map["car_tires"], joined_map["car_rims"])
     rotors_obj, calipers_obj = build_brake_rotors_and_calipers(hubs)
+    exhaust_obj = _build_dual_exhaust_tips()
     apply_edge_split(calipers_obj, angle_deg=42.0)
-    joined_map["car_rims"] = _merge_extras_into(joined_map["car_rims"], [rotors_obj], role_mats["car_rims"], "car_rims")
+    apply_edge_split(exhaust_obj, angle_deg=42.0)
+    joined_map["car_rims"] = _merge_extras_into(joined_map["car_rims"], [rotors_obj, exhaust_obj], role_mats["car_rims"], "car_rims")
     joined_map["car_body"] = _merge_extras_into(joined_map["car_body"], [calipers_obj], role_mats["car_body"], "car_body")
+
+    for bake_role in ("car_body", "car_trim", "car_rims"):
+        bake_ao_cavity_height_vcol(joined_map[bake_role], samples=12, attr_name="Col", distance=1.2)
 
     for role, obj in joined_map.items():
         print(f"  {role}: {tri_count(obj):,} tris")
 
     drop_unused_images()
     reground_z0(list(joined_map.values()))
-    export_glb(os.path.join(out_dir, "sports_car.glb"))
+    export_glb(os.path.join(out_dir, "sports_car.glb"), export_vertex_color="ACTIVE")

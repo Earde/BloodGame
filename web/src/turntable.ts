@@ -2,12 +2,15 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js'
 import { sampleCanvasStats, type CanvasStats } from './engine/canvas-stats'
+import { createRenderPipeline, type RenderMode } from './engine/renderer-core'
 
-type TurntableView = 'front34' | 'side' | 'rear34' | 'closeup' | 'night' | 'top34'
+type TurntableView = 'front34' | 'side' | 'rear34' | 'closeup' | 'night' | 'top34' | 'clay' | 'roughness'
 
 interface TurntableStats {
   asset: string
   env: string
+  view: TurntableView
+  mode: RenderMode
   width: number
   height: number
   depth: number
@@ -16,11 +19,14 @@ interface TurntableStats {
   triangles: number
   drawCalls: number
   hasEnvMap: boolean
+  screenOccupancy: number
+  subjectRect: [number, number, number, number]
 }
 
 interface TurntableDebugApi {
   ready: boolean
   setView: (viewName: TurntableView) => TurntableStats
+  setMode: (mode: RenderMode) => TurntableStats
   getStats: () => TurntableStats
   sampleCanvasStats: () => CanvasStats
 }
@@ -29,6 +35,41 @@ declare global {
   interface Window {
     __TURNTABLE__?: TurntableDebugApi
   }
+}
+
+function createScaleBar(x: number, z: number): THREE.Group {
+  const group = new THREE.Group()
+  group.name = 'scale_reference_bar_1_8m'
+  group.userData = { skipAov: true }
+  group.position.set(x, 0, z)
+  group.visible = false
+
+  const poleGeo = new THREE.BoxGeometry(0.055, 1.8, 0.055)
+  const poleMat = new THREE.MeshStandardMaterial({ color: '#cfd6e2', roughness: 0.48, metalness: 0.35 })
+  const pole = new THREE.Mesh(poleGeo, poleMat)
+  pole.position.y = 0.9
+  pole.userData = { skipAov: true }
+  group.add(pole)
+
+  const bandGeo = new THREE.BoxGeometry(0.11, 0.035, 0.11)
+  const bandMat = new THREE.MeshStandardMaterial({ color: '#ff8a3d', roughness: 0.45, metalness: 0.1 })
+  for (const h of [0.02, 0.9, 1.78]) {
+    const band = new THREE.Mesh(bandGeo, bandMat)
+    band.position.y = h
+    band.userData = { skipAov: true }
+    group.add(band)
+  }
+
+  // Alternating dark 0.3m segments along the vertical bar for fast visual human-scale read.
+  const segGeo = new THREE.BoxGeometry(0.06, 0.3, 0.06)
+  const segMat = new THREE.MeshStandardMaterial({ color: '#2b3240', roughness: 0.65, metalness: 0.1 })
+  for (const yCenter of [0.45, 1.05, 1.65]) {
+    const seg = new THREE.Mesh(segGeo, segMat)
+    seg.position.y = yCenter
+    seg.userData = { skipAov: true }
+    group.add(seg)
+  }
+  return group
 }
 
 async function boot(): Promise<void> {
@@ -47,24 +88,33 @@ async function boot(): Promise<void> {
   const canvas = document.getElementById('turntable-canvas') as HTMLCanvasElement | null
   if (!canvas) throw new Error('Missing #turntable-canvas element')
 
+  // antialias: false because SMAAEffect handles anti-aliasing in createRenderPipeline.
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias: false,
     powerPreference: 'high-performance',
     preserveDrawingBuffer: true,
   })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
-  renderer.setSize(window.innerWidth, window.innerHeight, false)
+  renderer.info.autoReset = false
   renderer.outputColorSpace = THREE.SRGBColorSpace
-  renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.05
-  renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap
+  renderer.toneMapping = THREE.AgXToneMapping
+  renderer.toneMappingExposure = 0.84
+  renderer.setSize(window.innerWidth, window.innerHeight, false)
 
   const scene = new THREE.Scene()
   scene.background = new THREE.Color('#1d2432')
 
   const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.05, 500)
+  const defaultSunDir = new THREE.Vector3(0.68, 0.36, -0.64).normalize()
+  const nightSunDir = new THREE.Vector3(-0.55, 0.45, 0.70).normalize()
+  const pipeline = createRenderPipeline({
+    renderer,
+    scene,
+    camera,
+    initialSunDir: defaultSunDir,
+    bloomThreshold: 2.2,
+    bloomIntensity: 0.36,
+  })
 
   // Load real golden-hour HDRI and prefilter via PMREMGenerator for authentic reflections.
   const pmrem = new THREE.PMREMGenerator(renderer)
@@ -74,35 +124,20 @@ async function boot(): Promise<void> {
   hdrTex.mapping = THREE.EquirectangularReflectionMapping
   const envRT = pmrem.fromEquirectangular(hdrTex)
   scene.environment = envRT.texture
-  scene.environmentIntensity = 1.0
+  scene.environmentIntensity = 0.72
   scene.background = hdrTex
   scene.backgroundBlurriness = 0.06
-  scene.backgroundIntensity = 0.9
+  scene.backgroundIntensity = 0.72
   pmrem.dispose()
 
   const defaultBg = hdrTex
-  const defaultEnvIntensity = 1.0
-  const defaultKeyColor = new THREE.Color('#ffd6a5')
-  const defaultKeyIntensity = 2.4
-  const defaultRimColor = new THREE.Color('#7ea6d8')
-  const defaultRimIntensity = 0.85
   const nightBg = new THREE.Color('#0f1a33')
+  const defaultSunColor = new THREE.Color('#ffd6a5')
+  const nightSunColor = new THREE.Color('#8fb4ff')
 
-  window.addEventListener('beforeunload', () => {
-    hdrTex.dispose()
-    envRT.dispose()
-  })
-
-  // Warm golden-hour key light + cool cobalt rim fill matching Vice Coast Golden Hour.
-  const keyLight = new THREE.DirectionalLight(defaultKeyColor, defaultKeyIntensity)
-  keyLight.position.set(10, 14, 10)
-  keyLight.castShadow = true
-  keyLight.shadow.mapSize.set(2048, 2048)
-  keyLight.shadow.bias = -0.0003
-  keyLight.shadow.normalBias = 0.02
-  scene.add(keyLight)
-
-  const rimFill = new THREE.DirectionalLight(defaultRimColor, defaultRimIntensity)
+  const hemi = new THREE.HemisphereLight('#88beff', '#5f4d50', 0.55)
+  scene.add(hemi)
+  const rimFill = new THREE.DirectionalLight('#7ea6d8', 0.52)
   rimFill.position.set(-10, 6, -8)
   scene.add(rimFill)
 
@@ -114,31 +149,45 @@ async function boot(): Promise<void> {
   let triangles = 0
 
   root.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
-      meshCount++
-      obj.castShadow = true
-      obj.receiveShadow = true
-      const geom = obj.geometry
-      if (geom.index) {
-        triangles += geom.index.count / 3
-      } else if (geom.attributes.position) {
-        triangles += geom.attributes.position.count / 3
+    if (!(obj instanceof THREE.Mesh)) return
+    meshCount++
+    obj.castShadow = true
+    obj.receiveShadow = true
+    const geom = obj.geometry
+    if (geom.index) triangles += geom.index.count / 3
+    else if (geom.attributes.position) triangles += geom.attributes.position.count / 3
+
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
+    const updatedMats = mats.map((orig) => {
+      if (!(orig instanceof THREE.MeshStandardMaterial || orig instanceof THREE.MeshPhysicalMaterial)) {
+        return orig
       }
-      // Apply optional manifest-driven preview tint (or legacy fallback for manual sports_car preview).
-      if (obj.material instanceof THREE.MeshStandardMaterial) {
-        if (tintMesh && tintColor && obj.name === tintMesh) {
-          const cloned = obj.material.clone()
-          cloned.color.set(tintColor)
-          obj.material = cloned
-        } else if (!tintMesh && assetUrl.includes('sports_car') && obj.name === 'car_body') {
-          const cloned = obj.material.clone()
-          cloned.color.set('#e02f36')
-          cloned.roughness = 0.2
-          cloned.metalness = 0.35
-          obj.material = cloned
+      let mat = orig
+      const hasBakeVcol = Boolean(geom.attributes.color)
+      if (tintMesh && tintColor && obj.name === tintMesh) {
+        mat = orig.clone()
+        mat.color.set(tintColor)
+      } else if (!tintMesh && assetUrl.includes('sports_car') && obj.name === 'car_body') {
+        mat = orig.clone()
+        mat.color.set('#b8181f')
+        mat.roughness = 0.24
+        mat.metalness = 0.22
+        if (mat instanceof THREE.MeshPhysicalMaterial) {
+          mat.clearcoat = 1.0
+          mat.clearcoatRoughness = 0.06
         }
+      } else if (hasBakeVcol && mat.vertexColors) {
+        mat = orig.clone()
       }
-    }
+      if (hasBakeVcol) {
+        // COLOR_0 stores packed (R=AO, G=curvature, B=height) masks, not RGB albedo.
+        mat.vertexColors = false
+        mat.userData.hasBakeVcol = true
+      }
+      pipeline.setupMaterial(mat)
+      return mat
+    })
+    obj.material = Array.isArray(obj.material) ? updatedMats : updatedMats[0]
   })
 
   scene.add(root)
@@ -154,56 +203,120 @@ async function boot(): Promise<void> {
   box.getBoundingSphere(sphere)
   const radius = Math.max(sphere.radius, 0.5)
 
-  // Fit directional shadow frustum tightly around asset radius for crisp contact shadows.
-  const shadowSpan = Math.max(radius * 2.2, 4)
-  keyLight.shadow.camera.left = -shadowSpan
-  keyLight.shadow.camera.right = shadowSpan
-  keyLight.shadow.camera.top = shadowSpan
-  keyLight.shadow.camera.bottom = -shadowSpan
-  keyLight.shadow.camera.near = 0.5
-  keyLight.shadow.camera.far = shadowSpan * 10
-  keyLight.shadow.camera.updateProjectionMatrix()
-  keyLight.target.position.copy(center)
-  scene.add(keyLight.target)
-
   // Matte studio floor disc at y = 0.0 + subtle metric reference grid.
   const floorRadius = Math.max(radius * 5, 10)
   const floorGeo = new THREE.CircleGeometry(floorRadius, 64)
   floorGeo.rotateX(-Math.PI / 2)
   const floorMat = new THREE.MeshStandardMaterial({
     color: '#2a2f3a',
-    roughness: 0.9,
+    roughness: 0.90,
     metalness: 0.04,
+    envMapIntensity: 0.25,
   })
+  pipeline.setupMaterial(floorMat)
   const floor = new THREE.Mesh(floorGeo, floorMat)
+  floor.name = 'turntable_floor'
   floor.receiveShadow = true
   scene.add(floor)
 
   const gridSize = Math.ceil(radius * 6)
   const grid = new THREE.GridHelper(gridSize, Math.max(6, gridSize), '#5b667c', '#3b4354')
   grid.position.y = 0.002
+  grid.userData = { skipAov: true }
   scene.add(grid)
 
-  const setView = (viewName: TurntableView): TurntableStats => {
-    if (viewName === 'night') {
+  // 1.8m vertical scale reference bar visible on the 'side' tile only.
+  const scaleBar = createScaleBar(center.x, box.max.z + Math.max(0.45, size.z * 0.16))
+  scene.add(scaleBar)
+
+  pipeline.applyQuality('high')
+  pipeline.resize(window.innerWidth, window.innerHeight)
+
+  const corners: THREE.Vector3[] = []
+  for (const sx of [box.min.x, box.max.x]) {
+    for (const sy of [box.min.y, box.max.y]) {
+      for (const sz of [box.min.z, box.max.z]) corners.push(new THREE.Vector3(sx, sy, sz))
+    }
+  }
+  const tmpProj = new THREE.Vector3()
+  let activeView: TurntableView = 'front34'
+
+  const computeSubjectScreen = (): { rect: [number, number, number, number]; occupancy: number } => {
+    camera.updateMatrixWorld()
+    let x0 = 1, y0 = 1, x1 = 0, y1 = 0
+    for (const c of corners) {
+      tmpProj.copy(c).project(camera)
+      if (tmpProj.z < -1 || tmpProj.z > 1) continue
+      const u = Math.max(0, Math.min(1, (tmpProj.x + 1) * 0.5))
+      const v = Math.max(0, Math.min(1, (1 - tmpProj.y) * 0.5))
+      if (u < x0) x0 = u
+      if (u > x1) x1 = u
+      if (v < y0) y0 = v
+      if (v > y1) y1 = v
+    }
+    if (x1 <= x0 || y1 <= y0) return { rect: [0, 0, 0, 0], occupancy: 0 }
+    return {
+      rect: [Number(x0.toFixed(4)), Number(y0.toFixed(4)), Number(x1.toFixed(4)), Number(y1.toFixed(4))],
+      occupancy: Number(((x1 - x0) * (y1 - y0)).toFixed(4)),
+    }
+  }
+
+  const getStats = (): TurntableStats => {
+    const subj = computeSubjectScreen()
+    return {
+      asset: assetUrl,
+      env: envUrl,
+      view: activeView,
+      mode: pipeline.getRenderMode(),
+      width: Number(size.x.toFixed(3)),
+      height: Number(size.y.toFixed(3)),
+      depth: Number(size.z.toFixed(3)),
+      minY: Number(box.min.y.toFixed(4)),
+      meshCount,
+      triangles: Math.round(triangles),
+      drawCalls: renderer.info.render.calls,
+      hasEnvMap: Boolean(scene.environment),
+      screenOccupancy: subj.occupancy,
+      subjectRect: subj.rect,
+    }
+  }
+
+  const renderNow = (): TurntableStats => {
+    renderer.info.reset()
+    pipeline.render()
+    return getStats()
+  }
+
+  const applyLighting = (isNight: boolean): void => {
+    if (isNight) {
       scene.background = nightBg
-      scene.environmentIntensity = 0.32
-      keyLight.color.set('#8fb4ff')
-      keyLight.intensity = 0.55
+      scene.environmentIntensity = 0.36
+      hemi.intensity = 0.42
+      hemi.color.set('#4a6ea8')
+      hemi.groundColor.set('#202838')
       rimFill.color.set('#2c4470')
-      rimFill.intensity = 0.45
+      rimFill.intensity = 0.52
+      renderer.toneMappingExposure = 1.04
+      pipeline.updateSunDirection(nightSunDir, nightSunColor, 0.72)
+      pipeline.setNightMix(1.0)
     } else {
       scene.background = defaultBg
-      scene.environmentIntensity = defaultEnvIntensity
-      keyLight.color.copy(defaultKeyColor)
-      keyLight.intensity = defaultKeyIntensity
-      rimFill.color.copy(defaultRimColor)
-      rimFill.intensity = defaultRimIntensity
+      scene.environmentIntensity = 0.95
+      hemi.intensity = 0.85
+      hemi.color.set('#88beff')
+      hemi.groundColor.set('#5f4d50')
+      rimFill.color.set('#7ea6d8')
+      rimFill.intensity = 0.82
+      renderer.toneMappingExposure = 0.98
+      pipeline.updateSunDirection(defaultSunDir, defaultSunColor, 2.35)
+      pipeline.setNightMix(0.0)
     }
+  }
 
+  const positionCamera = (viewName: TurntableView): void => {
     const fovRad = THREE.MathUtils.degToRad(camera.fov)
     const baseDist = (radius / Math.sin(fovRad / 2)) * 1.18
-    const dist = viewName === 'closeup' ? baseDist * 0.58 : baseDist
+    const dist = viewName === 'closeup' ? baseDist * 0.58 : viewName === 'side' ? baseDist * 1.10 : baseDist
     const target =
       viewName === 'closeup'
         ? closeupPreset === 'head'
@@ -211,10 +324,12 @@ async function boot(): Promise<void> {
           : new THREE.Vector3(center.x, center.y, center.z)
         : new THREE.Vector3(center.x, Math.max(center.y, size.y * 0.45), center.z)
 
-    // Note: game forward is -Z, so front34 looks from (-Z, +X) back toward the asset nose.
+    // Game forward is -Z, so front34 looks from (-Z, +X) toward the asset nose.
     const dir = new THREE.Vector3()
     switch (viewName) {
       case 'front34':
+      case 'clay':
+      case 'roughness':
         dir.set(0.68, 0.24, -0.78)
         break
       case 'side':
@@ -240,28 +355,38 @@ async function boot(): Promise<void> {
     dir.normalize()
     camera.position.copy(target).addScaledVector(dir, dist)
     camera.lookAt(target)
-    renderer.render(scene, camera)
-    return getStats()
   }
 
-  const getStats = (): TurntableStats => ({
-    asset: assetUrl,
-    env: envUrl,
-    width: Number(size.x.toFixed(3)),
-    height: Number(size.y.toFixed(3)),
-    depth: Number(size.z.toFixed(3)),
-    minY: Number(box.min.y.toFixed(4)),
-    meshCount,
-    triangles: Math.round(triangles),
-    drawCalls: renderer.info.render.calls,
-    hasEnvMap: Boolean(scene.environment),
+  const setView = (viewName: TurntableView): TurntableStats => {
+    activeView = viewName
+    scaleBar.visible = viewName === 'side'
+    applyLighting(viewName === 'night')
+    positionCamera(viewName)
+    if (viewName === 'clay') pipeline.setRenderMode('clay')
+    else if (viewName === 'roughness') pipeline.setRenderMode('roughness')
+    else pipeline.setRenderMode('beauty')
+    return renderNow()
+  }
+
+  const setMode = (mode: RenderMode): TurntableStats => {
+    pipeline.setRenderMode(mode)
+    return renderNow()
+  }
+
+  window.addEventListener('beforeunload', () => {
+    pipeline.dispose()
+    hdrTex.dispose()
+    envRT.dispose()
+    floorGeo.dispose()
+    floorMat.dispose()
   })
 
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight
     camera.updateProjectionMatrix()
     renderer.setSize(window.innerWidth, window.innerHeight, false)
-    setView('front34')
+    pipeline.resize(window.innerWidth, window.innerHeight)
+    setView(activeView)
   })
 
   setView('front34')
@@ -269,6 +394,7 @@ async function boot(): Promise<void> {
   window.__TURNTABLE__ = {
     ready: true,
     setView,
+    setMode,
     getStats,
     sampleCanvasStats: () => sampleCanvasStats(renderer),
   }

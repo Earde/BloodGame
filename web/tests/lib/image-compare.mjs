@@ -10,13 +10,183 @@ function extToMime(filePath) {
   return ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : ext === '.webp' ? 'image/webp' : 'image/png'
 }
 
+function resolveImgDataUrl(imgSource, label) {
+  if (Buffer.isBuffer(imgSource)) return `data:image/png;base64,${imgSource.toString('base64')}`
+  assertLocal(fs.existsSync(imgSource), `Missing image for ${label}: ${imgSource}`)
+  return `data:${extToMime(imgSource)};base64,${fs.readFileSync(imgSource).toString('base64')}`
+}
+
+async function sampleCanvasAt640(browser, imgSource, label, fn, extra = null) {
+  const dataUrl = resolveImgDataUrl(imgSource, label)
+  const ctx = await browser.newContext({ viewport: { width: 640, height: 360 } })
+  const page = await ctx.newPage()
+  try {
+    await page.goto('about:blank')
+    return await page.evaluate(
+      async ({ src, fnBody, extraArg }) => {
+        const img = await new Promise((resolve, reject) => {
+          const el = new Image()
+          el.onload = () => resolve(el)
+          el.onerror = () => reject(new Error('Failed to decode image'))
+          el.src = src
+        })
+        const scale = Math.min(1, 640 / img.width, 360 / img.height)
+        const w = Math.max(1, Math.round(img.width * scale))
+        const h = Math.max(1, Math.round(img.height * scale))
+        const canvas = document.createElement('canvas')
+        canvas.width = w
+        canvas.height = h
+        const g = canvas.getContext('2d')
+        g.drawImage(img, 0, 0, w, h)
+        const run = new Function('g', 'w', 'h', 'extra', fnBody)
+        return run(g, w, h, extraArg)
+      },
+      { src: dataUrl, fnBody: fn, extraArg: extra },
+    )
+  } finally {
+    await ctx.close()
+  }
+}
+
 /**
- * Composites Reference + AOV passes (Beauty, Clay, Value, Roughness/Metal) into a labeled dark-studio grid.
+ * Computes luminance zone histogram stats at max 640x360.
  * @param {import('playwright').Browser} browser
- * @param {{ referencePath?: string, beautyBuf: Buffer, clayBuf: Buffer, valueBuf: Buffer, roughnessBuf: Buffer, outPath: string, title?: string }} opts
+ * @param {string | Buffer} imgSource
+ */
+export async function computeZoneHistogram(browser, imgSource) {
+  return sampleCanvasAt640(
+    browser,
+    imgSource,
+    'computeZoneHistogram',
+    `
+      const rgba = g.getImageData(0, 0, w, h).data;
+      const total = w * h;
+      const hist = new Uint32Array(256);
+      let crushed = 0, clipped = 0, sum = 0, sumSq = 0;
+      for (let i = 0; i < total; i++) {
+        const o = i * 4, r = rgba[o], gg = rgba[o + 1], b = rgba[o + 2];
+        if (r <= 6 && gg <= 6 && b <= 6) crushed++;
+        if (r >= 248 && gg >= 248 && b >= 248) clipped++;
+        const l = (0.2126 * r + 0.7152 * gg + 0.0722 * b) / 255;
+        hist[Math.min(255, Math.max(0, Math.round(l * 255)))]++;
+        sum += l; sumSq += l * l;
+      }
+      const pct = (p) => {
+        const target = total * p;
+        let acc = 0;
+        for (let i = 0; i < 256; i++) { acc += hist[i]; if (acc >= target) return i / 255; }
+        return 1;
+      };
+      const mean = sum / total;
+      const p10 = pct(0.10), p50 = pct(0.50), p90 = pct(0.90);
+      return {
+        crushedBlackRatio: Number((crushed / total).toFixed(6)),
+        clippedWhiteRatio: Number((clipped / total).toFixed(6)),
+        p10: Number(p10.toFixed(4)), p50: Number(p50.toFixed(4)), p90: Number(p90.toFixed(4)),
+        spread: Number((p90 - p10).toFixed(4)),
+        stdDev: Number(Math.sqrt(Math.max(0, sumSq / total - mean * mean)).toFixed(4)),
+      };
+    `,
+  )
+}
+
+/**
+ * Computes roughness AOV channel statistics (R=roughness, G=metalness) at max 640x360.
+ * @param {import('playwright').Browser} browser
+ * @param {string | Buffer} imgSource
+ */
+export async function computeRoughnessAovStats(browser, imgSource) {
+  return sampleCanvasAt640(
+    browser,
+    imgSource,
+    'computeRoughnessAovStats',
+    `
+      const rgba = g.getImageData(0, 0, w, h).data;
+      const total = w * h;
+      const histR = new Uint32Array(256);
+      let sumR = 0, sumG = 0, sumB = 0, sumRSq = 0;
+      for (let i = 0; i < total; i++) {
+        const o = i * 4, r = rgba[o] / 255;
+        sumR += r; sumG += rgba[o + 1] / 255; sumB += rgba[o + 2] / 255; sumRSq += r * r;
+        histR[rgba[o]]++;
+      }
+      const pctR = (p) => {
+        const target = total * p;
+        let acc = 0;
+        for (let i = 0; i < 256; i++) { acc += histR[i]; if (acc >= target) return i / 255; }
+        return 1;
+      };
+      const meanR = sumR / total;
+      return {
+        stdDev: Number(Math.sqrt(Math.max(0, sumRSq / total - meanR * meanR)).toFixed(4)),
+        meanR: Number(meanR.toFixed(4)), meanG: Number((sumG / total).toFixed(4)), meanB: Number((sumB / total).toFixed(4)),
+        p10: Number(pctR(0.10).toFixed(4)), p90: Number(pctR(0.90).toFixed(4)),
+      };
+    `,
+  )
+}
+
+/**
+ * Measures calibration grey18 center luminance and chrome sphere contrast (p99 - p50).
+ * @param {import('playwright').Browser} browser
+ * @param {string | Buffer} imgSource
+ * @param {[number, number, number, number]} greyRect
+ * @param {[number, number, number, number]} chromeRect
+ */
+export async function computeCalibrationSphereStats(browser, imgSource, greyRect, chromeRect) {
+  return sampleCanvasAt640(
+    browser,
+    imgSource,
+    'computeCalibrationSphereStats',
+    `
+      const sampleRect = (rect) => {
+        const x0 = Math.max(0, Math.min(w - 1, Math.floor(rect[0] * w)));
+        const y0 = Math.max(0, Math.min(h - 1, Math.floor(rect[1] * h)));
+        const x1 = Math.max(x0 + 1, Math.min(w, Math.ceil(rect[2] * w)));
+        const y1 = Math.max(y0 + 1, Math.min(h, Math.ceil(rect[3] * h)));
+        const rgba = g.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+        const count = (x1 - x0) * (y1 - y0);
+        const hist = new Uint32Array(256);
+        let sum = 0;
+        for (let i = 0; i < count; i++) {
+          const o = i * 4;
+          const l = (0.2126 * rgba[o] + 0.7152 * rgba[o + 1] + 0.0722 * rgba[o + 2]) / 255;
+          sum += l; hist[Math.min(255, Math.max(0, Math.round(l * 255)))]++;
+        }
+        const pct = (p) => {
+          const t = count * p; let acc = 0;
+          for (let i = 0; i < 256; i++) { acc += hist[i]; if (acc >= t) return i / 255; }
+          return 1;
+        };
+        const p50 = pct(0.50), p99 = pct(0.99);
+        return {
+          meanLuma: Number((sum / count).toFixed(4)),
+          p50: Number(p50.toFixed(4)), p99: Number(p99.toFixed(4)),
+          chromeContrast: Number((p99 - p50).toFixed(4)),
+        };
+      };
+      return { grey: sampleRect(extra.gRect), chrome: sampleRect(extra.cRect) };
+    `,
+    { gRect: greyRect, cRect: chromeRect },
+  )
+}
+
+/**
+ * Composites Reference + 5 live AOV passes (Beauty, Clay, Value, Roughness/Metal, Normal) into a 3x2 labeled grid.
+ * @param {import('playwright').Browser} browser
+ * @param {{ referencePath?: string, beautyBuf: Buffer, clayBuf: Buffer, valueBuf: Buffer, roughnessBuf: Buffer, normalBuf?: Buffer | null, outPath: string, title?: string }} opts
  */
 export async function createAovContactSheet(browser, opts) {
-  const { referencePath, beautyBuf, clayBuf, valueBuf, roughnessBuf, outPath, title = 'AOV DIAGNOSTIC SHEET' } = opts
+  const {
+    referencePath,
+    beautyBuf,
+    clayBuf,
+    valueBuf,
+    roughnessBuf,
+    normalBuf = null,
+    outPath,
+    title = 'AOV DIAGNOSTIC SHEET',
+  } = opts
   assertLocal(Buffer.isBuffer(beautyBuf), 'createAovContactSheet requires beautyBuf')
   assertLocal(Buffer.isBuffer(clayBuf), 'createAovContactSheet requires clayBuf')
   assertLocal(Buffer.isBuffer(valueBuf), 'createAovContactSheet requires valueBuf')
@@ -29,10 +199,11 @@ export async function createAovContactSheet(browser, opts) {
 
   const tiles = [
     { label: 'REFERENCE', sublabel: refUrl ? path.basename(referencePath) : 'missing', dataUrl: refUrl, accent: '#9ec7ec' },
-    { label: 'BEAUTY', sublabel: 'Final graded output', dataUrl: toDataUrl(beautyBuf), accent: '#ffd29d' },
-    { label: 'CLAY', sublabel: 'Matte neutral + CSM + N8AO', dataUrl: toDataUrl(clayBuf), accent: '#d8dee9' },
-    { label: 'VALUE (LUMINANCE)', sublabel: 'Rec.709 value check', dataUrl: toDataUrl(valueBuf), accent: '#e5e9f0' },
-    { label: 'ROUGHNESS / METAL', sublabel: 'R=rough  G=metal  B=0.18', dataUrl: toDataUrl(roughnessBuf), accent: '#a3be8c' },
+    { label: 'BEAUTY', sublabel: 'AgX + Bloom + 32^3 LUT + SMAA', dataUrl: toDataUrl(beautyBuf), accent: '#ffd29d' },
+    { label: 'CLAY', sublabel: 'Matte 0xb8b8b8 + CSM + N8AO', dataUrl: toDataUrl(clayBuf), accent: '#d8dee9' },
+    { label: 'VALUE (LUMA)', sublabel: 'Rec.709 focal separation', dataUrl: toDataUrl(valueBuf), accent: '#e5e9f0' },
+    { label: 'ROUGH / METAL', sublabel: 'R=rough  G=metal  B=0.18', dataUrl: toDataUrl(roughnessBuf), accent: '#a3be8c' },
+    { label: 'NORMAL', sublabel: 'View-space surface normals', dataUrl: Buffer.isBuffer(normalBuf) ? toDataUrl(normalBuf) : null, accent: '#b48ead' },
   ]
 
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } })
@@ -50,10 +221,10 @@ export async function createAovContactSheet(browser, opts) {
           })
 
         const images = await Promise.all(tiles.map((t) => (t.dataUrl ? loadImg(t.dataUrl) : Promise.resolve(null))))
-        const cols = 3, rows = 2, tileW = 640, tileH = 360, pad = 16, gap = 12, headerH = 50
+        const cols = 3, rows = 2, tileW = 640, tileH = 360, pad = 16, gap = 12, headerH = 50, footerH = 30
         const canvas = document.createElement('canvas')
         canvas.width = pad * 2 + cols * tileW + (cols - 1) * gap
-        canvas.height = headerH + pad * 2 + rows * tileH + (rows - 1) * gap
+        canvas.height = headerH + pad * 2 + rows * tileH + (rows - 1) * gap + footerH
         const g = canvas.getContext('2d')
 
         g.fillStyle = '#0f131a'
@@ -83,7 +254,7 @@ export async function createAovContactSheet(browser, opts) {
             g.fillStyle = '#6c7a91'
             g.textAlign = 'center'
             g.textBaseline = 'middle'
-            g.fillText('NO REFERENCE IMAGE', x + tileW / 2, y + tileH / 2)
+            g.fillText(`NO ${tile.label} IMAGE`, x + tileW / 2, y + tileH / 2)
             g.textAlign = 'left'
           }
 
@@ -107,36 +278,20 @@ export async function createAovContactSheet(browser, opts) {
           g.fillText(tile.sublabel, px + 10, py + 24)
         })
 
-        const lx = pad + 2 * (tileW + gap)
-        const ly = headerH + pad + (tileH + gap)
+        // Tiny channel caption bar at the bottom.
+        const fy = canvas.height - footerH
         g.fillStyle = '#141a24'
-        g.fillRect(lx, ly, tileW, tileH)
-        g.strokeStyle = '#313b4f'
-        g.lineWidth = 2
-        g.strokeRect(lx + 1, ly + 1, tileW - 2, tileH - 2)
-
-        g.textBaseline = 'top'
-        g.font = '700 16px ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif'
-        g.fillStyle = '#ffd29d'
-        g.fillText('AOV CHANNEL KEY', lx + 28, ly + 32)
-
-        const notes = [
-          ['REFERENCE', '#9ec7ec', 'Approved Vice Coast Golden Hour bar'],
-          ['BEAUTY', '#ffd29d', 'ACES Filmic + Bloom + 32^3 LUT + SMAA'],
-          ['CLAY', '#d8dee9', 'Neutral matte 0xb8b8b8 — shadows & N8AO'],
-          ['VALUE', '#e5e9f0', 'Rec.709 luma — focal separation check'],
-          ['ROUGH / METAL', '#a3be8c', 'Red = roughness  |  Green = metalness'],
-        ]
-        notes.forEach(([k, c, desc], idx) => {
-          const ny = ly + 82 + idx * 46
-          g.fillStyle = c
-          g.fillRect(lx + 28, ny + 4, 12, 12)
-          g.font = '700 13px ui-monospace, SFMono-Regular, Consolas, monospace'
-          g.fillText(k, lx + 50, ny + 2)
-          g.font = '400 13px ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif'
-          g.fillStyle = '#c0cbd9'
-          g.fillText(desc, lx + 178, ny + 2)
-        })
+        g.fillRect(0, fy, canvas.width, footerH)
+        g.fillStyle = '#2d3748'
+        g.fillRect(0, fy, canvas.width, 1)
+        g.font = '500 11px ui-monospace, SFMono-Regular, Consolas, monospace'
+        g.fillStyle = '#b6c2d2'
+        g.textBaseline = 'middle'
+        g.fillText(
+          'CHANNELS:   REF = Approved Bar   |   BEAUTY = AgX + Bloom + LUT3D + SMAA   |   CLAY = Neutral 0xb8b8b8 + N8AO   |   VALUE = Rec.709   |   ROUGH/METAL = R:rough G:metal B:0.18   |   NORMAL = View-space XYZ',
+          pad,
+          fy + footerH / 2,
+        )
 
         return canvas.toDataURL('image/png').split(',')[1]
       },
@@ -199,10 +354,10 @@ export async function createReferenceTriptychCompare(browser, opts) {
             img.src = src
           })
         const images = await Promise.all(tiles.map((t) => (t.dataUrl ? loadImg(t.dataUrl) : Promise.resolve(null))))
-        const cols = 3, rows = 2, tileW = 640, tileH = 360, pad = 16, gap = 12, headerH = 50
+        const cols = 3, rows = 2, tileW = 640, tileH = 360, pad = 16, gap = 12, headerH = 50, footerH = 30
         const canvas = document.createElement('canvas')
         canvas.width = pad * 2 + cols * tileW + (cols - 1) * gap
-        canvas.height = headerH + pad * 2 + rows * tileH + (rows - 1) * gap
+        canvas.height = headerH + pad * 2 + rows * tileH + (rows - 1) * gap + footerH
         const g = canvas.getContext('2d')
 
         g.fillStyle = '#0f131a'

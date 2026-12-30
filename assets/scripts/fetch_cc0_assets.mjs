@@ -1,5 +1,7 @@
+import { execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -109,18 +111,20 @@ async function processPolyHavenHdri(item, cache, stats, attributions) {
 
 async function processPolyHavenTexture(item, cache, stats, attributions) {
   const resKey = item.resolution || '1k'
-  const fmt = item.format || 'jpg'
+  const defaultFmt = item.format || 'jpg'
   const maps = item.maps || ['Diffuse', 'nor_gl', 'arm']
   const outDirRel = resolveOutRel(item.outDir)
 
-  const expectedFiles = maps.map((mapName) => ({
-    mapName,
-    rel: `${outDirRel}/${item.id}_${mapName.toLowerCase()}_${resKey}.${fmt}`,
-  }))
+  const cachedCandidates = maps.map((mapName) => {
+    const base = `${outDirRel}/${item.id}_${mapName.toLowerCase()}_${resKey}`
+    const preferredFmts =
+      mapName === 'nor_gl' && item.preferPngNormal !== false ? ['png', defaultFmt] : [defaultFmt]
+    const hit = preferredFmts.map((fmt) => `${base}.${fmt}`).find((rel) => cacheMatches(cache, rel))
+    return { mapName, base, preferredFmts, cachedRel: hit || null }
+  })
 
-  const allCached = expectedFiles.every((f) => cacheMatches(cache, f.rel))
-  if (allCached) {
-    stats.skipped += expectedFiles.length
+  if (cachedCandidates.every((c) => c.cachedRel !== null)) {
+    stats.skipped += cachedCandidates.length
     attributions.push({
       kind: 'PBR Texture Set',
       id: item.id,
@@ -133,19 +137,29 @@ async function processPolyHavenTexture(item, cache, stats, attributions) {
   }
 
   const data = await fetchJson(`${POLYHAVEN_FILES_API}/${encodeURIComponent(item.id)}`)
-  for (const f of expectedFiles) {
-    if (cacheMatches(cache, f.rel)) {
+  for (const c of cachedCandidates) {
+    if (c.cachedRel) {
       stats.skipped++
       continue
     }
-    const fileInfo = data?.[f.mapName]?.[resKey]?.[fmt]
-    if (!fileInfo?.url) {
-      throw new Error(`Poly Haven texture '${item.id}' missing ${f.mapName}.${resKey}.${fmt}`)
+    let chosenFmt = null
+    let fileInfo = null
+    for (const fmt of c.preferredFmts) {
+      const candidate = data?.[c.mapName]?.[resKey]?.[fmt]
+      if (candidate?.url) {
+        chosenFmt = fmt
+        fileInfo = candidate
+        break
+      }
     }
-    const outAbs = path.join(REPO_ROOT, f.rel)
-    console.log(`Downloading texture ${item.id}/${f.mapName} (${resKey} ${fmt}) -> ${f.rel}`)
+    if (!fileInfo?.url || !chosenFmt) {
+      throw new Error(`Poly Haven texture '${item.id}' missing ${c.mapName}.${resKey}.(${c.preferredFmts.join('|')})`)
+    }
+    const rel = `${c.base}.${chosenFmt}`
+    const outAbs = path.join(REPO_ROOT, rel)
+    console.log(`Downloading texture ${item.id}/${c.mapName} (${resKey} ${chosenFmt}) -> ${rel}`)
     const dl = await downloadFile(fileInfo.url, outAbs, fileInfo.md5 || null, 'md5')
-    cache[f.rel] = { source: 'polyhaven', id: item.id, map: f.mapName, bytes: dl.bytes, hash: dl.hash, algo: dl.algo }
+    cache[rel] = { source: 'polyhaven', id: item.id, map: c.mapName, bytes: dl.bytes, hash: dl.hash, algo: dl.algo }
     stats.downloaded++
   }
 
@@ -204,12 +218,89 @@ async function processPolyHavenModel(item, cache, stats, attributions) {
   })
 }
 
+function extractZipArchive(zipAbs, destDirAbs) {
+  fs.mkdirSync(destDirAbs, { recursive: true })
+  if (process.platform === 'win32') {
+    const escapedZip = zipAbs.replace(/'/g, "''")
+    const escapedDest = destDirAbs.replace(/'/g, "''")
+    const cmd = `Expand-Archive -LiteralPath '${escapedZip}' -DestinationPath '${escapedDest}' -Force`
+    execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', cmd], { stdio: 'inherit' })
+  } else {
+    execFileSync('unzip', ['-o', zipAbs, '-d', destDirAbs], { stdio: 'inherit' })
+  }
+}
+
+function resolveSafeChild(rootDir, relChild) {
+  const resolved = path.resolve(rootDir, relChild)
+  const rootPrefix = rootDir.endsWith(path.sep) ? rootDir : `${rootDir}${path.sep}`
+  if (resolved !== rootDir && !resolved.startsWith(rootPrefix)) {
+    throw new Error(`Blocked unsafe archive path traversal: ${relChild}`)
+  }
+  return resolved
+}
+
+function normalizeExtractEntries(item) {
+  const list = item.extractFiles
+  if (!Array.isArray(list) || list.length === 0) return []
+  const baseOutDir = resolveOutRel(item.outDir || `assets/sources/${item.id}`)
+  return list.map((entry) => {
+    if (typeof entry === 'string') {
+      return { src: entry, destRel: resolveOutRel(`${baseOutDir}/${path.basename(entry)}`) }
+    }
+    const src = entry.entry || entry.src
+    const destRel = resolveOutRel(entry.outFile || entry.dest || `${baseOutDir}/${path.basename(src)}`)
+    if (!src) throw new Error(`Invalid extractFiles entry for '${item.id}'`)
+    return { src, destRel }
+  })
+}
+
 async function processDirectUrlAsset(kind, item, cache, stats, attributions) {
-  const outRel = resolveOutRel(item.outFile)
-  const outAbs = path.join(REPO_ROOT, outRel)
+  const extractEntries = normalizeExtractEntries(item)
+  const outRel = item.outFile ? resolveOutRel(item.outFile) : resolveOutRel(item.outDir || `assets/sources/${item.id}`)
   const expectedAlgo = item.sha256 ? 'sha256' : item.md5 ? 'md5' : 'sha256'
   const expectedHash = item.sha256 || item.md5 || null
 
+  if (extractEntries.length > 0) {
+    const allExtractedCached = extractEntries.every((e) => cacheMatches(cache, e.destRel))
+    if (allExtractedCached) {
+      stats.skipped += extractEntries.length
+    } else {
+      if (!item.url) throw new Error(`Direct URL zip asset '${item.id}' missing url`)
+      const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bloodgame-zip-'))
+      const tmpZip = path.join(tmpRoot, 'archive.zip')
+      const tmpExtract = path.join(tmpRoot, 'out')
+      try {
+        console.log(`Downloading ${kind} archive ${item.id} -> extracting ${extractEntries.length} file(s)`)
+        await downloadFile(item.url, tmpZip, expectedHash, expectedAlgo)
+        extractZipArchive(tmpZip, tmpExtract)
+        for (const e of extractEntries) {
+          const srcAbs = resolveSafeChild(tmpExtract, e.src)
+          if (!fs.existsSync(srcAbs)) {
+            throw new Error(`Archive for '${item.id}' missing expected entry '${e.src}'`)
+          }
+          const destAbs = resolveSafeChild(REPO_ROOT, e.destRel)
+          fs.mkdirSync(path.dirname(destAbs), { recursive: true })
+          fs.copyFileSync(srcAbs, destAbs)
+          const buf = fs.readFileSync(destAbs)
+          cache[e.destRel] = { source: 'url-zip', id: item.id, bytes: buf.length, hash: hashBuffer(buf, 'sha256'), algo: 'sha256' }
+          stats.downloaded++
+        }
+      } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true })
+      }
+    }
+    attributions.push({
+      kind,
+      id: item.id,
+      source: item.sourceUrl || item.url,
+      license: item.license || 'CC0-1.0',
+      purpose: item.purpose || '',
+      path: outRel,
+    })
+    return
+  }
+
+  const outAbs = path.join(REPO_ROOT, outRel)
   if (cacheMatches(cache, outRel)) {
     stats.skipped++
   } else {
@@ -247,7 +338,7 @@ function writeAttributionFile(attributions) {
     lines.push(`| ${a.kind} | \`${a.id}\` | ${a.license} | ${a.source} | \`${a.path}\` | ${a.purpose} |`)
   }
   lines.push('')
-  fs.writeFileSync(ATTRIBUTION_PATH, lines.join('\n'))
+  fs.writeFileSync(ATTRIBUTION_PATH, lines.join('\n'), 'utf8')
 }
 
 async function main() {

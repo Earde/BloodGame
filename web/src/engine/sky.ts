@@ -21,6 +21,8 @@ uniform float uSunIntensity;
 uniform float uMoonIntensity;
 uniform float uNightMix;
 uniform float uHdrYaw;
+uniform float uBakeMode;
+uniform float uTime;
 varying vec3 vDir;
 
 vec2 dirToEquirect(vec3 d, float yaw) {
@@ -68,15 +70,17 @@ void main() {
   float hUp = max(elev, 0.0);
   float horizonBand = exp(-hUp * 7.2);
   float nightMix = clamp(uNightMix, 0.0, 1.0);
+  float isBake = step(0.5, uBakeMode);
 
   float sunDot = max(dot(d, sunDir), 0.0001);
   float moonDot = max(dot(d, moonDir), 0.0001);
   float goldenAmt = 1.0 - smoothstep(0.32, 0.72, sunDir.y);
 
+  vec2 drift = mix(vec2(uTime * 0.016, uTime * 0.007), vec2(0.0), isBake);
   float cloudHorizon = smoothstep(0.015, 0.095, elev);
   vec2 cloudUv = d.xz / max(hUp + 0.14, 0.12);
-  vec2 cloudScale = vec2(cloudUv.x * 2.05, cloudUv.y * 2.65) + vec2(3.1, -1.8);
-  vec2 cirrusUv = vec2(cloudUv.x * 1.55 + cloudUv.y * 0.65, cloudUv.y * 4.4 - cloudUv.x * 0.55) + vec2(1.4, 2.7);
+  vec2 cloudScale = vec2(cloudUv.x * 2.05, cloudUv.y * 2.65) + vec2(3.1, -1.8) + drift;
+  vec2 cirrusUv = vec2(cloudUv.x * 1.55 + cloudUv.y * 0.65, cloudUv.y * 4.4 - cloudUv.x * 0.55) + vec2(1.4, 2.7) + drift * 1.4;
   float baseShape = 0.0;
   float cloudDensity = 0.0;
   float cloudPuff = 0.0;
@@ -93,18 +97,17 @@ void main() {
     cloudDensity = smoothstep(edgeLo, edgeHi, edgeSoft) * cloudHorizon * zenithFade;
     float cirrusA = skyFbm(cirrusUv);
     float cirrusB = skyWave(cirrusUv * 2.6 + vec2(-1.3, 0.8));
-    float cirrusBand = cirrusA * 0.68 + cirrusB * 0.32;
-    cirrusDensity = smoothstep(0.54, 0.84, cirrusBand) * smoothstep(0.04, 0.18, elev) * (1.0 - smoothstep(0.55, 0.92, hUp) * 0.45);
+    cirrusDensity = smoothstep(0.54, 0.84, cirrusA * 0.68 + cirrusB * 0.32) * smoothstep(0.04, 0.18, elev) * (1.0 - smoothstep(0.55, 0.92, hUp) * 0.45);
   }
 
   vec3 daySky = vec3(0.0);
   if (nightMix < 0.999) {
     vec2 uvHdr = dirToEquirect(d, uHdrYaw);
     vec3 sunsetRaw = max(texture2D(uSunsetTex, uvHdr).rgb, vec3(0.0));
-    vec3 hdrBase = clamp(sunsetRaw * 0.62, vec3(0.0), vec3(2.4));
+    float hdrCap = mix(2.4, 18.0, isBake);
+    vec3 hdrBase = clamp(sunsetRaw * 0.62, vec3(0.0), vec3(hdrCap));
     hdrBase = mix(hdrBase, uHorizonTint, clamp(horizonBand * 0.38, 0.0, 1.0));
 
-    // Vice Coast Golden Hour: softened coastal cerulean zenith blending into peach-coral horizon.
     vec2 dHoriz = normalize(d.xz + vec2(1e-5));
     vec2 sHoriz = normalize(sunDir.xz + vec2(1e-5));
     float azGlow = smoothstep(-0.35, 0.95, dot(dHoriz, sHoriz));
@@ -119,7 +122,6 @@ void main() {
     sGrad = mix(sGrad, gMid, smoothstep(0.055, 0.195, hShift));
     sGrad = mix(sGrad, gZenith, smoothstep(0.15, 0.38, hShift));
     sGrad = mix(sGrad, hdrBase * vec3(1.0, 0.88, 0.90), 0.14);
-
     daySky = mix(hdrBase, sGrad, goldenAmt);
 
     float mieGlow = (
@@ -128,6 +130,11 @@ void main() {
       pow(max(0.0001, sunDot), 220.0) * 0.42
     ) * uSunIntensity;
     daySky += uSunGlow * mieGlow * mix(1.0, 0.72, goldenAmt);
+
+    if (isBake > 0.5) {
+      float crispSun = pow(max(0.0001, sunDot), 480.0) * 14.0 + pow(max(0.0001, sunDot), 72.0) * 2.2;
+      daySky += uSunGlow * crispSun * uSunIntensity;
+    }
 
     if (cirrusDensity > 0.001) {
       vec3 cDay = mix(vec3(0.92, 0.90, 0.94), uSunGlow * 1.05, 0.25);
@@ -157,7 +164,7 @@ void main() {
       vec3 dayCloudCol = mix(cloudShadow, cloudWarm, clamp(cloudLit * 0.88 + altWarm * 0.16, 0.0, 1.0));
       vec3 rimCol = mix(uSunGlow, vec3(1.30, 0.80, 0.48), goldenAmt);
       dayCloudCol += rimCol * silverLining * 0.30 * uSunIntensity;
-      daySky = mix(daySky, clamp(dayCloudCol, vec3(0.0), vec3(1.7)), clamp(cloudDensity * mix(0.58, 0.78, goldenAmt), 0.0, 1.0));
+      daySky = mix(daySky, clamp(dayCloudCol, vec3(0.0), vec3(mix(1.7, 3.2, isBake))), clamp(cloudDensity * mix(0.58, 0.78, goldenAmt), 0.0, 1.0));
     }
   }
 
@@ -166,38 +173,39 @@ void main() {
     vec3 zenithCol = vec3(0.035, 0.072, 0.175);
     vec3 midCol = vec3(0.068, 0.125, 0.265);
     vec3 horizonBase = mix(vec3(0.11, 0.19, 0.36), uHorizonTint, 0.45);
-    float midFade = smoothstep(0.0, 0.55, hUp);
-    nightSky = mix(midCol, zenithCol, clamp(midFade, 0.0, 1.0));
+    nightSky = mix(midCol, zenithCol, clamp(smoothstep(0.0, 0.55, hUp), 0.0, 1.0));
     nightSky = mix(nightSky, horizonBase, clamp(horizonBand * 0.85, 0.0, 1.0));
 
-    float moonHalo = (
-      pow(max(0.0001, moonDot), 12.0) * 0.10 +
-      pow(max(0.0001, moonDot), 48.0) * 0.22
-    );
-    float moonDisk = smoothstep(0.9986, 0.9994, moonDot) * 0.95;
+    float moonHalo = pow(max(0.0001, moonDot), 12.0) * 0.10 + pow(max(0.0001, moonDot), 48.0) * 0.22;
+    float moonDisk = smoothstep(0.9986, 0.9994, moonDot) * mix(0.95, 4.5, isBake);
     nightSky += (vec3(0.45, 0.66, 1.0) * moonHalo + vec3(0.92, 0.96, 1.0) * moonDisk) * uMoonIntensity;
 
     if (cloudDensity > 0.001) {
-      vec2 moonStep = moonDir.xz * 0.14;
-      float moonLitSample = skyFbm(cloudScale + moonStep);
+      float moonLitSample = skyFbm(cloudScale + moonDir.xz * 0.14);
       float moonCloudLit = clamp(0.5 + (baseShape - moonLitSample) * 2.8, 0.0, 1.0);
       float moonScatter = pow(max(0.0001, moonDot), 6.0) * (1.0 - cloudDensity * 0.55) * cloudHorizon;
-      vec3 nightCloudShadow = vec3(0.035, 0.065, 0.14);
-      vec3 nightCloudEdge = vec3(0.16, 0.26, 0.44);
-      vec3 nightCloudCol = mix(nightCloudShadow, nightCloudEdge, clamp(moonCloudLit, 0.0, 1.0));
+      vec3 nightCloudCol = mix(vec3(0.035, 0.065, 0.14), vec3(0.16, 0.26, 0.44), moonCloudLit);
       nightCloudCol += vec3(0.32, 0.48, 0.80) * moonScatter * 0.24 * uMoonIntensity;
       nightSky = mix(nightSky, nightCloudCol, clamp(cloudDensity * 0.36, 0.0, 1.0));
     }
   }
 
   vec3 sky = mix(daySky, nightSky, nightMix);
-
   if (elev < 0.0) {
     float g = 1.0 - smoothstep(-0.35, 0.0, elev);
-    sky = mix(sky, uGroundTint, clamp(g, 0.0, 1.0));
+    if (isBake > 0.5) {
+      float depth = clamp(-elev * 1.4, 0.0, 1.0);
+      vec3 asphaltDark = uGroundTint * vec3(0.28, 0.26, 0.27);
+      vec3 warmBounce = mix(uHorizonTint * 0.42, uGroundTint * vec3(0.95, 0.82, 0.72), 0.55);
+      vec3 bounceGrad = mix(warmBounce, asphaltDark, smoothstep(0.0, 0.85, depth));
+      sky = mix(sky, bounceGrad, clamp(1.0 - smoothstep(-0.18, 0.0, elev), 0.0, 1.0));
+    } else {
+      sky = mix(sky, uGroundTint, clamp(g, 0.0, 1.0));
+    }
   }
 
-  gl_FragColor = vec4(clamp(sky, vec3(0.0), vec3(2.8)), 1.0);
+  float outCap = mix(2.8, 24.0, isBake);
+  gl_FragColor = vec4(clamp(sky, vec3(0.0), vec3(outCap)), 1.0);
 }
 `
 
@@ -212,6 +220,8 @@ export interface SkyUniforms {
   uMoonIntensity: { value: number }
   uNightMix: { value: number }
   uHdrYaw: { value: number }
+  uBakeMode: { value: number }
+  uTime: { value: number }
 }
 
 const STAR_VERT = /* glsl */ `
@@ -236,8 +246,7 @@ varying vec3 vColor;
 varying float vElev;
 void main() {
   float hFade = smoothstep(0.04, 0.22, vElev);
-  vec2 cxy = gl_PointCoord - 0.5;
-  float r = length(cxy);
+  float r = length(gl_PointCoord - 0.5);
   float alpha = (1.0 - smoothstep(0.08, 0.5, r)) * hFade * uOpacity;
   if (alpha < 0.01) discard;
   gl_FragColor = vec4(vColor, alpha);
@@ -269,19 +278,8 @@ export function createPinpointStars(count: number): {
     const bright = hero ? 0.92 + rnd() * 0.26 : 0.34 + Math.pow(rnd(), 2.0) * 0.62
     size[i] = hero ? 2.6 + rnd() * 1.4 : 1.15 + Math.pow(rnd(), 1.8) * 1.65
     const tint = rnd()
-    if (tint < 0.25) {
-      col[i * 3 + 0] = 0.72 * bright
-      col[i * 3 + 1] = 0.84 * bright
-      col[i * 3 + 2] = 1.00 * bright
-    } else if (tint > 0.84) {
-      col[i * 3 + 0] = 1.00 * bright
-      col[i * 3 + 1] = 0.88 * bright
-      col[i * 3 + 2] = 0.72 * bright
-    } else {
-      col[i * 3 + 0] = 0.92 * bright
-      col[i * 3 + 1] = 0.95 * bright
-      col[i * 3 + 2] = 1.00 * bright
-    }
+    const [cr, cg, cb] = tint < 0.25 ? [0.72, 0.84, 1.0] : tint > 0.84 ? [1.0, 0.88, 0.72] : [0.92, 0.95, 1.0]
+    col[i * 3 + 0] = cr * bright; col[i * 3 + 1] = cg * bright; col[i * 3 + 2] = cb * bright
   }
   const geo = new THREE.BufferGeometry()
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
@@ -289,40 +287,52 @@ export function createPinpointStars(count: number): {
   geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1))
   const opacityUniform = { value: 0.0 }
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uOpacity: opacityUniform },
-    vertexShader: STAR_VERT,
-    fragmentShader: STAR_FRAG,
-    transparent: true,
-    depthWrite: false,
-    fog: false,
+    uniforms: { uOpacity: opacityUniform }, vertexShader: STAR_VERT, fragmentShader: STAR_FRAG,
+    transparent: true, depthWrite: false, fog: false,
   })
   const points = new THREE.Points(geo, mat)
-  points.frustumCulled = false
-  points.renderOrder = -99
+  points.frustumCulled = false; points.renderOrder = -99
   return { points, opacityUniform }
 }
 
+/** Synthesizes a warm-neutral interior PMREM environment texture for garages/interiors. */
+export function createInteriorEnvTexture(renderer: THREE.WebGLRenderer): {
+  texture: THREE.Texture; vramBytes: number; dispose: () => void
+} {
+  const envScene = new THREE.Scene()
+  const roomGeo = new THREE.BoxGeometry(10, 6, 10)
+  const wallMat = new THREE.MeshBasicMaterial({ color: 0x3a3028, side: THREE.BackSide })
+  envScene.add(new THREE.Mesh(roomGeo, wallMat))
+  const floorGeo = new THREE.PlaneGeometry(10, 10)
+  const floorMat = new THREE.MeshBasicMaterial({ color: 0x262422, side: THREE.DoubleSide })
+  const floor = new THREE.Mesh(floorGeo, floorMat)
+  floor.rotation.x = -Math.PI / 2; floor.position.y = -2.98; envScene.add(floor)
+  const panelGeo = new THREE.PlaneGeometry(3.2, 1.4)
+  const panelMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 2.0, 1.55) })
+  for (const [px, pz] of [[-2.2, -2.0], [2.2, -2.0], [-2.2, 2.0], [2.2, 2.0]]) {
+    const p = new THREE.Mesh(panelGeo, panelMat)
+    p.rotation.x = Math.PI / 2; p.position.set(px, 2.95, pz); envScene.add(p)
+  }
+  const warmStripGeo = new THREE.PlaneGeometry(6.0, 0.35)
+  const warmStripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 1.1, 0.85) })
+  const strip = new THREE.Mesh(warmStripGeo, warmStripMat)
+  strip.position.set(0, 1.6, -4.95); envScene.add(strip)
+  const pmrem = new THREE.PMREMGenerator(renderer)
+  pmrem.compileCubemapShader()
+  const rt = pmrem.fromScene(envScene, 0.0)
+  pmrem.dispose()
+  roomGeo.dispose(); wallMat.dispose(); floorGeo.dispose(); floorMat.dispose()
+  panelGeo.dispose(); panelMat.dispose(); warmStripGeo.dispose(); warmStripMat.dispose()
+  return { texture: rt.texture, vramBytes: 6 * 256 * 256 * 8, dispose: () => rt.dispose() }
+}
+
 export interface SkySystemHandle {
-  uniforms: SkyUniforms
-  skyDome: THREE.Mesh
-  stars: THREE.Points
+  uniforms: SkyUniforms; skyDome: THREE.Mesh; stars: THREE.Points
   starOpacityUniform: { value: number }
-  envTextures: {
-    day: THREE.Texture
-    golden: THREE.Texture
-    night: THREE.Texture
-  }
-  sunDirs: {
-    day: THREE.Vector3
-    golden: THREE.Vector3
-    moon: THREE.Vector3
-  }
-  trackedTextures: THREE.Texture[]
-  pmremVramBytes: number
-  applyGolden: () => void
-  applyDay: () => void
-  applyNight: () => void
-  dispose: () => void
+  envTextures: { day: THREE.Texture; golden: THREE.Texture; night: THREE.Texture }
+  sunDirs: { day: THREE.Vector3; golden: THREE.Vector3; moon: THREE.Vector3 }
+  trackedTextures: THREE.Texture[]; pmremVramBytes: number
+  applyGolden: () => void; applyDay: () => void; applyNight: () => void; dispose: () => void
 }
 
 export async function createSkySystem(
@@ -333,8 +343,6 @@ export async function createSkySystem(
 ): Promise<SkySystemHandle> {
   const rgbeLoader = new RGBELoader()
   const sunsetHdr = await rgbeLoader.loadAsync(sunsetUrl)
-
-  // Preserve exact equirect HDRI sampling settings (no mipmap seams).
   sunsetHdr.mapping = THREE.EquirectangularReflectionMapping
   sunsetHdr.generateMipmaps = false
   sunsetHdr.minFilter = THREE.LinearFilter
@@ -350,6 +358,8 @@ export async function createSkySystem(
     uMoonIntensity: { value: 0.0 },
     uNightMix: { value: 0.0 },
     uHdrYaw: { value: 1.15 },
+    uBakeMode: { value: 0.0 },
+    uTime: { value: 0.0 },
   }
 
   const skyGeo = new THREE.SphereGeometry(18, 64, 32)
@@ -412,17 +422,18 @@ export async function createSkySystem(
   bakeMesh.frustumCulled = false
   bakeScene.add(bakeMesh)
 
+  uniforms.uBakeMode.value = 1.0
   applyDay()
-  const dayEnvRT = pmrem.fromScene(bakeScene, 0.025)
+  const dayEnvRT = pmrem.fromScene(bakeScene, 0.0)
   applyNight()
-  const nightEnvRT = pmrem.fromScene(bakeScene, 0.025)
+  const nightEnvRT = pmrem.fromScene(bakeScene, 0.0)
   applyGolden()
-  const sunsetEnvRT = pmrem.fromScene(bakeScene, 0.025)
+  const sunsetEnvRT = pmrem.fromScene(bakeScene, 0.0)
+  uniforms.uBakeMode.value = 0.0
   bakeMesh.geometry.dispose()
   pmrem.dispose()
 
   scene.background = null
-
   const { points: stars, opacityUniform: starOpacityUniform } = createPinpointStars(starCount)
   scene.add(stars)
 
@@ -438,7 +449,6 @@ export async function createSkySystem(
     },
     sunDirs,
     trackedTextures: [sunsetHdr],
-    // Three PMREM cubemap render targets (6 faces x 256x256 x 8B RGBA16F).
     pmremVramBytes: 3 * 6 * 256 * 256 * 8,
     applyGolden,
     applyDay,

@@ -1,6 +1,6 @@
-# BloodGame — Recursive Multi-Agent Tree Protocol (Loop v3.5)
+# BloodGame — Recursive Multi-Agent Tree Protocol (Loop v4.0)
 
-> **Goal:** Feature-Agnostic Visual-First Studio Pipeline — keep every agent's context window sharp, focused, and high-signal for **any** GTA-Online feature (vehicles, characters/NPCs, weapons/combat, enterable interiors, interactive props/world, weather/environment, HUD/menus/audio, P2P game modes). Loop v3.5 decomposes work into a bounded recursive tree (`D0 -> D1 -> D2 -> D3`) with upfront spatial/visual planning (`Stage 1.2`), feature-adaptive disjoint Wave B leads, strict disjoint file ownership, local verification gates before bubble-up, compact handoffs, **mandatory Stage 2.2 Dual Fresh-Context Visual Pre-Critics** (when visual/spatial/HUD output changes), and flat fresh-context Stage 1.5 / Stage 4 Critics (**zero bar weakening:** all official Critic gates stay `>= 8.0`, min dim `>= 7`, `criticalDefects: []`).
+> **Goal:** Feature-Agnostic Visual-First Studio Pipeline — keep every agent's context window sharp, focused, and high-signal for **any** GTA-Online feature (vehicles, characters/NPCs, weapons/combat, enterable interiors, interactive props/world, weather/environment, HUD/menus/audio, P2P game modes). Loop v4.0 decomposes work into a bounded recursive tree (`D0 -> D1 -> D2 -> D3`) with upfront spatial/visual & **palette contract** planning (`Stage 1.2`), **Blender 5.3 stylized PBR + 8-tile live-pipeline turntables** (`Stage 1.5`), **Two-Phase Locked LookDev (`Stage 2A -> Stage 2B`)**, **Mandatory Stage 2.2 Dual Fresh-Context Visual Pre-Critics raised to `>= 8.0/10`**, flat fresh-context Stage 1.5 / Stage 4 Critics, and **Serialized Bottom-Up Polish (`L0 -> L1 -> L2 -> L3`) with the No-Band-Aid Rule** (**zero bar weakening:** all official Critic gates stay `>= 8.0`, min dim `>= 7`, `criticalDefects: []`).
 
 Companion contracts: [ARCHITECTURE.md](ARCHITECTURE.md), [CODEBASE_MAP.json](CODEBASE_MAP.json), [CRITIC_RUBRIC.md](CRITIC_RUBRIC.md), and [../.agents/skills/bloodgame-feature-loop/SKILL.md](../.agents/skills/bloodgame-feature-loop/SKILL.md).
 
@@ -20,7 +20,7 @@ flowchart TD
     D0 --> D1C4["D1 Hero Subject & Close-Up Lead (Wave B)"]
     D0 --> D1C5["D1 VFX/HUD/LookDev Capture Lead (Wave B)"]
     D0 --> D1D["D1 Scenario & P2P Lead (Stage 2.5, self)"]
-    D0 -.-> C1["Stage 1.5 6-Tile Turntable Critic (research, flat)"]
+    D0 -.-> C1["Stage 1.5 8-Tile Live-Pipeline Turntable Critic (research, flat)"]
     D0 -.-> PC1["Stage 2.2 Pre-Critic A: Composition/Framing/Closure (research, flat)"]
     D0 -.-> PC2["Stage 2.2 Pre-Critic B: Materials/Lighting/Hero Craft (research, flat)"]
     D0 -.-> C4["Stage 4 Quad Critics x4 (research, flat)"]
@@ -53,14 +53,14 @@ Every feature declares its archetype(s) in Stage 1 (`docs/features/<NN>-<slug>.m
 | Level | Agent Type | Responsibilities | Must NOT Do |
 | --- | --- | --- | --- |
 | **`D0` Coordinator** | Main session | Stage 1 Spec + Reuse-First Audit (`docs/ARCHITECTURE.md` + `docs/CODEBASE_MAP.json`), `assets/manifest.json` & fetch, 1-line composition-root wiring, `npm --prefix web run map`, `pwsh -File verify.ps1`, spawning `D1` Domain Leads, and spawning **flat** Stage 1.5, Stage 2.2 Dual Pre-Critics, and Stage 4 Quad Critics. | Author large multi-file slices directly; skip mandatory stages; self-grade; weaken any budget or Critic bar. |
-| **`D1` Art Direction & Spatial Planner** *(Stage 1.2)* | `TypeName: "self"` (read/plan only) | Produce the **Visual & Spatial Composition Blueprint** before Stage 1.5/2: macro layout/silhouette plan, feature 3-shot matrix (Hero Showcase / Action-Interaction Close-Up / Spatial Context), backdrop/horizon closure, hero illumination check, Collider-to-GLB anchor table (`>= 0.45 m` clearance), and per-preset draw-call budget plan. | Write game code, edit assets, edit composition roots, or raise `perf-budgets.json` / `asset-budgets.json` limits. |
-| **`D1` Asset Domain Leads** *(Stage 1.5)* | `TypeName: "self"` | Own one asset domain (Vehicles, Characters/NPCs, Weapons/Equipment, Architecture/Interiors, World Props/Nature). Fan out to `D2`/`D3` single-asset leaves, verify material-merging draw-call discipline (`<= 4–6` material groups per architectural GLB), run 6-tile `verify-turntable.mjs --asset <list>`, and visually inspect all 6 tiles. | Edit global composition roots concurrently; edit sibling domains; absorb multiple independent leaf assets into one context. |
-| **`D1` Sim / P2P Lead** *(Wave A)* | `TypeName: "self"` | Own Blood slices (`sim/game/slices/<name>/*`), Tier 2 ABI, `ffi/wasm_exports.blood`, `web/src/engine/{wasm,net}.ts`, and slice `audio.ts`. Enforce `@budget(max_heap_allocs: 0)` and sibling `*_tests.blood`. | Edit Wave B visual slices or global composition roots concurrently. |
-| **`D1` Visual Craft Leads (up to 5)** *(Wave B)* | `TypeName: "self"` | Spawn **only the applicable domains**, each strictly disjoint and fanning out to `D2`/`D3` leaves (`<= 250` SLOC): **(1) Atmosphere / Lighting / Grade**, **(2) Environment / World / Interior Dressing**, **(3) Interactive Architecture & World Props**, **(4) Hero Subject & Close-Up Craft** (vehicle, character/NPC, weapon, or landmark), **(5) VFX / HUD / LookDev Capture**. | Edit sibling Visual Craft domains, composition roots, or ABI files. |
+| **`D1` Art Direction & Spatial Planner** *(Stage 1.2)* | `TypeName: "self"` (read/plan only) | Produce the **Visual & Spatial Composition Blueprint + Palette Contract** (`assets/material-palette.json`: dielectric sRGB `50–205`, roughness bands, bevel radii, texel density `256 px/m`) before Stage 1.5/2: macro layout/silhouette plan, feature 3-shot matrix, **Vista & Density Closure** (zero dead-straight road cutoffs / bald end-mounds / barren slabs; 100% Zero Fake Buildings), hero illumination check, Collider-to-GLB anchor table (`>= 0.45 m` clearance), and per-preset draw-call budget plan. | Write game code, edit assets, edit composition roots, or raise `perf-budgets.json` / `asset-budgets.json` limits. |
+| **`D1` Asset Domain Leads** *(Stage 1.5)* | `TypeName: "self"` | Own one asset domain (Vehicles, Characters/NPCs, Weapons/Equipment, Architecture/Interiors, World Props/Nature). Fan out to `D2`/`D3` single-asset leaves using Blender 5.3 helpers (`make_beveled_box`, `apply_bevel_and_weighted_normals`, `bake_ao_cavity_height_vcol`, `transfer_dome_normals`, `wire_gltf_occlusion`, `make_clearcoat_paint_mat(coat_weight=1.0)`, dielectric Fresnel glass, `assets/material-palette.json`), verify material-merging draw-call discipline (`<= 4–6` material groups per architectural GLB), run **8-tile live-pipeline `verify-turntable.mjs --asset <list>`**, and visually inspect all 8 tiles. | Edit global composition roots concurrently; edit sibling domains; absorb multiple independent leaf assets into one context. |
+| **`D1` Sim / P2P Lead** *(Stage 2A — Wave A)* | `TypeName: "self"` | Own Blood slices (`sim/game/slices/<name>/*`), Tier 2 ABI, `ffi/wasm_exports.blood`, `web/src/engine/{wasm,net}.ts`, and slice `audio.ts`. Enforce `@budget(max_heap_allocs: 0)` and sibling `*_tests.blood`. | Edit Stage 2B visual slices or global composition roots concurrently. |
+| **`D1` Visual Craft Leads (up to 5)** *(Stage 2A Lock -> Stage 2B Parallel)* | `TypeName: "self"` | **Stage 2A:** Atmosphere/Lighting/Grade Lead locks `06-calibration.png`, `clay` AOV, `heroLighting.heroShadowBuried === false`, sun azimuth, and distinct hero/action cameras FIRST. **Stage 2B:** Spawn only the applicable subset (Materials, Environment/World/Interior, Interactive Arch & Props, Hero Subject, Water/VFX/HUD) working against the **FROZEN** lighting/exposure/LUT baseline, fanning out to `D2`/`D3` leaves (`<= 250` SLOC). | Change frozen lighting/exposure/LUT knobs during Stage 2B; edit sibling domains, composition roots, or ABI files. |
 | **`D1` Scenario & P2P Lead** *(Stage 2.5)* | `TypeName: "self"` | Own scenario scripts (`web/tests/scenarios/<NN>-<slug>.mjs`) and P2P verification (`web/tests/verify-p2p.mjs`), enforcing `assertDeltaGreater`, `assertInFrame(...)` framing checks (for spatial shots), audio telemetry, and 6-frame filmstrips. | Edit production gameplay/rendering code or relax assertions. |
 | **`D2` Slice / Group Leads** | `TypeName: "self"` | Coordinate a multi-file slice or related asset group inside a `D1` domain (e.g., all palm variants, or a Blood slice + its unit tests). Spawn `D3` leaves when the fan-out trigger fires. | Edit files outside parent-assigned `OWNED_PATHS`. |
 | **`D3` Micro-Specialists** | `TypeName: "self"` | Implement **1 asset** or **1–2 tightly scoped files** (`<= 250` SLOC each). Run narrow local checks and return a compact handoff. | Spawn further subagents; touch composition roots or unrelated slices. |
-| **Fresh-Context Critics** | `TypeName: "research"` | Stage 1.5 6-Tile Turntable Critic, **Mandatory Stage 2.2 Dual Visual Pre-Critics** (`Pre-Critic A` + `Pre-Critic B`), and Stage 4 Quad Critics — always spawned **flat from `D0`** with zero build history. | Edit code; run under a `D1` Lead as an official gate. |
+| **Fresh-Context Critics** | `TypeName: "research"` | Stage 1.5 **8-Tile Live-Pipeline** Turntable Critic, **Mandatory Stage 2.2 Dual Visual Pre-Critics** (`Pre-Critic A` + `Pre-Critic B`, **`>= 8.0/10`**), and Stage 4 Quad Critics — always spawned **flat from `D0`** with zero build history. Stage 5 Critic `requiredFix` items carry a single layer tag (`L0|L1|L2|L3`). | Edit code; run under a `D1` Lead as an official gate. |
 
 ## 2. Mandatory Fan-Out Trigger ("Never-Fill-Context Rule")
 
@@ -119,21 +119,22 @@ Push failures down to the cheapest, fastest level before waking the parent:
 | **`D3` / `D2` Asset Leaf** | Blender `--only <file.glb>` (exit `0`), `node web/tests/verify-assets.mjs --asset <file.glb>` (material-group check + bounds `minY` flush) |
 | **`D3` / `D2` Blood Leaf** | `blood check` + `blood test` in `sim/` (and confirm `@budget(max_heap_allocs: 0)` on hot paths) |
 | **`D3` / `D2` Web TS Leaf** | `npm --prefix web run typecheck` (plus `node web/tests/verify-resources.mjs` & `node web/tests/test-verify-resources.mjs` if touching shaders/textures/assets/resource gate) |
-| **`D1` Asset Domain Lead** | `node web/tests/verify-assets.mjs --asset <list>`, `npm --prefix web run build`, 6-tile `node web/tests/verify-turntable.mjs --asset <list>` (`front34`, `side`, `rear34`, `closeup`, `night`, `top34`), visual inspect of 3×2 turntable PNGs via `read_file` |
-| **`D1` Visual Craft Leads (Wave B x5)** | `node web/tests/verify-resources.mjs`, `node web/tests/test-verify-resources.mjs`, `npm --prefix web run typecheck && npm --prefix web run build && npm --prefix web run lookdev`, inspect `ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, `05-closeup-car.png`, `06-calibration.png`, and `metrics.json` |
+| **`D1` Asset Domain Lead** | `node web/tests/verify-assets.mjs --asset <list>`, `npm --prefix web run build`, **8-tile live-pipeline `createRenderPipeline`** `node web/tests/verify-turntable.mjs --asset <list>` (`front34`, `side + 1.8m scale bar`, `rear34`, `closeup`, `night`, `top34`, `clay`, `roughness`) w/ occupancy/clip/crush checks, visual inspect via `read_file` |
+| **`D1` Visual Craft Leads (Stage 2A -> 2B)** | `node web/tests/verify-resources.mjs`, `node web/tests/test-verify-resources.mjs`, `npm --prefix web run typecheck && npm --prefix web run build && npm --prefix web run lookdev`, inspect `ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, `05-closeup-car.png`, `06-calibration.png`, and `metrics.json` (Stage 2B leaves lighting/exposure/LUT frozen!) |
 | **`D1` Sim / Arch Lead** | `blood check`, `blood lint`, `blood lint --dead --entry=sim.root sim`, `blood test`, `npm --prefix web run verify:arch` |
 | **`D1` Scenario & P2P Lead** | Scenario + P2P scripts enforce `assertDeltaGreater`, **`assertInFrame(...)` framing checks**, audio telemetry, preset budgets, and `0` console/WebGL errors |
-| **Mandatory Stage 2.2 Dual Pre-Critics** | `D0` spawns **both** flat `research` Pre-Critics (`Pre-Critic A: Composition, Density & Horizon` + `Pre-Critic B: Materials, Lighting & Hero Craft`) inspecting LookDev artifacts + `metrics.json` **before** Stage 3. Max **2 fast ~8s LookDev micro-loops** until both return `PASS >= 7.5` with zero structural composition/lighting defects. |
-| **`D0` Coordinator** | Integrator root wiring, `npm --prefix web run map`, full 14-step `pwsh -File verify.ps1` (incl. `test-verify-resources.mjs`, 6-tile `verify-turntable.mjs`, and `assertInFrame(...)`), flat Stage 1.5 & Stage 4 Critics |
+| **Mandatory Stage 2.2 Dual Pre-Critics** | `D0` spawns **both** flat `research` Pre-Critics (`Pre-Critic A: Composition, Framing & Closure` + `Pre-Critic B: Materials, Lighting & Hero Craft`) inspecting LookDev artifacts + `metrics.json` **before** Stage 3. Both must return **`PASS >= 8.0/10`** + hard-passing `metrics.json` (`heroShadowBuried: false`, `roughnessAov.stdDev >= 0.12`, `zoneHistogram`, `cameraDistinctness`, `calibration` spheres). |
+| **`D0` Coordinator** | Integrator root wiring, `npm --prefix web run map`, full 14-step `pwsh -File verify.ps1` (incl. `test-verify-resources.mjs`, **8-tile** `verify-turntable.mjs`, and `assertInFrame(...)`), flat Stage 1.5 & Stage 4 Critics, **Stage 5 serialized `L0 -> L1 -> L2 -> L3` polish** with automatic `before | after` diff strips |
 
 *(Note: passing `--asset` to `verify-turntable.mjs` skips overwriting `turntable-summary.json` so parallel domain runs never corrupt the full manifest summary.)*
 
 ## 6. Fresh-Context Critics Stay Flat
 
 To preserve impartiality and zero confirmation bias:
-- **Stage 1.5 6-Tile Turntable Critic**, **Mandatory Stage 2.2 Dual Visual Pre-Critics** (`Pre-Critic A` + `Pre-Critic B`), and **Stage 4 Quad Critics** (Visual Director; Gameplay, P2P & Performance; Living World & Interactivity; Architecture & Reuse) are **ALWAYS** brand-new `TypeName: "research"` subagents spawned **directly by `D0`**.
+- **Stage 1.5 8-Tile Live-Pipeline Turntable Critic**, **Mandatory Stage 2.2 Dual Visual Pre-Critics** (`Pre-Critic A` + `Pre-Critic B`, **`>= 8.0/10`**), and **Stage 4 Quad Critics** (Visual Director; Gameplay, P2P & Performance; Living World & Interactivity; Architecture & Reuse) are **ALWAYS** brand-new `TypeName: "research"` subagents spawned **directly by `D0`**.
 - Critics have zero build history, zero write tools, and never inherit a `D1` Domain Lead's conversation.
-- **Stage 2.2 Pre-Critics are mandatory fast pre-Stage-3 gates (`>= 7.5`, max 2 micro-loops), NOT replacements for official Stage 1.5 or Stage 4 Critics.** All `docs/CRITIC_RUBRIC.md` bars remain untouched (`averageScore >= 8.0`, every dimension `>= 7`, `criticalDefects: []`).
+- **Stage 2.2 Pre-Critics are mandatory pre-Stage-3 gates (`>= 8.0/10` + hard-passing `metrics.json`), NOT replacements for official Stage 1.5 or Stage 4 Critics.** All `docs/CRITIC_RUBRIC.md` bars remain untouched (`averageScore >= 8.0`, every dimension `>= 7`, `criticalDefects: []`).
+- **Stage 5 Serialized Bottom-Up Polish (`L0 -> L1 -> L2 -> L3`) & No-Band-Aid Rule:** Every Critic `requiredFix` is tagged with **one** layer owner: `L0` (Blender/UV/Bake) | `L1` (Material/Shader) | `L2` (Lighting/Grade) | `L3` (Composition/VFX/HUD/Sim). `L0` defects **MUST** edit Blender `.py` + re-run `--only` / `--asset` **8-tile** turntable — never patched with TS material overrides. Execute rounds bottom-up (`L0 -> L1 -> L2 -> L3`) with automatic `before | after` diff strips.
 
 ## 7. Ready-to-Copy Prompt Templates
 
@@ -141,7 +142,7 @@ To preserve impartiality and zero confirmation bias:
 
 ```text
 You are **D1: Art Direction & Spatial Planner** for BloodGame (`c:\Users\EardeBearda\source\repos\BloodGame`).
-Follow `docs/RECURSIVE_AGENTS.md` (Loop v3.5, Stage 1.2). Read-only planning role (do NOT write game code, assets, or composition roots).
+Follow `docs/RECURSIVE_AGENTS.md` (Loop v4.0, Stage 1.2). Read-only planning role (except writing the canonical material slice into `assets/material-palette.json` and the blueprint section of the feature spec when requested).
 
 READ FIRST:
 - `docs/references/ref-01-hero-3quarter.jpg`, `docs/references/ref-02-chase-action.jpg`, `docs/references/ref-03-street-overview.jpg` (global Stylized PBR craft bar)
@@ -150,7 +151,8 @@ READ FIRST:
 
 DELIVERABLE (write into `docs/features/<NN>-<slug>.md` § Visual & Spatial Composition Blueprint, or return compact plan if spec is locked):
 1. **Macro Layout, Sightlines & Hero Subject Illumination Check:** Zone/room layout, focal axis, foreground/midground/backdrop layering, negative-space balance, and key light setup (outdoor Golden Hour sun azimuth OR interior key light) verifying the hero subject and playable space receive crisp raking illumination (never buried in shadow).
-2. **Sightline & Backdrop Closure Plan:** Close exterior road ends/inland sightlines (curving vistas, layered headlands, groves — zero bare hills/fog walls) OR interior boundaries (real walls, framed windows, ceiling, lit recesses — zero void leaks).
+2. **Vista & Density Closure Plan:** Zero dead-straight road cutoffs, zero bald end-mounds, and zero barren terrain slabs; enclose exterior sightlines with curved/terraced civic & natural ensembles (keeping **100% Zero Fake Buildings** — every building genuinely enterable/interactive) OR seal interiors with real walls, ceilings, and framed windows.
+2b. **Canonical Material Palette Slice (`assets/material-palette.json`):** Record dielectric sRGB `50–205`, roughness bands, bevel radii, and `256 px/m` texel density for every new/updated surface class.
 3. **Feature 3-Shot Framing Matrix:** Exact camera targets, hero screen occupancy, horizon/eye line, and `assertInFrame(...)` anchor bounds for **(1) Hero Showcase** (`01-hero-3quarter`), **(2) Dedicated Action / Interaction Close-Up** (`02-closeup-detail` or trailing `02-chase-action`, distinct from Shot 1), and **(3) Spatial Context Overview** (`03-overview`).
 4. **Feature Ensemble / Dressing Plan:** Applicable craft elements for this feature archetype (enterable buildings w/ separate tintable walls vs untinted trim & recessed glazing, interior storytelling props, organic foliage variation, character/weapon silhouettes, night/context emissive rhythm, or HUD hierarchy).
 5. **Collider-to-GLB & Navigable Clearance Table:** Exact Blood collider dimensions/positions mapped 1:1 to GLB bounds (`minY` ground/pivot contact, doorway/corridor widths, and **`>= 0.45 m` clearance** for whichever actor traverses the space — on-foot player, NPC, or vehicle).
@@ -166,7 +168,7 @@ RETURN (<= 25 lines via `send_message`): STATUS, FILES, METRICS (planned draw ca
 
 ```text
 You are **D1: <Domain Name> Lead** for BloodGame (`c:\Users\EardeBearda\source\repos\BloodGame`).
-Follow `docs/RECURSIVE_AGENTS.md` (Loop v3.3). Max tree depth is 3 (`D0 -> D1 -> D2 -> D3`).
+Follow `docs/RECURSIVE_AGENTS.md` (Loop v4.0). Max tree depth is 3 (`D0 -> D1 -> D2 -> D3`).
 
 OBJECTIVE:
 <1-3 sentences describing the domain deliverable and target visual/sim bar.>
@@ -185,8 +187,8 @@ RECURSION RULE (Never-Fill-Context):
 If your domain spans >= 2 independent assets, >= 2 independent slices/files, or > ~200 SLOC across distinct concerns, spawn parallel `TypeName: "self"` child subagents (`D2`/`D3`) with strictly disjoint OWNED_PATHS/FORBIDDEN_PATHS and wait for their compact handoffs. Do NOT do all leaf work in this context.
 
 LOCAL DOMAIN GATE BEFORE RETURNING:
-- Assets: `verify-assets.mjs --asset ...`, 6-tile `verify-turntable.mjs --asset ...`, `read_file` 3x2 turntable PNGs
-- Visual Craft (Wave B): `verify-resources.mjs`, `test-verify-resources.mjs`, `typecheck && build && lookdev`, inspect triptych + AOV + night + closeup + calibration + `metrics.json`
+- Assets: `verify-assets.mjs --asset ...`, **8-tile live-pipeline** `verify-turntable.mjs --asset ...`, `read_file` turntable PNGs
+- Visual Craft (Stage 2A -> 2B): `verify-resources.mjs`, `test-verify-resources.mjs`, `typecheck && build && lookdev`, inspect triptych + AOV + night + closeup + calibration + `metrics.json`
 - Sim/Arch: `blood check/lint/test`, `verify:arch`
 
 RETURN:
@@ -222,9 +224,9 @@ Send a compact handoff (<= 25 lines) via `send_message`: STATUS, FILES, METRICS,
 ### 7.4 Stage 2.2 Mandatory Pre-Critic A — Composition, Density & Horizon (`TypeName: "research"`)
 
 ```text
-You are **Stage 2.2 Pre-Critic A: Composition, Framing & Closure** for BloodGame (Loop v3.5 — MANDATORY flat fresh-context gate BEFORE Stage 3 when visual/spatial/HUD output changes).
+You are **Stage 2.2 Pre-Critic A: Composition, Framing & Closure** for BloodGame (Loop v4.0 — MANDATORY flat fresh-context gate BEFORE Stage 3 when visual/spatial/HUD output changes).
 You have read-only tools and zero build history. Grade strictly against BloodGame's Stylized PBR craft bar (`docs/references/*.jpg`, `docs/ART_BIBLE.md`, and the feature spec — never penalizing a non-car feature for not being a car on a boulevard).
-*(This gate targets PASS >= 7.5 with zero structural composition defects; it does NOT replace Stage 4 Quad Critics at >= 8.0.)*
+*(PASS requires **`>= 8.0/10`** + hard-passing `metrics.json` + zero structural composition/closure defects.)*
 
 INSPECT (read_file):
 - References: `docs/references/ref-01-hero-3quarter.jpg`, `docs/references/ref-02-chase-action.jpg`, `docs/references/ref-03-street-overview.jpg`
@@ -233,23 +235,23 @@ INSPECT (read_file):
 CHECK:
 1. Macro framing, hero subject placement, sightlines, distinct **dedicated Shot 2 action/interaction/chase angle** (never reusing Shot 1), HUD clarity/non-overlap, and negative-space balance.
 2. Grounded density & navigable clearance (`>= 0.45 m` for on-foot player, NPC, or vehicle): zero empty slabs/voids, organic prop/asset variation (no copy-paste rows or clone NPCs), flush ground/pivot contact (`minY`).
-3. Sightline & backdrop closure (`metrics.json`): exterior road ends/inland backdrop close cleanly with vistas/headlands/groves OR interior walls/ceilings/framed windows close cleanly with zero void leaks; check `referenceMetrics` deltas, `dominantColorShare`, `edgeDensity`, and **`upperBandJumpCount`**.
+3. Vista & Density Closure (`metrics.json`): zero dead-straight road cutoffs, zero bald end-mounds, zero barren terrain slabs; curved/terraced civic & natural ensembles (keeping **100% Zero Fake Buildings**) OR sealed interior walls/ceilings/framed windows; check `referenceMetrics` deltas, `dominantColorShare`, `edgeDensity`, **`cameraDistinctness`**, **`zoneHistogram`**, and **`upperBandJumpCount`**.
 4. Context/night readability (`04-night-street.png` or feature dark/interior shot): spatial depth, silhouette separation, lighting rhythm without dead voids.
 
 RETURN (<= 25 lines via `send_message`):
 - VERDICT: PASS | FIX_FIRST
-- SCORE: <0.0-10.0> (PASS requires >= 7.5 AND zero structural composition/horizon defects)
+- SCORE: <0.0-10.0> (PASS requires >= 8.0 AND hard-passing metrics AND zero structural composition/closure defects)
 - STRUCTURAL_DEFECTS (list or `none`)
-- TOP_FIXES (max 5 bullets, each naming owning Wave B lead/file and concrete fix)
+- REQUIRED_FIXES (max 5 bullets, each tagged `[L0|L1|L2|L3]` naming owning lead/file and concrete fix)
 - STRONG_POINTS (max 2 bullets)
 ```
 
 ### 7.5 Stage 2.2 Mandatory Pre-Critic B — Materials, Lighting & Hero Craft (`TypeName: "research"`)
 
 ```text
-You are **Stage 2.2 Pre-Critic B: Materials, Lighting & Hero Craft** for BloodGame (Loop v3.5 — MANDATORY flat fresh-context gate BEFORE Stage 3 when visual/spatial/HUD output changes).
+You are **Stage 2.2 Pre-Critic B: Materials, Lighting & Hero Craft** for BloodGame (Loop v4.0 — MANDATORY flat fresh-context gate BEFORE Stage 3 when visual/spatial/HUD output changes).
 You have read-only tools and zero build history. Grade strictly against BloodGame's Stylized PBR craft bar (`docs/references/*.jpg`, `docs/ART_BIBLE.md`, `docs/SHADER_COOKBOOK.md`, and the feature spec).
-*(This gate targets PASS >= 7.5 with zero structural lighting/material defects; it does NOT replace Stage 4 Quad Critics at >= 8.0.)*
+*(PASS requires **`>= 8.0/10`** + hard-passing `metrics.json` + zero structural lighting/material defects.)*
 
 INSPECT (read_file):
 - References: `docs/references/ref-01-hero-3quarter.jpg`, `docs/references/ref-02-chase-action.jpg`, `docs/references/ref-03-street-overview.jpg`
@@ -257,14 +259,14 @@ INSPECT (read_file):
 
 CHECK:
 1. Hero subject close-up craft (matched to feature archetype — e.g. vehicle lights/brakes/glass/seams, character face/fabric/hands/rig seams, weapon receiver/sights/grip/metallic wear, interior furniture/fixtures/trim, or prop cavities/joints): crisp PBR contrast (matte vs satin vs glossy/metal), clean seams, grounded contact shadow, zero unintended daylight emissive bloom smudge.
-2. Subject illumination & calibration (`metrics.json` `heroLighting`, `06-calibration.png`, `04-night-street.png`): verify **`heroLighting.heroShadowBuried === false`**, readable **`clayHero.meanLuminance`**, balanced **`clayHero.warmCoolDelta`**, and well-lit supporting surface (`clayRoad`); chrome horizon reflection, matte 18% gray key/fill separation, cool shadows vs warm key, selective HDR bloom (`>= 1.50`), night emissive glow vs dark glass reflection contrast.
-3. Multi-material tint, glazing & ORM hygiene (`aov-contact-sheet.png`): reject whole-building monochromatic `setColorAt` (walls must separate from untinted cream/stone trim/pilasters), reject flat gray daytime windows or solid orange night slabs (require recessed dark reflective glazing over interior depth), and confirm packed ORM meshes keep scalar `roughness=1.0, metalness=1.0, color='#ffffff'`.
-4. Material/exposure metrics & shading artifacts (`metrics.json`): `referenceMetrics` deltas, `colorEntropyBits`, `luminanceContrast`, **`clippedWhiteRatio`**, **`crushedBlackRatio`**, `CSM` peter-panning/acne, `N8AO` halos, flipped normals, z-fighting, flat leaf-card foliage, or unreadable UI contrast.
+2. Subject illumination & calibration (`metrics.json` `heroLighting`, `calibration`, `06-calibration.png`, `04-night-street.png`): verify **`heroLighting.heroShadowBuried === false`**, **`roughnessAov.stdDev >= 0.12`**, **`zoneHistogram`**, **`cameraDistinctness`**, readable **`clayHero.meanLuminance`**, balanced **`clayHero.warmCoolDelta`**, and well-lit supporting surface (`clayRoad`); chrome horizon reflection, matte 18% gray key/fill separation, cool shadows vs warm key, selective HDR bloom (`>= 1.50`), night emissive glow vs dark glass reflection contrast.
+3. Multi-material tint, glazing & ORM hygiene (`aov-contact-sheet.png`): reject whole-building monochromatic `setColorAt` (walls must separate from untinted cream/stone trim/pilasters), reject flat gray daytime windows or solid orange night slabs (require recessed dark reflective/parallax glazing over interior depth), and confirm packed ORM meshes keep scalar `roughness=1.0, metalness=1.0, color='#ffffff'`.
+4. Material/exposure metrics & shading artifacts (`metrics.json`): `referenceMetrics` deltas, `colorEntropyBits`, `luminanceContrast`, **`clippedWhiteRatio`**, **`crushedBlackRatio`**, `CSM` peter-panning/acne, cobalt `N8AO` halos, flipped normals, z-fighting, flat leaf-card foliage, or unreadable UI contrast.
 
 RETURN (<= 25 lines via `send_message`):
 - VERDICT: PASS | FIX_FIRST
-- SCORE: <0.0-10.0> (PASS requires >= 7.5 AND zero structural lighting/material defects)
+- SCORE: <0.0-10.0> (PASS requires >= 8.0 AND hard-passing metrics AND zero structural lighting/material defects)
 - STRUCTURAL_DEFECTS (list or `none`)
-- TOP_FIXES (max 5 bullets, each naming owning Wave B lead/file and concrete fix)
+- REQUIRED_FIXES (max 5 bullets, each tagged `[L0|L1|L2|L3]` naming owning lead/file and concrete fix — `L0` MUST fix in Blender `.py`!)
 - STRONG_POINTS (max 2 bullets)
 ```

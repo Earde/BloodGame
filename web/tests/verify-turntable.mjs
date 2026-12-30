@@ -10,17 +10,20 @@ import {
   launchBrowser,
   startStaticServer,
 } from './lib/harness.mjs'
+import { computeZoneHistogram } from './lib/image-tools.mjs'
 
 const REPO_ROOT = path.resolve(WEB_ROOT, '..')
 const BUDGETS_PATH = path.join(REPO_ROOT, 'assets', 'asset-budgets.json')
 const DEFAULT_ENV = './assets/env/qwantani_sunset_puresky_1k.hdr'
 const VIEWS = [
   { key: 'front34', label: 'Front 3/4' },
-  { key: 'side', label: 'Side Profile (Ground Contact)' },
+  { key: 'side', label: 'Side Profile (+1.8m Bar)' },
   { key: 'rear34', label: 'Rear 3/4' },
   { key: 'closeup', label: 'Close-Up Detail' },
   { key: 'night', label: 'Night / Emissive & Reflection' },
   { key: 'top34', label: 'Elevated Top 3/4' },
+  { key: 'clay', label: 'Clay (Form + N8AO)' },
+  { key: 'roughness', label: 'Roughness / Metal AOV' },
 ]
 
 function parseAssetFilter(argv) {
@@ -76,6 +79,8 @@ async function main() {
 
         const frames = []
         let stats = null
+        let front34Stats = null
+        let front34Buf = null
         for (const v of VIEWS) {
           stats = await page.evaluate((viewName) => window.__TURNTABLE__.setView(viewName), v.key)
           const canvasStats = await page.evaluate(() => window.__TURNTABLE__.sampleCanvasStats())
@@ -84,12 +89,33 @@ async function main() {
             `Turntable view '${v.key}' for ${asset.file} looks blank/flat: ${JSON.stringify(canvasStats)}`,
           )
           const buf = await page.screenshot()
+          if (v.key === 'front34') {
+            front34Stats = stats
+            front34Buf = buf
+          }
           frames.push({
             buffer: buf,
             label: v.label,
             sublabel: `${stats.width}×${stats.height}×${stats.depth} m | minY=${stats.minY} | ${stats.triangles} tris`,
           })
         }
+
+        // Quantitative daylight front34 checks (subject occupancy + exposure clipping/crushing).
+        assert(front34Stats && front34Buf, `Missing front34 capture for ${asset.file}`)
+        const occupancy = front34Stats.screenOccupancy
+        const front34Zone = await computeZoneHistogram(browser, front34Buf)
+        assert(
+          occupancy >= 0.06 && occupancy <= 0.90,
+          `${asset.file} front34 subject occupancy=${occupancy} outside [0.06, 0.90]`,
+        )
+        assert(
+          front34Zone.clippedWhiteRatio < 0.12,
+          `${asset.file} front34 clippedWhiteRatio=${front34Zone.clippedWhiteRatio} >= 0.12`,
+        )
+        assert(
+          front34Zone.crushedBlackRatio < 0.18,
+          `${asset.file} front34 crushedBlackRatio=${front34Zone.crushedBlackRatio} >= 0.18`,
+        )
 
         assert(errors.consoleErrors.length === 0, `Console errors: ${errors.consoleErrors.join(' | ')}`)
         assert(errors.pageErrors.length === 0, `Page errors: ${errors.pageErrors.join(' | ')}`)
@@ -99,16 +125,17 @@ async function main() {
 
         const sheetPath = path.join(outRoot, `${baseName}.png`)
         await createFilmstrip(browser, frames, sheetPath, {
-          cols: 3,
-          tileWidth: 640,
-          tileHeight: 360,
-          title: `HDRI Studio Turntable · ${asset.file} (${stats.triangles} tris, env: qwantani_sunset_puresky_1k.hdr)`,
+          cols: 4,
+          tileWidth: 480,
+          tileHeight: 270,
+          title: `AgX Studio Turntable (8-Tile) · ${asset.file} (${stats.triangles} tris, env: qwantani_sunset_puresky_1k.hdr)`,
         })
 
         results.push({
           ok: true,
           file: asset.file,
           sheetPath: `web/test-artifacts/turntables/${baseName}.png`,
+          front34: { occupancy, zoneHistogram: front34Zone },
           stats,
           errors,
         })

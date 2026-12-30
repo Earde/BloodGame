@@ -7,6 +7,7 @@ import os
 import bmesh
 import bpy
 import mathutils
+from mathutils.bvhtree import BVHTree
 
 
 RGBA = tuple[float, float, float, float]
@@ -79,6 +80,171 @@ def apply_box_uv(
             )
 
 
+def apply_texel_box_uv(
+    bm: bmesh.types.BMesh,
+    px_per_meter: float = 256.0,
+    tex_size: float = 1024.0,
+    layer_name: str | None = None,
+) -> None:
+    apply_box_uv(bm, scale=px_per_meter / max(1.0, tex_size), layer_name=layer_name)
+
+
+def apply_bevel_and_weighted_normals(
+    obj: bpy.types.Object,
+    width: float = 0.015,
+    segments: int = 1,
+    angle_deg: float = 35.0,
+    weight: int = 60,
+) -> None:
+    """Blender 5.3-safe smooth shading with angle bevel and area-weighted normals."""
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    for p in obj.data.polygons:
+        p.use_smooth = True
+    if width > 0.0:
+        bev = obj.modifiers.new(name="BevelNorm", type="BEVEL")
+        bev.limit_method, bev.angle_limit = "ANGLE", math.radians(angle_deg)
+        bev.width, bev.segments = width, max(1, segments)
+        bev.harden_normals, bev.use_clamp_overlap = False, True
+        bpy.ops.object.modifier_apply(modifier=bev.name)
+    wn = obj.modifiers.new(name="WeightedNorm", type="WEIGHTED_NORMAL")
+    wn.mode, wn.weight, wn.thresh, wn.keep_sharp = "FACE_AREA", max(1, min(100, int(weight))), 0.01, True
+    bpy.ops.object.modifier_apply(modifier=wn.name)
+    obj.data.update()
+
+
+def make_beveled_box(
+    name: str,
+    size: tuple[float, float, float],
+    loc: tuple[float, float, float] = (0.0, 0.0, 0.0),
+    rot: tuple[float, float, float] = (0.0, 0.0, 0.0),
+    bevel_width: float = 0.02,
+    segments: int = 2,
+    mat: bpy.types.Material | None = None,
+) -> bpy.types.Object:
+    """Create a smooth beveled box with area-weighted normals (no use_auto_smooth)."""
+    bm = bmesh.new()
+    xf = mathutils.Matrix.Diagonal((size[0], size[1], size[2], 1.0))
+    bmesh.ops.create_cube(bm, size=1.0, matrix=xf)
+    if bevel_width > 0.0:
+        clamped = min(bevel_width, min(size) * 0.45)
+        bmesh.ops.bevel(
+            bm, geom=list(bm.edges), offset=clamped, segments=max(1, segments),
+            profile=0.5, affect="EDGES", clamp_overlap=True,
+        )
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    obj = bpy.data.objects.new(name, me)
+    obj.location = loc
+    obj.rotation_euler = rot
+    bpy.context.scene.collection.objects.link(obj)
+    if mat is not None:
+        obj.data.materials.append(mat)
+    apply_bevel_and_weighted_normals(obj, width=0.0, weight=60)
+    return obj
+
+
+def transfer_dome_normals(
+    obj: bpy.types.Object,
+    center: tuple[float, float, float] | None = None,
+    upward_bias: float = 0.35,
+) -> None:
+    """Set smooth radial-dome custom split normals so foliage wraps golden-hour light."""
+    me = obj.data
+    if not me.vertices:
+        return
+    ys = [v.co.y for v in me.vertices]
+    zs = [v.co.z for v in me.vertices]
+    ctr = mathutils.Vector(center) if center is not None else mathutils.Vector((
+        (min(v.co.x for v in me.vertices) + max(v.co.x for v in me.vertices)) * 0.5,
+        (min(ys) + max(ys)) * 0.5, (min(zs) + max(zs)) * 0.5,
+    ))
+    up = mathutils.Vector((0.0, 0.0, upward_bias))
+    for p in me.polygons:
+        p.use_smooth = True
+    normals = []
+    for v in me.vertices:
+        d = (v.co - ctr) + up
+        d = mathutils.Vector((0.0, 0.0, 1.0)) if d.length < 1e-5 else d.normalized()
+        normals.append((d.x, d.y, d.z))
+    me.normals_split_custom_set_from_vertices(normals)
+    me.update()
+
+
+def _fibonacci_hemi_basis(count: int) -> list[tuple[float, float, float]]:
+    golden = math.pi * (3.0 - math.sqrt(5.0))
+    dirs: list[tuple[float, float, float]] = []
+    for i in range(max(1, count)):
+        z = (i + 0.5) / float(count)
+        r = math.sqrt(max(0.0, 1.0 - z * z))
+        theta = golden * i
+        dirs.append((math.cos(theta) * r, math.sin(theta) * r, z))
+    return dirs
+
+
+def bake_ao_cavity_height_vcol(
+    obj: bpy.types.Object,
+    samples: int = 16,
+    attr_name: str = "Col",
+    distance: float = 1.2,
+) -> None:
+    """Pack deterministic (R=AO, G=convex curvature, B=local height, A=1) into CORNER BYTE_COLOR."""
+    me = obj.data
+    if not me.polygons or not me.vertices:
+        return
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.verts.ensure_lookup_table()
+    bm.faces.ensure_lookup_table()
+    bm.normal_update()
+    bvh = BVHTree.FromBMesh(bm, epsilon=1e-5)
+
+    zs = [v.co.z for v in bm.verts]
+    z_min, z_span = min(zs), max(1e-5, max(zs) - min(zs))
+    n_rays = max(4, min(int(samples), 12 if len(bm.verts) > 6000 else 16))
+    hemi = _fibonacci_hemi_basis(n_rays)
+    inv_rays = 1.0 / float(n_rays)
+    eps_off = max(0.003, distance * 0.004)
+    v_rgb: dict[int, tuple[float, float, float, float]] = {}
+
+    for v in bm.verts:
+        curv_sum, curv_cnt = 0.0, 0
+        for e in v.link_edges:
+            if len(e.link_faces) == 2:
+                f0, f1 = e.link_faces[0], e.link_faces[1]
+                mid_diff = f1.calc_center_median() - f0.calc_center_median()
+                if mid_diff.length > 1e-6:
+                    curv_sum += (-1.0 if f0.normal.dot(mid_diff) >= 0.0 else 1.0) * f0.normal.angle(f1.normal, 0.0)
+                    curv_cnt += 1
+        curv = 0.5 if curv_cnt == 0 else max(0.0, min(1.0, 0.5 + (curv_sum / curv_cnt) * 0.55))
+        n = v.normal.normalized() if v.normal.length > 1e-5 else mathutils.Vector((0.0, 0.0, 1.0))
+        ref = mathutils.Vector((1.0, 0.0, 0.0) if abs(n.x) < 0.85 else (0.0, 1.0, 0.0))
+        t = ref.cross(n).normalized()
+        b = n.cross(t)
+        origin, occ = v.co + n * eps_off, 0.0
+        for hx, hy, hz in hemi:
+            hit_loc, _hn, _hi, hit_dist = bvh.ray_cast(origin, t * hx + b * hy + n * hz, distance)
+            if hit_loc is not None and hit_dist is not None:
+                occ += 1.0 - (hit_dist / distance)
+        v_rgb[v.index] = (max(0.08, min(1.0, 1.0 - occ * inv_rays)), curv, max(0.0, min(1.0, (v.co.z - z_min) / z_span)), 1.0)
+    bm.free()
+
+    existing = me.color_attributes.get(attr_name)
+    if existing is not None:
+        me.color_attributes.remove(existing)
+    ca = me.color_attributes.new(name=attr_name, type="BYTE_COLOR", domain="CORNER")
+    for poly in me.polygons:
+        for li in poly.loop_indices:
+            ca.data[li].color = v_rgb[me.loops[li].vertex_index]
+    idx = list(me.color_attributes).index(ca)
+    me.color_attributes.active_color_index = idx
+    me.color_attributes.render_color_index = idx
+    me.update()
+
+
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 SOURCES_DIR = os.path.join(REPO_ROOT, "assets", "sources")
 TEX_DIR = os.path.join(REPO_ROOT, "web", "public", "assets", "textures")
@@ -107,25 +273,15 @@ def box_matrix(
 
 def world_bounds(objs: list[bpy.types.Object]) -> tuple[list[float], list[float]]:
     depsgraph = bpy.context.evaluated_depsgraph_get()
-    bmin = [1e9, 1e9, 1e9]
-    bmax = [-1e9, -1e9, -1e9]
+    bmin, bmax = [1e9, 1e9, 1e9], [-1e9, -1e9, -1e9]
     for o in objs:
         ev = o.evaluated_get(depsgraph)
         me = ev.to_mesh()
         for v in me.vertices:
             w = o.matrix_world @ v.co
-            if w.x < bmin[0]:
-                bmin[0] = w.x
-            if w.y < bmin[1]:
-                bmin[1] = w.y
-            if w.z < bmin[2]:
-                bmin[2] = w.z
-            if w.x > bmax[0]:
-                bmax[0] = w.x
-            if w.y > bmax[1]:
-                bmax[1] = w.y
-            if w.z > bmax[2]:
-                bmax[2] = w.z
+            for i in range(3):
+                if w[i] < bmin[i]: bmin[i] = w[i]
+                if w[i] > bmax[i]: bmax[i] = w[i]
         ev.to_mesh_clear()
     return bmin, bmax
 
@@ -170,7 +326,7 @@ def decimate_object(
 
 
 def join_and_assign(
-    objs: list[bpy.types.Object], name: str, mat: bpy.types.Material
+    objs: list[bpy.types.Object], name: str, mat: bpy.types.Material, keep_vcol: bool = True
 ) -> bpy.types.Object:
     bpy.ops.object.select_all(action="DESELECT")
     for o in objs:
@@ -183,7 +339,7 @@ def join_and_assign(
     joined.data.name = name
     joined.data.materials.clear()
     joined.data.materials.append(mat)
-    if joined.data.color_attributes:
+    if not keep_vcol and joined.data.color_attributes:
         while len(joined.data.color_attributes) > 0:
             joined.data.color_attributes.remove(joined.data.color_attributes[0])
     for p in joined.data.polygons:
@@ -192,11 +348,8 @@ def join_and_assign(
 
 
 def normalize_root_and_center(
-    objs: list[bpy.types.Object],
-    rot_z_rad: float = 0.0,
-    target_axis: int | None = None,
-    target_size: float | None = None,
-    ground_z: float = 0.0,
+    objs: list[bpy.types.Object], rot_z_rad: float = 0.0, target_axis: int | None = None,
+    target_size: float | None = None, ground_z: float = 0.0,
 ) -> float:
     apply_transform_and_unparent(objs)
     if abs(rot_z_rad) > 1e-6:
@@ -243,16 +396,16 @@ def downscale_scene_images(max_dim: int = 512) -> None:
     for img in bpy.data.images:
         if img.size[0] > max_dim or img.size[1] > max_dim:
             scale = max_dim / float(max(img.size[0], img.size[1]))
-            new_w = max(1, int(round(img.size[0] * scale)))
-            new_h = max(1, int(round(img.size[1] * scale)))
-            img.scale(new_w, new_h)
+            img.scale(max(1, int(round(img.size[0] * scale))), max(1, int(round(img.size[1] * scale))))
             try:
                 img.pack()
             except RuntimeError:
                 pass
 
 
-def export_glb(out_path: str, textures_max: bool = False) -> None:
+def export_glb(
+    out_path: str, textures_max: bool = False, export_vertex_color: str = "ACTIVE"
+) -> None:
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     for o in list(bpy.context.scene.objects):
         if o.type != "MESH":
@@ -264,6 +417,7 @@ def export_glb(out_path: str, textures_max: bool = False) -> None:
         export_apply=True,
         export_texcoords=True,
         export_normals=True,
+        export_vertex_color=export_vertex_color,
         export_materials="EXPORT",
         export_image_format="JPEG" if textures_max else "AUTO",
     )

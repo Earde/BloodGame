@@ -173,6 +173,71 @@ export function extractSingleMeshPool(
   return { pool, material: rawMat }
 }
 
+export interface ExtractGltfPoolsPreserveOptions {
+  scene?: THREE.Scene
+  ctx?: SliceContext
+  trackedTextures?: THREE.Texture[]
+  ownedMaterials?: THREE.Material[]
+  maxAniso?: number
+  vertexColors?: boolean
+  frustumCulled?: boolean
+  nameFilter?: (name: string, mesh: THREE.Mesh) => boolean
+  onMaterial?: (mat: THREE.Material, name: string, geo: THREE.BufferGeometry) => void
+}
+
+export function extractGltfPoolsPreserveMaps(
+  gltfRoot: THREE.Object3D,
+  maxInstances: number,
+  castShadow: boolean,
+  receiveShadow: boolean,
+  opts: ExtractGltfPoolsPreserveOptions = {},
+): Map<string, THREE.InstancedMesh> {
+  gltfRoot.updateMatrixWorld(true)
+  const pools = new Map<string, THREE.InstancedMesh>()
+  const seenMaterials = new Set<THREE.Material>()
+  const aniso = opts.maxAniso ?? opts.ctx?.maxAniso ?? 8
+  const targetScene = opts.scene ?? opts.ctx?.scene
+  let duplicateIdx = 0
+
+  gltfRoot.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return
+    const baseName = obj.name || `mesh_${duplicateIdx}`
+    if (opts.nameFilter && !opts.nameFilter(baseName, obj)) return
+
+    const geo = obj.geometry.clone()
+    geo.applyMatrix4(obj.matrixWorld)
+    const hasBakeVcol = Boolean(geo.getAttribute('color'))
+
+    const rawMat = Array.isArray(obj.material) ? obj.material[0] : obj.material
+    if (!seenMaterials.has(rawMat)) {
+      seenMaterials.add(rawMat)
+      if (rawMat instanceof THREE.MeshStandardMaterial) {
+        rawMat.userData.hasBakeVcol = hasBakeVcol
+        if (opts.vertexColors !== undefined) {
+          rawMat.vertexColors = opts.vertexColors
+        }
+        if (opts.trackedTextures) {
+          collectMaterialTextures(rawMat, aniso, opts.trackedTextures)
+        }
+      }
+      opts.ctx?.setupMaterial(rawMat)
+      opts.onMaterial?.(rawMat, baseName, geo)
+      opts.ownedMaterials?.push(rawMat)
+    }
+
+    const key = pools.has(baseName) ? `${baseName}#${duplicateIdx++}` : baseName
+    const pool = createMeshPool(geo, rawMat, maxInstances, {
+      castShadow,
+      receiveShadow,
+      frustumCulled: opts.frustumCulled ?? false,
+      scene: targetScene,
+    })
+    pools.set(key, pool)
+  })
+
+  return pools
+}
+
 export function disposeGltfScene(root: THREE.Object3D): void {
   root.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {

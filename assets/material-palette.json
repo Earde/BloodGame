@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "note": "Canonical feature-agnostic Stylized PBR material palette contract for BloodGame (Blender 5.3 + Three.js).",
+  "dielectricAlbedoBounds": {
+    "minSrgb": 50,
+    "maxSrgb": 205
+  },
+  "roughnessBands": {
+    "matte": [0.75, 0.92],
+    "satin": [0.38, 0.55],
+    "gloss": [0.05, 0.16],
+    "glass": [0.04, 0.10],
+    "metal": [0.18, 0.35],
+    "rubber": [0.72, 0.88]
+  },
+  "bevelRadiiMeters": {
+    "small": 0.006,
+    "medium": 0.015,
+    "arch": 0.030
+  },
+  "texelDensityPxPerM": 256,
+  "swatches": {
+    "stucco_cream": { "hex": "#cfc4b2", "roughness": 0.86, "metalness": 0.0 },
+    "stucco_coral": { "hex": "#c97b6b", "roughness": 0.86, "metalness": 0.0 },
+    "stucco_mint": { "hex": "#7cb5a7", "roughness": 0.86, "metalness": 0.0 },
+    "stucco_sand": { "hex": "#c4ad8b", "roughness": 0.88, "metalness": 0.0 },
+    "stucco_peach": { "hex": "#cc9c7e", "roughness": 0.86, "metalness": 0.0 },
+    "asphalt_dark": { "hex": "#3b3e44", "roughness": 0.84, "metalness": 0.0 },
+    "concrete_warm": { "hex": "#a8a196", "roughness": 0.85, "metalness": 0.0 },
+    "bronze_aged": { "hex": "#6f5942", "roughness": 0.34, "metalness": 0.82 },
+    "timber_warm": { "hex": "#8a6240", "roughness": 0.78, "metalness": 0.0 },
+    "corsa_red": { "hex": "#b8292e", "roughness": 0.18, "metalness": 0.28, "clearcoat": 1.0 },
+    "pacific_blue": { "hex": "#2f6b99", "roughness": 0.20, "metalness": 0.30, "clearcoat": 1.0 },
+    "foliage_frond": { "hex": "#4a7a42", "roughness": 0.76, "metalness": 0.0 },
+    "rubber_sidewall": { "hex": "#343840", "roughness": 0.80, "metalness": 0.0 },
+    "glass_tinted": { "hex": "#141e2a", "roughness": 0.06, "metalness": 0.0, "clearcoat": 1.0 }
+  }
+}

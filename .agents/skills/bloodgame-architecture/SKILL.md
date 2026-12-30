@@ -1,9 +1,9 @@
 ---
 name: bloodgame-architecture
-description: Operational architecture workflow for BloodGame (Loop v3.5): Reuse-First Audit via docs/ARCHITECTURE.md + docs/CODEBASE_MAP.json, recursive disjoint vertical slices across Blood/TS/Blender for any feature archetype (vehicles, characters/NPCs, weapons, interiors, missions, props, HUD), keeping composition roots thin, regenerating CODEBASE_MAP.json, running the 7-gate verify-architecture.mjs check, and splitting hotspots before hitting SLOC/CC limits.
+description: Operational architecture workflow for BloodGame (Loop v4.0): Reuse-First Audit via docs/ARCHITECTURE.md + docs/CODEBASE_MAP.json, recursive disjoint vertical slices across Blood/TS/Blender (incl. Loop v4.0 engine modules and assets/material-palette.json), keeping composition roots thin, regenerating CODEBASE_MAP.json, running the 7-gate verify-architecture.mjs check, and splitting hotspots before hitting SLOC/CC limits.
 ---
 
-# BloodGame — Architecture & Slice Workflow (Loop v3.5)
+# BloodGame — Architecture & Slice Workflow (Loop v4.0)
 
 Use this skill whenever designing, adding, refactoring, or reviewing modules in BloodGame.
 
@@ -13,15 +13,15 @@ Before writing any new struct, helper, shader patch, pool, or Blender utility:
 2. Read `docs/CODEBASE_MAP.json` (structural map of every public Blood symbol, TS export, Python script, ownership tag, and ABI constant).
 3. Reuse existing primitives instead of re-implementing:
    - Blood: `sim.core.{math, clock, collision, destructible, interactable, identity, cursor, abi}`.
-   - Web TS: `web/src/engine/{pool, materials, shader-utils, renderer-core, sky, vfx-atlas, net, audio-synth, slice, wasm, canvas-stats, abi}`.
-   - Blender Python: `assets/scripts/lib/{blender_utils, pbr_materials}.py`.
+   - Web TS: `web/src/engine/{pool, materials, surface-patches, atmosphere, water, decals, local-lights, aov-modes, shader-utils, renderer-core, sky, vfx-atlas, net, audio-synth, slice, wasm, canvas-stats, abi}`.
+   - Assets & Blender Python: `assets/material-palette.json`, `assets/scripts/lib/{blender_utils, pbr_materials}.py` (`make_beveled_box`, `apply_bevel_and_weighted_normals`, `bake_ao_cavity_height_vcol`, `transfer_dome_normals`, `wire_gltf_occlusion`).
 4. If a genuinely missing cross-slice primitive is needed, add it to the shared layer (`sim/core/`, `web/src/engine/`, or `assets/scripts/lib/`) with unit tests — never duplicate it inside a slice.
 
 ## 2. Layer & Ownership Rules (Enforced Automatically)
 - **Blood (`sim/`):** `sim.core` has `deps: []`, `caps: []`. Slices (`sim/game/slices/<A>/`, e.g. `vehicle`, `character`, `npc`, `weapons`, `interiors`, `props`, `missions`) may depend on `sim.core` only — **never** on `sim/game/world` or `sim/game/slices/<B>`.
 - **Web (`web/src/`):** `engine/*` never imports `slices/*` or `app/*`. `slices/<A>/*` may import `engine/*` and `slices/world-abi.ts` — **never** `slices/<B>/*` or `app/*`. Zero `@ts-ignore`.
 - **Assets (`assets/scripts/`):** `lib/*` never imports `slices/*`. `slices/<A>/*` never imports `slices/<B>/*`.
-- **Wave B Parallel Safety & Recursive Ownership (Loop v3.5):** Follow `docs/RECURSIVE_AGENTS.md` (`D0 -> D1 -> D2 -> D3`, max depth 3). Every node owning `>= 2` independent assets, `>= 2` independent slices/files, or `> ~200` SLOC across distinct concerns fans out in parallel with strictly disjoint `OWNED_PATHS` / `FORBIDDEN_PATHS` and `<= 25`-line handoffs. Composition roots (`sim/game/world/world.blood`, `web/src/app/bootstrap.ts`, `assets/scripts/build_all_assets.py`) stay locked until all child leaves return; `D0` Integrator wires 1-line registrations once and runs `npm --prefix web run map`.
+- **Stage 2A -> 2B & Recursive Ownership (Loop v4.0):** Follow `docs/RECURSIVE_AGENTS.md` (`D0 -> D1 -> D2 -> D3`, max depth 3). Every node owning `>= 2` independent assets, `>= 2` independent slices/files, or `> ~200` SLOC across distinct concerns fans out in parallel with strictly disjoint `OWNED_PATHS` / `FORBIDDEN_PATHS` and `<= 25`-line handoffs. Stage 2A locks sim + lighting/calibration/clay FIRST; Stage 2B leads work against the frozen baseline. Stage 5 polishes strictly bottom-up (`L0 -> L1 -> L2 -> L3`) — `L0` fixes go in Blender `.py` (No-Band-Aid Rule). Composition roots (`sim/game/world/world.blood`, `web/src/app/bootstrap.ts`, `assets/scripts/build_all_assets.py`) stay locked until all child leaves return; `D0` Integrator wires 1-line registrations once and runs `npm --prefix web run map`.
 
 ## 3. Two-Tier ABI Discipline
 - Protocol constants live in `sim/core/abi.blood` ↔ `web/src/engine/abi.ts`.

@@ -1,10 +1,12 @@
 import * as THREE from 'three'
 import { chainOnBeforeCompile } from './shader-utils'
+import { applyStylizedFoliagePatch } from './surface-patches'
 
 export interface PbrTextureSet {
   map: THREE.Texture
   normalMap: THREE.Texture
   armMap: THREE.Texture
+  aoMap: THREE.Texture
 }
 
 export async function loadPbrSet(
@@ -29,7 +31,7 @@ export async function loadPbrSet(
     t.anisotropy = Math.min(8, maxAniso)
     t.needsUpdate = true
   }
-  return { map, normalMap, armMap }
+  return { map, normalMap, armMap, aoMap: armMap }
 }
 
 export function applyMacroVariationPatch(
@@ -70,20 +72,6 @@ export function applyFoliageWindPatch(
   mat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial,
   cacheKey = 'foliage-wind',
 ): FoliageWindHandle {
-  const uTime = { value: 0 }
-  const uStrength = { value: 0.14 }
-  chainOnBeforeCompile(mat, cacheKey, (shader) => {
-    shader.uniforms.uWindTime = uTime
-    shader.uniforms.uWindStrength = uStrength
-    shader.vertexShader =
-      'uniform float uWindTime;\nuniform float uWindStrength;\n' +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        float windMask = clamp(position.y * 0.25, 0.0, 1.0);
-        transformed.x += sin(uWindTime * 1.6 + position.z * 0.7) * uWindStrength * windMask;
-        transformed.z += cos(uWindTime * 1.2 + position.x * 0.6) * uWindStrength * 0.65 * windMask;`,
-      )
-  })
-  return { uTime, uStrength }
+  const handle = applyStylizedFoliagePatch(mat, { cacheKey, swayAmp: 0.14, swayFreq: 1.5, translucency: 0.38 })
+  return { uTime: handle.timeUniform, uStrength: handle.swayAmpUniform }
 }

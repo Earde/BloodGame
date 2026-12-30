@@ -1,11 +1,13 @@
 ---
 name: bloodgame-lookdev
-description: BloodGame's Loop v3.5 Feature-Agnostic 4-Layer Sequential LookDev workflow (Form/Clay -> Materials/Normal/Roughness -> Lighting/Value/Calibration/Grade -> Event-Driven VFX & Audio), 3x2 ref-triptych-compare.png, night/closeup/calibration captures, extended metrics.json diagnostics (incl. albedo-independent heroLighting via getLookDevSubject?.()), and Mandatory Stage 2.2 Dual Fresh-Context Pre-Critics. Use during Stage 2 fast lookdev, Stage 2.2 pre-critic gating, and Stage 5 visual polish for ANY visual feature (vehicles, characters/NPCs, weapons, interiors, props, environment, HUD).
+description: BloodGame's Loop v4.0 Two-Phase Locked LookDev workflow (Stage 2A Atmosphere/Lighting/Calibration & Clay Spatial Lock -> Stage 2B Parallel Craft vs FROZEN baseline), extended aov-modes.ts (beauty/clay/value/roughness/normal/albedo/ao), ref-triptych-compare.png, night/closeup/calibration captures, hard-passing metrics.json diagnostics (heroShadowBuried: false, roughnessAov.stdDev >= 0.12, zoneHistogram, cameraDistinctness, calibration), and Mandatory Stage 2.2 Dual Fresh-Context Pre-Critics (>= 8.0/10). Use during Stage 2A/2B, Stage 2.2 pre-critic gating, and Stage 5 serialized L0->L1->L2->L3 polish for ANY visual feature.
 ---
 
-# BloodGame — 4-Layer Sequential LookDev Workflow (Loop v3.5)
+# BloodGame — Two-Phase Locked LookDev Workflow (Loop v4.0)
 
-Stop guessing why a scene feels flat by tweaking ten knobs at once. Work strictly **bottom-up through Layers A → D** using `npm --prefix web run lookdev` (`~8s` fast capture), inspecting outputs side-by-side against `docs/references/*.jpg` via `read_file`.
+Stop guessing why a scene feels flat by tweaking ten knobs at once. Work in **two locked phases (`Stage 2A` -> `Stage 2B`)** bottom-up through Layers A → D using `npm --prefix web run lookdev` (`~8s` fast capture), inspecting outputs side-by-side against `docs/references/*.jpg` via `read_file`:
+- **Stage 2A (Lock First):** Blood Sim (Wave A) + **Atmosphere, Lighting, Calibration & Clay Spatial Lock** (`06-calibration.png`, `clay` AOV, `heroLighting.heroShadowBuried === false`, sun azimuth, distinct hero/action cameras).
+- **Stage 2B (Parallel Craft vs FROZEN Baseline):** Material (`surface-patches.ts`), Environment, Arch/Props (`local-lights.ts`, `decals.ts`), Hero Subject, Water (`water.ts`), VFX & HUD leads execute **without altering the frozen lighting/exposure/LUT baseline**.
 
 Read `docs/ART_BIBLE.md`, `docs/SHADER_COOKBOOK.md`, and `docs/PERFORMANCE_BUDGETS.md` before starting a LookDev pass.
 
@@ -17,7 +19,7 @@ npm --prefix web run typecheck && npm --prefix web run build && npm --prefix web
 ```
 generates:
 - **`ref-triptych-compare.png`** — **`3×2` Reference vs Live comparison** grid pairing all 3 approved benchmarks (`ref-01-hero-3quarter`, `ref-02-chase-action`, `ref-03-street-overview`) directly above their live LookDev shots
-- **`aov-contact-sheet.png`** — side-by-side diagnostic strip: **`reference | beauty | clay | value | roughness`**
+- **`aov-contact-sheet.png`** — diagnostic strip driven by `web/src/engine/aov-modes.ts`: **`beauty | clay | value | roughness | normal | albedo | ao`** (paired with `reference`)
 - **`04-night-street.png`** — dedicated night-lighting pass checking emissive rhythm, unlit dark glass, horizon silhouette separation, and road corridor readability
 - **`05-closeup-car.png`** — close-up hero subject craft shot (vehicle rear/lights/brakes on the core sandbox; or the feature's primary close-up subject via `getLookDevSubject?.()` / scenario `02-closeup-detail.png`) inspecting PBR contrast, seams, cavities, glass Fresnel, and contact grounding
 - **`06-calibration.png`** — LookDev Calibration Spheres (chrome metal, mid-gray `18%` matte, glossy dielectric, clearcoat paint) lit under the exact active HDRI, `CSM`, `N8AO`, `LUT3D`, and `Bloom`
@@ -42,8 +44,9 @@ Isolate geometry and camera framing with lighting/color stripped:
 Verify clear physical separation between matte and reflective materials:
 - **PBR contrast:** Matte asphalt/concrete/stucco/tires (`roughness 0.82–0.95`) must clearly separate in value from clearcoat car paint (`clearcoat: 1.0`, `clearcoatRoughness: 0.05–0.08`) and metals (`chrome 0.06–0.15`, `brushed alloy 0.25–0.40`).
 - **Hero close-up (`05-closeup-car.png`):** Taillight cavities show depth, brake discs/calipers read crisply behind spokes, glass Fresnel reflects sky naturally, and trim/panel seams stay clean.
-- **Dielectric albedo sanity:** No pure-black tires/asphalt or clipped-white walls (stay inside sRGB `50–200`).
-- **Macro-variation shaders:** Confirm world-space warmth/albedo/roughness break-up, tire wear tracks, gutter darkening, and worn crosswalk paint (`docs/SHADER_COOKBOOK.md` §4).
+- **Dielectric albedo sanity:** No pure-black tires/asphalt or clipped-white walls (stay inside `assets/material-palette.json` sRGB `50–205`, `256 px/m` texel density).
+- **Roughness spread:** Confirm `roughnessAov.stdDev >= 0.12` in `metrics.json` — matte asphalt/stucco clearly separates from satin alloys, Fresnel glass, and clearcoat paint.
+- **Surface patches:** Reuse `web/src/engine/surface-patches.ts` (`applyVertexAoWearPatch`, `applyWorldWeatheringPatch`, `applyWetAsphaltPatch`, `applyStylizedFoliagePatch`, `applyParallaxWindowPatch`, `applyWrapDiffusePatch`) and `decals.ts` (`createDecalPool`, `createContactShadowPool`).
 - **Ground seam dressing:** Grass tufts, pebbles, sand drift, and gutter grime soften hard vertical-to-horizontal intersections.
 - **Foliage spherical normals:** Palm crowns and coastal shrubs read as plump sunlit volumes — no faceted flat leaf-card darkness.
 
@@ -58,9 +61,9 @@ Build depth, mood, and golden-hour + night color separation:
   - Chrome sphere shows crisp sky horizon + sun reflection (no black void, no blown halo).
   - Mid-gray matte sphere separates lit side, core shadow, and ambient sky bounce cleanly.
   - Clearcoat sphere shows razor-tight specular highlight over softer base coat.
-- **Shadows & AO:** `CSM` cascades (`medium`: 2×1024, `high`: 3×2048) anchor vehicles and buildings with **zero** shadow acne or peter-panning; `N8AOPostPass` (`halfRes: true`, `gammaCorrection: false`) grounds curbs, tires, and interior corners without dirty halos.
+- **Shadows, Fog & AO:** `CSM` cascades (`medium`: 2×1024, `high`: 3×2048) anchor vehicles and buildings with **zero** shadow acne or peter-panning; **cobalt-tinted `N8AOPostPass`** (`halfRes: true`, `gammaCorrection: false`) grounds curbs, tires, and interior corners without dirty halos; `atmosphere.ts` adds analytical exponential height fog + Mie sun-inscatter.
 - **`value` AOV readability:** Squint test — hero car, road lane, and focal architecture pop immediately in luminance value against midground/background fog.
-- **Grade (`LUT3D` + `ToneMapping`):** Balanced highlights, lifted cool shadows, disciplined saturation matching `docs/references/`.
+- **Grade (`AgX` + `LUT3D` + sRGB `SMAA` + unclamped PMREM):** Balanced highlights, lifted cool shadows, disciplined saturation matching `docs/references/`. Use `createInteriorEnvTexture` inside enterable buildings.
 
 ---
 
@@ -86,17 +89,21 @@ Use `capture-lookdev.mjs` metrics as **objective sanity checks** alongside visua
 | `edgeDensity` | Ratio of strong gradient/edge pixels | Crisp asset silhouettes, PBR normal detail, and trim lines (without noisy aliasing) | Too low -> blurry textures, flat materials, low asset density. Too high -> shimmering high-frequency noise, moiré, or broken `SMAA`/mipmaps. |
 | `luminanceContrast` | Spread / contrast ratio of scene luminance (`value` pass) | Clear dynamic range: crisp sunlit highlights + legible cool shadows | Too low -> hazy/washed-out gray image (lower fog/AO haze, boost sun key vs sky fill). Too high -> crushed pitch-black shadows or clipped blown highlights (check HDRI exposure, `LUT3D`, and emissive `<= 5.0`). |
 | `clippedWhiteRatio` | Fraction of pixels blown to near-white highlight clipping | Low share matching `referenceMetrics` (small crisp glints only) | Elevated -> blown sky, overexposed HDRI/sun key, or emissive `> 5.0` flooding bloom. Lower exposure, clamp emissives, verify `luminanceThreshold >= 1.50`. |
-| `crushedBlackRatio` | Fraction of pixels crushed to near-black shadow clipping | Low share matching `referenceMetrics` (deep dark crevices only) | Elevated -> unlit pitch-black shadows, pure-black dielectric albedo, or aggressive `LUT3D` toe. Raise cool sky/IBL fill and keep albedo in sRGB `50–200`. |
+| `crushedBlackRatio` | Fraction of pixels crushed to near-black shadow clipping | Low share matching `referenceMetrics` (deep dark crevices only) | Elevated -> unlit pitch-black shadows, pure-black dielectric albedo, or aggressive `LUT3D` toe. Raise cool sky/IBL fill and keep albedo in sRGB `50–205`. |
+| `roughnessAov.stdDev` | Standard deviation across the `roughness` AOV | **`>= 0.12`** (hard gate) | `< 0.12` -> flat uniform plastic roughness. Check packed ORM scalar guards, `assets/material-palette.json`, and clearcoat/matte separation. |
+| `zoneHistogram` | Luminance distribution across tonal zones | Well-populated mids, controlled shadows/highlights | Clustered/spiked -> flat hazy exposure or crushed/clipped grading. Adjust Stage 2A lighting/AgX exposure before editing materials. |
+| `cameraDistinctness` | Image divergence between hero Shot 1 and action Shot 2 | Distinct framing & perspective (hard gate) | Too low -> Shot 2 duplicates Shot 1. Reposition dedicated action/interaction camera in Stage 2A. |
+| `calibration` | Measured chrome, 18% matte gray, glossy, & clearcoat sphere stats | Clean key/fill separation & horizon reflection (hard gate) | Failed sphere checks -> fix HDRI/PMREM/sun exposure in Stage 2A before Stage 2B. |
 | `heroLighting` | Projected screen-rect lighting stats over the active hero subject (`window.__GAME_DEBUG__.getLookDevSubject?.()`, defaulting to the sandbox vehicle) & surrounding ground/floor — albedo-independent `clayHero`/`clayRoad` plus `beautyHero`/`beautyRoad` (`subject`, `meanLuminance`, `highlightRatio`, `shadowRatio`, `warmCoolDelta`, `heroShadowBuried`) | `heroShadowBuried: false` (`clayHero.meanLuminance >= 0.40`, `clayHero.warmCoolDelta >= -0.04`) | `heroShadowBuried: true` (`clayHero.meanLuminance < 0.40` or `clayHero.warmCoolDelta < -0.04`) -> shadow is burying the hero subject. Adjust outdoor sun azimuth/elevation, interior key light, or placement in Stage 1.2/2. |
 | `upperBandJumpCount` | Abrupt luminance/color discontinuities across upper sky/horizon rows | Minimal, matching natural clouds/horizon silhouettes | Elevated -> hard sky-gradient banding, clipped skybox seam, z-fighting skyline, or bare flat horizon edge. Smooth sky shader/dithering and add midground horizon dressing. |
 
-## Mandatory Stage 2.2 Dual Fresh-Context Pre-Critics (Loop v3.5)
+## Mandatory Stage 2.2 Dual Fresh-Context Pre-Critics (Loop v4.0)
 
 Before Stage 3 (when visual/spatial/HUD output changes), `D0` **MUST** spawn **two brand-new flat `TypeName: "research"` Pre-Critics** in parallel (prompt templates in `docs/RECURSIVE_AGENTS.md` §7.4–7.5):
-- **`Pre-Critic A: Composition, Framing & Closure`** — inspects `ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, and `metrics.json` (`referenceMetrics`, `upperBandJumpCount`), incl. exterior horizon / interior backdrop closure, distinct Shot 2 action/interaction framing, & navigable clearance.
-- **`Pre-Critic B: Materials, Lighting & Hero Craft`** — inspects `ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, `05-closeup-car.png`, `06-calibration.png`, and `metrics.json` (`referenceMetrics`, **`heroLighting`**, `clippedWhiteRatio`, `crushedBlackRatio`), incl. multi-material tint separation, glazing depth, packed ORM scalar guards, & archetype-matched close-up craft.
+- **`Pre-Critic A: Composition, Framing & Closure`** — inspects `ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, and `metrics.json` (`referenceMetrics`, `cameraDistinctness`, `zoneHistogram`, `upperBandJumpCount`), enforcing Vista & Density Closure (zero dead-straight road cutoffs / bald end-mounds / barren slabs), distinct Shot 2 framing, & navigable clearance.
+- **`Pre-Critic B: Materials, Lighting & Hero Craft`** — inspects `ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, `05-closeup-car.png`, `06-calibration.png`, and `metrics.json` (`referenceMetrics`, **`heroLighting`**, **`roughnessAov.stdDev`**, `zoneHistogram`, `calibration`, `clippedWhiteRatio`, `crushedBlackRatio`), incl. multi-material tint separation, parallax glazing depth, packed ORM scalar guards, & archetype-matched close-up craft.
 
-**Gate:** Both must return **`PASS >= 7.5`** with **zero structural composition or lighting/material defects** (max **2 fast ~8s LookDev micro-loops**). *(Stage 2.2 never replaces the flat Stage 4 Quad Critics, whose unchanged `docs/CRITIC_RUBRIC.md` bar is `averageScore >= 8.0`, min dim `>= 7`, `criticalDefects: []`.)*
+**Gate:** Both must return **`PASS >= 8.0/10`** (aligned with Stage 4) **AND** hard-passing `metrics.json` (`heroShadowBuried: false`, `roughnessAov.stdDev >= 0.12`, `zoneHistogram`, `cameraDistinctness`, `calibration` spheres) with zero structural defects. Tag any polish fixes `L0 | L1 | L2 | L3` and execute bottom-up with automatic `before | after` diff strips (`L0` edits Blender `.py` — No-Band-Aid Rule). *(Stage 2.2 never replaces the flat Stage 4 Quad Critics.)*
 
 Before handing off **any** LookDev or polish edit, run:
 ```powershell

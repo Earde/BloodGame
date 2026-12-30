@@ -32,6 +32,31 @@ function transformPoint(m, x, y, z) {
   ]
 }
 
+function linearToSrgbByte(v) {
+  const c = Math.max(0, Math.min(1, v))
+  const srgb = c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055
+  return Math.round(srgb * 255)
+}
+
+function mat3DeterminantFromMat4(m) {
+  return (
+    m[0] * (m[5] * m[10] - m[6] * m[9]) -
+    m[4] * (m[1] * m[10] - m[2] * m[9]) +
+    m[8] * (m[1] * m[6] - m[2] * m[5])
+  )
+}
+
+function materialHasAnyTexture(mat) {
+  if (!mat) return false
+  return Boolean(
+    mat.getBaseColorTexture() ||
+    mat.getMetallicRoughnessTexture() ||
+    mat.getNormalTexture() ||
+    mat.getOcclusionTexture() ||
+    mat.getEmissiveTexture(),
+  )
+}
+
 function parseAssetFilter(argv) {
   const idx = argv.indexOf('--asset')
   if (idx === -1 || !argv[idx + 1]) return null
@@ -90,17 +115,71 @@ async function main() {
     }
 
     let totalTriangles = 0
+    const warnings = []
     const box = {
       min: [Infinity, Infinity, Infinity],
       max: [-Infinity, -Infinity, -Infinity],
     }
 
+    // 3. PBR & Geometry QA checks (materials cap, dielectric albedo range, ARM occlusion).
+    const materials = root.listMaterials()
+    const maxMaterials = spec.maxMaterials ?? 8
+    assert(
+      materials.length <= maxMaterials,
+      `${spec.file}: materials=${materials.length} exceeds maxMaterials=${maxMaterials}`,
+    )
+
+    for (const mat of materials) {
+      const matName = mat.getName() || '(unnamed)'
+      const baseColor = mat.getBaseColorFactor()
+      const emissive = mat.getEmissiveFactor()
+      const metallic = mat.getMetallicFactor()
+      const isEmissive = Math.max(emissive[0], emissive[1], emissive[2]) > 0.01
+      const isTransparent = mat.getAlphaMode() === 'BLEND' || baseColor[3] < 0.99
+      const isMetal = metallic > 0.35
+      const hasBaseTex = mat.getBaseColorTexture() !== null
+
+      if (!spec.tintable && !hasBaseTex && !isEmissive && !isTransparent && !isMetal) {
+        const srgb = [linearToSrgbByte(baseColor[0]), linearToSrgbByte(baseColor[1]), linearToSrgbByte(baseColor[2])]
+        const maxCh = Math.max(...srgb)
+        const lumaSrgb = 0.2126 * srgb[0] + 0.7152 * srgb[1] + 0.0722 * srgb[2]
+        assert(
+          lumaSrgb >= 38 && maxCh <= 235,
+          `${spec.file}: dielectric material '${matName}' baseColorFactor sRGB=${JSON.stringify(srgb)} (luma=${lumaSrgb.toFixed(1)}) outside [38, 235]`,
+        )
+      }
+
+      const mrTex = mat.getMetallicRoughnessTexture()
+      const mrName = (mrTex?.getName() || '') + ' ' + (mrTex?.getURI() || '')
+      const isArmTex = /\b(arm|orm)\b|_(arm|orm)([^a-z0-9]|$)/i.test(mrName)
+      if (isArmTex && !mat.getOcclusionTexture()) {
+        const msg = `${spec.file}: material '${matName}' uses ARM/ORM texture '${mrName.trim()}' without occlusionTexture`
+        if (spec.requireOcclusion === true) {
+          assert(false, msg)
+        } else {
+          warnings.push(msg)
+        }
+      }
+    }
+
     const nodes = root.listNodes()
     for (const node of nodes) {
+      const worldMat = node.getWorldMatrix()
+      const det = mat3DeterminantFromMat4(worldMat)
+      assert(
+        det > -1e-6,
+        `${spec.file}: node '${node.getName() || '(unnamed)'}' has negative scale determinant (${det.toFixed(4)})`,
+      )
       const mesh = node.getMesh()
       if (!mesh) continue
-      const worldMat = node.getWorldMatrix()
       for (const prim of mesh.listPrimitives()) {
+        const mat = prim.getMaterial()
+        if (materialHasAnyTexture(mat)) {
+          assert(
+            prim.getAttribute('TEXCOORD_0') !== null,
+            `${spec.file}: mesh '${mesh.getName()}' references textures on material '${mat.getName() || '(unnamed)'}' without TEXCOORD_0`,
+          )
+        }
         const pos = prim.getAttribute('POSITION')
         const idx = prim.getIndices()
         if (idx) totalTriangles += Math.floor(idx.getCount() / 3)
@@ -139,9 +218,11 @@ async function main() {
       file: spec.file,
       bytes: bytes.byteLength,
       triangles: totalTriangles,
+      materials: materials.length,
       meshes: Array.from(meshesByName.keys()),
       validatorErrors: validation.issues.numErrors,
       validatorWarnings: validation.issues.numWarnings,
+      qaWarnings: warnings,
       bounds: {
         minY: Number(minY.toFixed(4)),
         widthX: Number(widthX.toFixed(3)),

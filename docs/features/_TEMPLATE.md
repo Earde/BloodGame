@@ -2,16 +2,16 @@
 
 - **Slug:** `<nn-feature-slug>`
 - **Status:** `Draft | In Build | In Critic Review | Approved`
-- **Owner Loop:** `.agents/skills/bloodgame-feature-loop/SKILL.md` (Loop v3.5)
+- **Owner Loop:** `.agents/skills/bloodgame-feature-loop/SKILL.md` (Loop v4.0)
 - **Feature Archetype(s):** `vehicle | character-npc | weapon-combat | architecture-interior | world-prop-env | gameplay-system-ui-audio`
 - **Applicable Stages (`docs/RECURSIVE_AGENTS.md` §1.1):**
   - `[x]` Stage 1 Spec & Reuse-First Audit (always)
-  - `[ ]` Stage 1.2 Visual & Spatial Blueprint (required when visual/spatial/HUD output changes)
-  - `[ ]` Stage 1.5 Asset Pipeline & 6-Tile Turntable Critic (`N/A` only if zero `.glb` assets added/changed)
-  - `[ ]` Wave A Sim / P2P Lead (required when Blood sim, ABI, or P2P sync changes)
-  - `[ ]` Wave B Visual Craft Leads (list applicable subset of the 5 generic domains)
-  - `[ ]` Stage 2.2 Dual Visual Pre-Critics (required when visual/spatial/HUD output changes)
-  - `[x]` Stage 2.5 Scenario + Stage 3 14-Step Gate + Stage 4 Quad Critics + Stage 5 Polish (always)
+  - `[ ]` Stage 1.2 Visual & Spatial Blueprint + `assets/material-palette.json` Slice (required when visual/spatial/HUD output changes)
+  - `[ ]` Stage 1.5 Blender 5.3 Asset Pipeline & 8-Tile Live-Pipeline Turntable Critic (`N/A` only if zero `.glb` assets added/changed)
+  - `[ ]` Stage 2A Wave A Sim / P2P + Atmosphere/Lighting/Calibration & Clay Spatial Lock
+  - `[ ]` Stage 2B Parallel Visual Craft Leads against FROZEN lighting/exposure/LUT baseline (list applicable subset)
+  - `[ ]` Stage 2.2 Dual Visual Pre-Critics (`>= 8.0/10` + hard-passing `metrics.json`)
+  - `[x]` Stage 2.5 Scenario + Stage 3 14-Step Gate + Stage 4 Quad Critics + Stage 5 Serialized `L0 -> L1 -> L2 -> L3` Polish (always)
 
 ## 1. Player Fantasy & Goal
 What should the player **feel**, **see**, and **do**? Why is this deeply interactive, fun, and unmistakably GTA-style Stylized PBR rather than generic or static?
@@ -19,8 +19,8 @@ What should the player **feel**, **see**, and **do**? Why is this deeply interac
 ## 1.2. Reuse-First Architecture Audit (`docs/ARCHITECTURE.md` + `docs/CODEBASE_MAP.json`)
 - **Existing primitives reused:**
   - `sim/core/`: (list exact modules/symbols, e.g., `Destructible`, `WorldClock`, `EntityIdentity`, `FloatCursor`, `Ray2`)
-  - `web/src/engine/`: (e.g., `pool.ts`, `materials.ts`, `shader-utils.ts`, `audio-synth.ts`, `slice.ts`)
-  - `assets/scripts/lib/`: (e.g., `blender_utils.py`, `pbr_materials.py`)
+  - `web/src/engine/`: (e.g., `pool.ts`, `materials.ts`, `surface-patches.ts`, `atmosphere.ts`, `water.ts`, `decals.ts`, `local-lights.ts`, `aov-modes.ts`, `shader-utils.ts`, `audio-synth.ts`, `slice.ts`)
+  - `assets/`: `assets/material-palette.json`, `assets/scripts/lib/{blender_utils,pbr_materials}.py` (`make_beveled_box`, `apply_bevel_and_weighted_normals`, `bake_ao_cavity_height_vcol`, `transfer_dome_normals`, `wire_gltf_occlusion`)
 - **New slice directories & disjoint ownership:**
   - Blood slice: `sim/game/slices/<name>/` (owner: `Blood Sim & P2P Specialist`)
   - Asset slice: `assets/scripts/slices/<name>/` (owner: `Asset Specialist`)
@@ -31,11 +31,12 @@ What should the player **feel**, **see**, and **do**? Why is this deeply interac
   - `assets/scripts/build_all_assets.py`:
 - **New shared primitive (only if none exists):** justify why it belongs in `sim/core/`, `web/src/engine/`, or `assets/scripts/lib/`.
 
-## 1.3. Visual & Spatial Composition Blueprint (Loop v3.5)
+## 1.3. Visual & Spatial Composition Blueprint + Palette Contract (Loop v4.0)
 
-- **Hero Subject Illumination Check:** `<Outdoor Golden Hour sun azimuth/elevation OR interior key light setup verifying hero subject & playable space receive crisp raking light; target heroLighting.heroShadowBuried === false>`
-- **Sightline & Backdrop Closure Plan:** `<Exterior road ends/inland vista/headlands OR interior walls/ceiling/framed windows — zero bare mounds, blunt fog walls, or void leaks>`
-- **Multi-Material Tint, Glazing & ORM Check:** `<Tintable wall/shell submeshes separated from untinted trim/hardware; recessed dark reflective glazing over interior depth; packed ORM scalar guards>`
+- **Canonical Material Palette Slice (`assets/material-palette.json`):** `<Feature slice key, dielectric sRGB 50–205 values, roughness bands, bevel radii, texel density 256 px/m>`
+- **Hero Subject Illumination Check (Stage 2A Lock):** `<Outdoor Golden Hour sun azimuth/elevation OR interior key light setup verifying hero subject & playable space receive crisp raking light; target heroLighting.heroShadowBuried === false>`
+- **Vista & Density Closure Plan:** `<Zero dead-straight road cutoffs, zero bald end-mounds, zero barren terrain slabs; enclose sightlines with curved/terraced civic & natural ensembles (or real interior walls/ceiling/framed windows) while keeping 100% Zero Fake Buildings>`
+- **Multi-Material Tint, Glazing & ORM Check:** `<Tintable wall/shell submeshes separated from untinted trim/hardware; recessed dark reflective / parallax glazing over interior depth; packed ORM scalar guards; glTF Occlusion wired>`
 - **Feature 3-Shot Framing Matrix (graded against `docs/ART_BIBLE.md` §4.2 & `docs/references/`):**
   | Shot | Role | Camera Angle & Framing (`assertInFrame`) | Hero Focus & Value Separation | Key Light / Context Cue |
   | --- | --- | --- | --- | --- |
@@ -88,8 +89,8 @@ What should the player **feel**, **see**, and **do**? Why is this deeply interac
 
 ## 6. Graphics Preset Behavior (`docs/PERFORMANCE_BUDGETS.md`)
 - **`low`:** Crisp, readable, `<= 80` draw calls / `<= 150k` triangles, raw ACES, no shadows/post.
-- **`medium`:** Default `2×1024` `CSM` + half-res `N8AO` + `Bloom` + `LUT3D` + `SMAA`.
-- **`high`:** `3×2048` `CSM` + half-res `N8AO` + `Bloom` + `Vignette` + `LUT3D` + `SMAA`.
+- **`medium`:** Default `2×1024` `CSM` + cobalt-tinted half-res `N8AO` + `Bloom` + `AgX` + `LUT3D` + sRGB-space `SMAA`.
+- **`high`:** `3×2048` `CSM` + cobalt-tinted half-res `N8AO` + `Bloom` + `Vignette` + `AgX` + `LUT3D` + sRGB-space `SMAA`.
 
 ## 7. Performance & Architecture Budget Impact
 - **Draw calls / triangles / WASM delta:** `+N` draws, `+N` tris, `+N KiB` (`< 512 KiB` total).
@@ -98,5 +99,6 @@ What should the player **feel**, **see**, and **do**? Why is this deeply interac
 
 ## 8. Verification Pack
 - **Native Blood tests (`*_tests.blood`):** Happy path, determinism, edge cases, snapshot round-trip, `@budget(max_heap_allocs: 0)`.
-- **Playwright scenario (`web/tests/scenarios/<NN>-<slug>.mjs`):** `01-hero-3quarter.png`, `02-closeup-detail.png`, `03-overview.png`, `04-filmstrip.png` (exact 6 frames), `assertDeltaGreater`, audio telemetry, 0 errors.
+- **Playwright scenario (`web/tests/scenarios/<NN>-<slug>.mjs`):** `01-hero-3quarter.png`, `02-closeup-detail.png`, `03-overview.png`, `04-filmstrip.png` (exact 6 frames), `assertDeltaGreater`, `assertInFrame(...)`, audio telemetry, 0 errors.
+- **Stage 5 Polish Layer Tagging:** Any Critic `requiredFix` is tagged `L0` (Blender/UV/Bake — No-Band-Aid!) | `L1` (Material/Shader) | `L2` (Lighting/Grade) | `L3` (Composition/VFX/HUD/Sim) and executed bottom-up with `before | after` diff strips.
 - **Baseline compare:** `web/test-baselines/scenarios/<NN>-<slug>/01-hero-3quarter.png` (if promoted).

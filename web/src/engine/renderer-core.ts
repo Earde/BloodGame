@@ -15,65 +15,49 @@ import {
 } from 'postprocessing'
 import { N8AOPostPass } from 'n8ao'
 import {
-  chainOnBeforeCompile,
-  clamp01,
+  createAovOverrideManager,
   createCalibrationRig,
-  createRoughnessAovMaterialCache,
+  type RenderMode,
+} from './aov-modes'
+import {
+  clamp01,
   createViceCoastLut3D,
+  InterleavedDitherEffect,
   ValueModeEffect,
 } from './shader-utils'
 
 export type QualityTier = 'low' | 'medium' | 'high'
-export type RenderMode = 'beauty' | 'clay' | 'value' | 'roughness' | 'normal'
+export type { RenderMode }
 
 export interface RenderPipelineOptions {
-  renderer: THREE.WebGLRenderer
-  scene: THREE.Scene
-  camera: THREE.PerspectiveCamera
-  initialSunDir?: THREE.Vector3
-  bloomThreshold?: number
-  bloomIntensity?: number
+  renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera
+  initialSunDir?: THREE.Vector3; bloomThreshold?: number; bloomIntensity?: number
 }
 
 export interface RenderPipelineHandle {
-  csm: CSM
-  composer: EffectComposer
+  csm: CSM; composer: EffectComposer
   setupMaterial: (mat: THREE.Material) => void
-  updateSunDirection: (
-    dir: THREE.Vector3,
-    color?: THREE.ColorRepresentation,
-    intensity?: number,
-  ) => void
-  setNightMix: (mix01: number) => void
-  setRenderMode: (mode: RenderMode) => void
+  updateSunDirection: (dir: THREE.Vector3, color?: THREE.ColorRepresentation, intensity?: number) => void
+  setNightMix: (mix01: number) => void; setRenderMode: (mode: RenderMode) => void
+  setToneMappingExposure: (exposure: number) => void
   setCalibrationRig: (visible: boolean, x?: number, y?: number, z?: number) => void
-  applyQuality: (tier: QualityTier) => void
-  resize: (width: number, height: number) => void
-  render: () => void
-  getRenderMode: () => RenderMode
-  getExtraVramBytes: () => number
-  dispose: () => void
+  applyQuality: (tier: QualityTier) => void; resize: (width: number, height: number) => void
+  render: () => void; getRenderMode: () => RenderMode
+  getExtraVramBytes: () => number; dispose: () => void
 }
 
 interface N8AOConfiguration {
-  halfRes: boolean
-  aoSamples: number
-  denoiseSamples: number
-  aoRadius: number
-  intensity: number
-  distanceFalloff: number
-  gammaCorrection: boolean
-  transparencyAware: boolean
+  halfRes: boolean; aoSamples: number; denoiseSamples: number; aoRadius: number
+  intensity: number; distanceFalloff: number; gammaCorrection: boolean
+  transparencyAware: boolean; color: THREE.Color; colorMultiply: boolean
+  renderMode: 0 | 1 | 2 | 3 | 4
 }
 
 interface N8AOPostPassHandle {
-  enabled: boolean
-  configuration: N8AOConfiguration
+  enabled: boolean; configuration: N8AOConfiguration
   setSize: (width: number, height: number) => void
-  writeTargetInternal?: THREE.WebGLRenderTarget
-  readTargetInternal?: THREE.WebGLRenderTarget
-  outputTargetInternal?: THREE.WebGLRenderTarget
-  accumulationRenderTarget?: THREE.WebGLRenderTarget
+  writeTargetInternal?: THREE.WebGLRenderTarget; readTargetInternal?: THREE.WebGLRenderTarget
+  outputTargetInternal?: THREE.WebGLRenderTarget; accumulationRenderTarget?: THREE.WebGLRenderTarget
   depthDownsampleTarget?: { dispose: () => void } | null
   transparencyRenderTargetDWFalse?: THREE.WebGLRenderTarget | null
   transparencyRenderTargetDWTrue?: THREE.WebGLRenderTarget | null
@@ -82,31 +66,43 @@ interface N8AOPostPassHandle {
 
 type CompileCallback = THREE.Material['onBeforeCompile']
 
+function setN8aoSrgbColor(cfg: N8AOConfiguration, r: number, g: number, b: number): void {
+  // N8AO calls .convertSRGBToLinear() on configuration.color every frame, so
+  // store raw sRGB channels under LinearSRGBColorSpace to avoid double conversion.
+  cfg.color = new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace)
+}
+
+function patchCsmLastActiveCascade(): void {
+  const chunk = THREE.ShaderChunk.lights_fragment_begin
+  if (!chunk.includes('CSM_CASCADES - 1') || chunk.includes('NUM_DIR_LIGHT_SHADOWS - 1')) return
+  THREE.ShaderChunk.lights_fragment_begin = chunk.replaceAll(
+    'CSM_CASCADES - 1',
+    'NUM_DIR_LIGHT_SHADOWS - 1',
+  )
+}
+
 export function createRenderPipeline(options: RenderPipelineOptions): RenderPipelineHandle {
   const { renderer, scene, camera } = options
   const initialSunTowardSky = (options.initialSunDir?.clone() ?? new THREE.Vector3(0.65, 0.34, -0.68)).normalize()
   const csmCascades = 3
+  let activeTier: QualityTier = 'high'
 
-  // Fixed 3-cascade CSM so shader defines stay stable across quality switches.
+  renderer.toneMapping = THREE.AgXToneMapping
+
   const csm = new CSM({
-    maxFar: 110,
-    cascades: csmCascades,
-    mode: 'practical',
-    parent: scene,
-    shadowMapSize: 2048,
-    shadowBias: -0.00025,
+    maxFar: 120, cascades: csmCascades, mode: 'custom',
+    customSplitsCallback: (_c: number, _n: number, _f: number, breaks: number[]) => {
+      if (activeTier === 'medium') breaks.push(0.24, 1.0, 1.0)
+      else breaks.push(0.14, 0.44, 1.0)
+    },
+    parent: scene, shadowMapSize: 2048, shadowBias: -0.00025,
     lightDirection: initialSunTowardSky.clone().negate(),
-    lightIntensity: 3.0,
-    lightNear: 1,
-    lightFar: 220,
-    lightMargin: 80,
-    camera,
+    lightIntensity: 3.0, lightNear: 1, lightFar: 220, lightMargin: 80, camera,
   })
-  for (const light of csm.lights) {
-    light.shadow.normalBias = 0.03
-  }
+  csm.fade = true
+  patchCsmLastActiveCascade()
+  for (const light of csm.lights) light.shadow.normalBias = 0.014
 
-  // Fallback non-shadow directional light visible only on tier === 'low'.
   const lowSunLight = new THREE.DirectionalLight(0xffffff, 3.0)
   lowSunLight.castShadow = false
   lowSunLight.visible = false
@@ -146,150 +142,112 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
 
   const renderPass = new RenderPass(scene, camera)
   const n8aoPass = new N8AOPostPass(scene, camera, initW, initH) as unknown as N8AOPostPassHandle
-  n8aoPass.configuration.halfRes = true
-  n8aoPass.configuration.aoSamples = 16
-  n8aoPass.configuration.denoiseSamples = 8
-  n8aoPass.configuration.aoRadius = 1.6
-  n8aoPass.configuration.intensity = 2.2
-  n8aoPass.configuration.distanceFalloff = 1.0
-  n8aoPass.configuration.gammaCorrection = false
+  const aoCfg = n8aoPass.configuration
+  aoCfg.halfRes = true; aoCfg.aoSamples = 16; aoCfg.denoiseSamples = 8
+  aoCfg.aoRadius = 1.25; aoCfg.intensity = 1.75; aoCfg.distanceFalloff = 0.55
+  aoCfg.gammaCorrection = false; aoCfg.transparencyAware = true
+  aoCfg.colorMultiply = true; aoCfg.renderMode = 0
+  setN8aoSrgbColor(aoCfg, 0x16 / 255, 0x24 / 255, 0x42 / 255)
 
   const lutTex = createViceCoastLut3D(32)
   const bloomEffect = new BloomEffect({
-    mipmapBlur: true,
-    luminanceThreshold: options.bloomThreshold ?? 1.55,
-    intensity: options.bloomIntensity ?? 0.45,
+    mipmapBlur: true, luminanceThreshold: options.bloomThreshold ?? 1.55,
+    luminanceSmoothing: 0.28, intensity: options.bloomIntensity ?? 0.45,
     blendFunction: BlendFunction.ADD,
   })
+  const toneMappingEffect = new ToneMappingEffect({ mode: ToneMappingMode.AGX })
   const vignetteEffect = new VignetteEffect({ offset: 0.34, darkness: 0.24 })
-  const toneMappingEffect = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC })
-  const lutEffect = new LUT3DEffect(lutTex, {
-    tetrahedralInterpolation: true,
-    blendFunction: BlendFunction.NORMAL,
-  })
+  const lutEffect = new LUT3DEffect(lutTex, { tetrahedralInterpolation: true, blendFunction: BlendFunction.NORMAL })
+  const ditherEffect = new InterleavedDitherEffect()
   const valueEffect = new ValueModeEffect()
   const smaaEffect = new SMAAEffect({ preset: SMAAPreset.MEDIUM })
 
-  // Keep SMAA in its own final pass because EffectPass sorts CONVOLUTION|DEPTH effects first.
-  const gradePass = new EffectPass(
-    camera,
-    bloomEffect,
-    vignetteEffect,
-    toneMappingEffect,
-    lutEffect,
-    valueEffect,
-  )
+  // Keep Vignette after AgX ToneMapping, and isolate ValueMode after SMAA.
+  const gradePass = new EffectPass(camera, bloomEffect, toneMappingEffect, vignetteEffect, lutEffect, ditherEffect)
   const smaaPass = new EffectPass(camera, smaaEffect)
+  const valuePass = new EffectPass(camera, valueEffect)
+  valuePass.enabled = false
 
   composer.addPass(renderPass)
   composer.addPass(n8aoPass as unknown as RenderPass)
   composer.addPass(gradePass)
   composer.addPass(smaaPass)
+  composer.addPass(valuePass)
 
-  const clayMat = new THREE.MeshStandardMaterial({
-    color: 0xb8b8b8,
-    roughness: 0.88,
-    metalness: 0.0,
-    envMapIntensity: 0.35,
-    vertexColors: false,
-  })
-  setupMaterial(clayMat)
-  chainOnBeforeCompile(clayMat, 'clay-no-instance-color', (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <color_fragment>',
-      '/* clay override: ignore vertex/instance color */',
-    )
-  })
-  const normalMat = new THREE.MeshNormalMaterial({ side: THREE.FrontSide })
-  const roughnessCache = createRoughnessAovMaterialCache()
-  const savedMaterials = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>()
-
+  const aovManager = createAovOverrideManager(scene, setupMaterial)
   const calibrationRig = createCalibrationRig(setupMaterial)
   scene.add(calibrationRig.group)
 
-  let activeTier: QualityTier = 'high'
   let activeMode: RenderMode = 'beauty'
   let baseLutOpacity = 1.0
   let currentNightMix = 0.0
   let viewportW = initW
   let viewportH = initH
   let activeShadowMapSize = 2048
+  let lastCameraFov = camera.fov
   const tmpSunDir = new THREE.Vector3()
 
-  const restoreBeautyMaterials = (): void => {
-    for (const [mesh, original] of savedMaterials.entries()) {
-      mesh.material = original
-    }
-    savedMaterials.clear()
+  const applyCobaltAoTint = (nightMix: number): void => {
+    const r = (0x16 + (0x0a - 0x16) * nightMix) / 255
+    const g = (0x24 + (0x12 - 0x24) * nightMix) / 255
+    const b = (0x42 + (0x26 - 0x42) * nightMix) / 255
+    setN8aoSrgbColor(aoCfg, r, g, b)
   }
 
-  const shouldOverrideForAov = (mesh: THREE.Mesh): boolean => {
-    if (mesh.userData?.isSky || mesh.userData?.skipAov) return false
-    const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material
-    if (!mat || mat.transparent) return false
-    return (
-      mat instanceof THREE.MeshStandardMaterial ||
-      mat instanceof THREE.MeshPhysicalMaterial ||
-      mat instanceof THREE.MeshBasicMaterial ||
-      mat instanceof THREE.MeshLambertMaterial ||
-      mat instanceof THREE.MeshPhongMaterial
-    )
+  const syncPostFxForMode = (mode: RenderMode): void => {
+    const useComposer = activeTier !== 'low'
+    const isDataAov = mode === 'roughness' || mode === 'normal' || mode === 'albedo'
+    const isAo = mode === 'ao'
+    const isBeauty = mode === 'beauty'
+    const isValue = mode === 'value'
+
+    n8aoPass.enabled = useComposer && !isDataAov
+    gradePass.enabled = useComposer && !isDataAov && !isAo
+    smaaPass.enabled = useComposer && !isDataAov
+    valuePass.enabled = useComposer && isValue
+
+    if (isAo) {
+      aoCfg.renderMode = 1
+      aoCfg.colorMultiply = false
+      aoCfg.gammaCorrection = true
+      setN8aoSrgbColor(aoCfg, 0, 0, 0)
+    } else {
+      aoCfg.renderMode = 0
+      aoCfg.colorMultiply = true
+      aoCfg.gammaCorrection = false
+      applyCobaltAoTint(currentNightMix)
+    }
+
+    bloomEffect.blendMode.opacity.value = isBeauty || isValue ? 1.0 : 0.0
+    toneMappingEffect.blendMode.opacity.value = isDataAov || isAo ? 0.0 : 1.0
+    lutEffect.blendMode.opacity.value = isBeauty ? baseLutOpacity : 0.0
+    ditherEffect.blendMode.opacity.value = isBeauty || isValue ? 1.0 : 0.0
+    valueEffect.blendMode.opacity.value = isValue ? 1.0 : 0.0
+    vignetteEffect.blendMode.opacity.value =
+      isBeauty && activeTier === 'high' ? 1.0 : 0.0
+
+    // Ensure EffectComposer writes the last enabled pass to the default framebuffer
+    // instead of an offscreen buffer when valuePass is disabled.
+    const passes = composer.passes
+    let lastEnabledIdx = -1
+    for (let i = 0; i < passes.length; i++) {
+      passes[i].renderToScreen = false
+      if (passes[i].enabled) lastEnabledIdx = i
+    }
+    if (lastEnabledIdx >= 0) {
+      passes[lastEnabledIdx].renderToScreen = true
+    }
   }
 
   const setRenderMode = (mode: RenderMode): void => {
     if (mode === activeMode) return
-    if (activeMode !== 'beauty' && activeMode !== 'value') restoreBeautyMaterials()
     activeMode = mode
-
-    if (mode === 'beauty') {
-      bloomEffect.blendMode.opacity.value = 1.0
-      valueEffect.blendMode.opacity.value = 0.0
-      lutEffect.blendMode.opacity.value = baseLutOpacity
-      return
-    }
-    if (mode === 'value') {
-      bloomEffect.blendMode.opacity.value = 1.0
-      valueEffect.blendMode.opacity.value = 1.0
-      lutEffect.blendMode.opacity.value = 0.0
-      return
-    }
-
-    bloomEffect.blendMode.opacity.value = 0.0
-    valueEffect.blendMode.opacity.value = 0.0
-    lutEffect.blendMode.opacity.value = 0.0
-
-    scene.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh) || !shouldOverrideForAov(obj)) return
-      savedMaterials.set(obj, obj.material)
-      if (mode === 'clay') {
-        obj.material = clayMat
-      } else if (mode === 'normal') {
-        obj.material = normalMat
-      } else if (mode === 'roughness') {
-        obj.material = Array.isArray(obj.material)
-          ? obj.material.map((m) => roughnessCache.get(m))
-          : roughnessCache.get(obj.material)
-      }
-    })
+    aovManager.apply(mode)
+    syncPostFxForMode(mode)
   }
 
   const getActiveCascades = (tier: QualityTier): number =>
     tier === 'high' ? csmCascades : tier === 'medium' ? 2 : 0
-
-  const syncActiveCascadeBreaks = (): void => {
-    if (activeTier !== 'medium' || csm.breaks.length < 2) return
-    const b0 = csm.breaks[0]
-    csm.breaks[1] = 100.0
-    if (csm.breaks.length > 2) csm.breaks[2] = 100.0
-    csm.shaders.forEach((shader) => {
-      const breaksUniform = (shader as { uniforms?: { CSM_cascades?: { value?: THREE.Vector2[] } } } | null)
-        ?.uniforms?.CSM_cascades?.value
-      if (!breaksUniform || breaksUniform.length < 2) return
-      breaksUniform[0].set(0, b0)
-      breaksUniform[1].set(b0, 100.0)
-      if (breaksUniform.length > 2) breaksUniform[2].set(100.0, 100.0)
-    })
-  }
 
   const updateSunDirection = (
     dir: THREE.Vector3,
@@ -318,13 +276,16 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
     const m = clamp01(mix01)
     currentNightMix = m
     baseLutOpacity = 1.0 - m * 0.42
-    if (activeMode === 'beauty') lutEffect.blendMode.opacity.value = baseLutOpacity
-    if (activeTier === 'high') {
-      vignetteEffect.blendMode.opacity.value = 1.0
-      vignetteEffect.darkness = 0.24 + m * 0.07
-    } else {
-      vignetteEffect.blendMode.opacity.value = 0.0
+    vignetteEffect.darkness = 0.24 + m * 0.07
+    if (activeMode !== 'ao') applyCobaltAoTint(m)
+    if (activeMode === 'beauty') {
+      lutEffect.blendMode.opacity.value = baseLutOpacity
+      vignetteEffect.blendMode.opacity.value = activeTier === 'high' ? 1.0 : 0.0
     }
+  }
+
+  const setToneMappingExposure = (exposure: number): void => {
+    renderer.toneMappingExposure = exposure
   }
 
   const setCalibrationRig = (visible: boolean, x?: number, y?: number, z?: number): void => {
@@ -351,6 +312,7 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
 
     const targetMapSize = tier === 'high' ? 2048 : 1024
     activeShadowMapSize = useComposer ? targetMapSize : 0
+    csm.maxFar = tier === 'high' ? 120 : 90
     csm.shadowMapSize = targetMapSize
 
     for (let i = 0; i < csm.lights.length; i++) {
@@ -370,19 +332,15 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
       }
     }
 
-    if (tier === 'high') {
-      vignetteEffect.blendMode.opacity.value = 1.0
-      vignetteEffect.darkness = 0.24 + currentNightMix * 0.07
-    } else {
-      vignetteEffect.blendMode.opacity.value = 0.0
-    }
-
-    n8aoPass.enabled = useComposer
     if (useComposer) {
-      n8aoPass.configuration.aoSamples = tier === 'high' ? 16 : 8
-      n8aoPass.configuration.denoiseSamples = tier === 'high' ? 8 : 4
+      aoCfg.aoSamples = tier === 'high' ? 16 : 8
+      aoCfg.denoiseSamples = tier === 'high' ? 8 : 4
       resize(viewportW, viewportH)
+    } else {
+      csm.updateFrustums()
+      lastCameraFov = camera.fov
     }
+    syncPostFxForMode(activeMode)
     renderer.shadowMap.type = tier === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap
     renderer.shadowMap.needsUpdate = useComposer
   }
@@ -396,10 +354,23 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
     composer.setSize(w, h)
     n8aoPass.setSize(Math.max(1, Math.floor(w * pr)), Math.max(1, Math.floor(h * pr)))
     csm.updateFrustums()
-    syncActiveCascadeBreaks()
+    lastCameraFov = camera.fov
   }
 
   const render = (): void => {
+    if (Math.abs(camera.fov - lastCameraFov) > 0.05) {
+      csm.updateFrustums()
+      lastCameraFov = camera.fov
+    }
+    const isDataAov = activeMode === 'roughness' || activeMode === 'normal' || activeMode === 'albedo'
+    if (isDataAov) {
+      const prevTm = renderer.toneMapping
+      renderer.toneMapping = THREE.NoToneMapping
+      renderer.setRenderTarget(null)
+      renderer.render(scene, camera)
+      renderer.toneMapping = prevTm
+      return
+    }
     if (activeTier === 'low') {
       renderer.setRenderTarget(null)
       renderer.render(scene, camera)
@@ -416,19 +387,15 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
     const ph = Math.max(1, Math.floor(viewportH * pr))
     const fullPx = pw * ph
     const halfPx = Math.max(1, Math.floor(pw / 2)) * Math.max(1, Math.floor(ph / 2))
-    const activeCascades = getActiveCascades(activeTier)
-    const csmBytes = activeCascades * activeShadowMapSize * activeShadowMapSize * 4
+    const csmBytes = getActiveCascades(activeTier) * activeShadowMapSize * activeShadowMapSize * 4
     const composerBytes = fullPx * (8 * 2 + 4)
-    const n8aoBytes = halfPx * (4 * 2 + 4 + 8) + fullPx * 8
-    const lutBytes = 32 * 32 * 32 * 4
-    return csmBytes + composerBytes + n8aoBytes + lutBytes
+    const transparencyBytes = aoCfg.transparencyAware ? fullPx * (4 * 2 + 4) : 0
+    const n8aoBytes = halfPx * (4 * 2 + 4 + 8) + fullPx * 8 + transparencyBytes
+    return csmBytes + composerBytes + n8aoBytes + 32 * 32 * 32 * 4
   }
 
   const dispose = (): void => {
-    restoreBeautyMaterials()
-    clayMat.dispose()
-    normalMat.dispose()
-    roughnessCache.dispose()
+    aovManager.dispose()
     lutTex.dispose()
     calibrationRig.dispose()
     scene.remove(calibrationRig.group)
@@ -449,18 +416,8 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
   }
 
   return {
-    csm,
-    composer,
-    setupMaterial,
-    updateSunDirection,
-    setNightMix,
-    setRenderMode,
-    setCalibrationRig,
-    applyQuality,
-    resize,
-    render,
-    getRenderMode: () => activeMode,
-    getExtraVramBytes,
-    dispose,
+    csm, composer, setupMaterial, updateSunDirection, setNightMix, setRenderMode,
+    setToneMappingExposure, setCalibrationRig, applyQuality, resize, render,
+    getRenderMode: () => activeMode, getExtraVramBytes, dispose,
   }
 }

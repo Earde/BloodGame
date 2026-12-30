@@ -280,7 +280,10 @@
           "type:DebugTelemetry",
           "type:GameDebugApi",
           "type:InstallDebugApiOptions",
-          "type:KeyboardControlsOptions"
+          "type:KeyboardControlsOptions",
+          "type:LookDevShotDescriptor",
+          "type:LookDevShots",
+          "type:LookDevSubject"
         ],
         "file": "web/src/app/debug-api.ts"
       },
@@ -318,6 +321,30 @@
       },
       {
         "exports": [
+          "createAlbedoAovMaterialCache",
+          "createAovOverrideManager",
+          "createCalibrationRig",
+          "createRoughnessAovMaterialCache",
+          "createWorldNormalAovMaterialCache",
+          "type:AovMaterialCache",
+          "type:AovOverrideManager",
+          "type:RenderMode"
+        ],
+        "file": "web/src/engine/aov-modes.ts"
+      },
+      {
+        "exports": [
+          "applyAtmosphericHeightFog",
+          "createAtmosphereFog",
+          "type:AtmosphereFogInit",
+          "type:AtmosphereFogUniforms",
+          "type:AtmosphereFogUpdate",
+          "updateAtmosphereFog"
+        ],
+        "file": "web/src/engine/atmosphere.ts"
+      },
+      {
+        "exports": [
           "AudioSynthBase",
           "type:EngineSkidLoop"
         ],
@@ -329,6 +356,27 @@
           "type:CanvasStats"
         ],
         "file": "web/src/engine/canvas-stats.ts"
+      },
+      {
+        "exports": [
+          "createContactShadowPool",
+          "createDecalPool",
+          "createProceduralPuddleTexture",
+          "type:ContactShadowPoolHandle",
+          "type:DecalPoolHandle",
+          "type:DecalPoolOptions"
+        ],
+        "file": "web/src/engine/decals.ts"
+      },
+      {
+        "exports": [
+          "createGroundLightPool",
+          "createLocalLightManager",
+          "type:GroundLightPoolHandle",
+          "type:LocalLightManager",
+          "type:LocalLightSource"
+        ],
+        "file": "web/src/engine/local-lights.ts"
       },
       {
         "exports": [
@@ -359,8 +407,10 @@
           "disposeGltfScene",
           "estimateTextureVramMB",
           "extractGltfPools",
+          "extractGltfPoolsPreserveMaps",
           "extractSingleMeshPool",
           "flushMeshPools",
+          "type:ExtractGltfPoolsPreserveOptions",
           "type:GltfPoolSpec",
           "type:MeshPoolOptions",
           "type:SingleMeshPoolResult"
@@ -369,9 +419,9 @@
       },
       {
         "exports": [
+          "RenderMode",
           "createRenderPipeline",
           "type:QualityTier",
-          "type:RenderMode",
           "type:RenderPipelineHandle",
           "type:RenderPipelineOptions"
         ],
@@ -379,6 +429,7 @@
       },
       {
         "exports": [
+          "InterleavedDitherEffect",
           "ValueModeEffect",
           "chainOnBeforeCompile",
           "clamp01",
@@ -393,6 +444,7 @@
         "exports": [
           "SKY_FRAG",
           "SKY_VERT",
+          "createInteriorEnvTexture",
           "createPinpointStars",
           "createSkySystem",
           "type:SkySystemHandle",
@@ -413,6 +465,24 @@
       },
       {
         "exports": [
+          "applyParallaxWindowPatch",
+          "applyStylizedFoliagePatch",
+          "applyVertexAoWearPatch",
+          "applyWetAsphaltPatch",
+          "applyWorldWeatheringPatch",
+          "applyWrapDiffusePatch",
+          "type:ParallaxWindowOptions",
+          "type:StylizedFoliageHandle",
+          "type:StylizedFoliageOptions",
+          "type:VertexAoWearOptions",
+          "type:WetAsphaltOptions",
+          "type:WorldWeatheringOptions",
+          "type:WrapDiffuseOptions"
+        ],
+        "file": "web/src/engine/surface-patches.ts"
+      },
+      {
+        "exports": [
           "createVfxAtlas",
           "type:VfxAtlasHandle"
         ],
@@ -426,6 +496,14 @@
           "type:WorldAbiConfig"
         ],
         "file": "web/src/engine/wasm.ts"
+      },
+      {
+        "exports": [
+          "createStylizedWater",
+          "type:StylizedWaterHandle",
+          "type:StylizedWaterOptions"
+        ],
+        "file": "web/src/engine/water.ts"
       }
     ],
     "entrypoints": [

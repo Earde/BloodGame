@@ -1,10 +1,14 @@
 import * as THREE from 'three'
 import { FLAG_EMISSIVE } from '../../engine/abi'
-import { applyMacroVariationPatch, loadPbrSet } from '../../engine/materials'
+import { applyAtmosphericHeightFog, createAtmosphereFog, updateAtmosphereFog } from '../../engine/atmosphere'
+import { loadPbrSet } from '../../engine/materials'
+import { createLocalLightManager } from '../../engine/local-lights'
 import { composeInstanceMatrix, createMeshPool, flushMeshPools } from '../../engine/pool'
 import type { QualityTier } from '../../engine/renderer-core'
 import { createSkySystem } from '../../engine/sky'
 import type { AtmosphereState, InstanceHandler, RenderSlice, SliceContext } from '../../engine/slice'
+import { applyWetAsphaltPatch } from '../../engine/surface-patches'
+import { createStylizedWater } from '../../engine/water'
 import { MESH_BOX, MESH_ROAD } from '../world-abi'
 
 const CAP_BOX = 64
@@ -39,6 +43,16 @@ export async function createEnvironmentSlice(
   const sunDir = new THREE.Vector3(0.76, 0.26, -0.58).normalize()
   // Plain color state passed to csm.lights (medium/high) or lowSunLight (low) without allocating a detached light node.
   const sunColor = new THREE.Color('#ffca82')
+  const fogUniforms = createAtmosphereFog({
+    density: 0.0042,
+    heightFalloff: 0.055,
+    baseY: 0.0,
+    horizonColor: '#e8a67c',
+    zenithColor: '#5578a8',
+    sunScatterColor: '#ffb878',
+    sunDir,
+    scatterStrength: 0.42,
+  })
 
   const rimFill = new THREE.DirectionalLight('#6c9be8', 0.75)
   rimFill.position.set(-26, 18, 28)
@@ -65,7 +79,13 @@ export async function createEnvironmentSlice(
     envMapIntensity: 0.12,
   })
   setupMaterial(roadMat)
-  applyMacroVariationPatch(roadMat, 'asphalt-macro')
+  applyWetAsphaltPatch(roadMat, {
+    puddleScale: 0.08,
+    wetness: 0.55,
+    dryRoughness: 0.86,
+    wetRoughness: 0.07,
+  })
+  applyAtmosphericHeightFog(roadMat, fogUniforms)
 
   const boxMatteMat = new THREE.MeshStandardMaterial({
     roughness: 0.86,
@@ -73,6 +93,7 @@ export async function createEnvironmentSlice(
     envMapIntensity: 0.16,
   })
   setupMaterial(boxMatteMat)
+  applyAtmosphericHeightFog(boxMatteMat, fogUniforms)
   const boxEmissiveMat = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false })
 
   const unitBoxGeo = new THREE.BoxGeometry(1, 1, 1)
@@ -80,6 +101,20 @@ export async function createEnvironmentSlice(
   const boxEmissivePool = createMeshPool(unitBoxGeo, boxEmissiveMat, CAP_BOX, { scene })
   const roadPool = createMeshPool(unitBoxGeo, roadMat, CAP_ROAD, { receiveShadow: true, scene })
   const pools: THREE.InstancedMesh[] = [boxMattePool, boxEmissivePool, roadPool]
+
+  const localLights = createLocalLightManager(scene, 4)
+  const water = createStylizedWater({
+    width: 680,
+    depth: 260,
+    segmentsX: 48,
+    segmentsZ: 24,
+    position: new THREE.Vector3(0, -0.35, -245),
+    shoreZ: -115,
+    shoreDirection: -1,
+    fogDensity: 0.0042,
+  })
+  scene.add(water.mesh)
+  const focusPos = new THREE.Vector3(0, 1, 0)
 
   const tmpPos = new THREE.Vector3()
   const tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ')
@@ -121,6 +156,15 @@ export async function createEnvironmentSlice(
   const cFogDay = new THREE.Color('#c2e0fa')
   const cFogGold = new THREE.Color('#e8a67c')
   const cFogNight = new THREE.Color('#0f2345')
+  const cZenithDay = new THREE.Color('#4a86cf')
+  const cZenithGold = new THREE.Color('#5578a8')
+  const cZenithNight = new THREE.Color('#091326')
+  const cScatterDay = new THREE.Color('#ffecc4')
+  const cScatterGold = new THREE.Color('#ffb878')
+  const cScatterNight = new THREE.Color('#557cc4')
+  const cTmpHorizon = new THREE.Color()
+  const cTmpZenith = new THREE.Color()
+  const cTmpScatter = new THREE.Color()
   const cSunDay = new THREE.Color('#fff2d6')
   const cSunGold = new THREE.Color('#ffca82')
   const cMoon = new THREE.Color('#92baff')
@@ -190,6 +234,14 @@ export async function createEnvironmentSlice(
       renderer.toneMappingExposure = 1.02
       roadMat.color.copy(cRoadDay).lerp(cRoadNight, k)
       sky.starOpacityUniform.value = k * 0.95
+      updateAtmosphereFog(fogUniforms, {
+        sunDir,
+        horizonColor: cTmpHorizon.copy(cFogGold).lerp(cFogNight, k),
+        zenithColor: cTmpZenith.copy(cZenithGold).lerp(cZenithNight, k),
+        sunScatterColor: cTmpScatter.copy(cScatterGold).lerp(cScatterNight, k),
+        density: THREE.MathUtils.lerp(0.0042, 0.0056, k),
+        scatterStrength: THREE.MathUtils.lerp(0.42, 0.22, k),
+      })
       host.setNightMix(k)
     } else if (isGolden) {
       sky.applyGolden()
@@ -207,6 +259,14 @@ export async function createEnvironmentSlice(
       renderer.toneMappingExposure = 0.96
       roadMat.color.copy(cRoadDay)
       sky.starOpacityUniform.value = 0.0
+      updateAtmosphereFog(fogUniforms, {
+        sunDir,
+        horizonColor: cFogGold,
+        zenithColor: cZenithGold,
+        sunScatterColor: cScatterGold,
+        density: 0.0042,
+        scatterStrength: 0.42,
+      })
       host.setNightMix(0.0)
     } else {
       sky.applyDay()
@@ -224,11 +284,21 @@ export async function createEnvironmentSlice(
       renderer.toneMappingExposure = 0.92
       roadMat.color.copy(cRoadDay)
       sky.starOpacityUniform.value = 0.0
+      updateAtmosphereFog(fogUniforms, {
+        sunDir,
+        horizonColor: cFogDay,
+        zenithColor: cZenithDay,
+        sunScatterColor: cScatterDay,
+        density: 0.0032,
+        scatterStrength: 0.30,
+      })
       host.setNightMix(0.0)
     }
 
     host.updateSunDirection(sunDir, sunColor, sunIntensity)
     sky.stars.visible = sky.starOpacityUniform.value > 0.02
+    water.update(timeOfDay * 12.0, sunDir, sunColor, fogUniforms.uHorizonFog.value, night > 0.25 ? Math.min(1, (night - 0.25) / 0.75) : 0.0)
+    localLights.update(focusPos, [])
 
     out.timeOfDay = timeOfDay
     out.headlightIntensity = headlightIntensity
@@ -269,6 +339,9 @@ export async function createEnvironmentSlice(
     applyAtmosphere,
     dispose() {
       for (const p of pools) scene.remove(p)
+      scene.remove(water.mesh)
+      water.dispose()
+      localLights.dispose()
       scene.remove(hemi)
       scene.remove(rimFill)
       sky.dispose()

@@ -4,7 +4,7 @@ param(
     [ValidatePattern('^[a-z0-9][a-z0-9-]*$')]
     [string]$Name,
 
-    [string]$BaseTag = "loop-v3.5-core"
+    [string]$BaseTag = "loop-v4.0-core"
 )
 
 $ErrorActionPreference = "Stop"
@@ -32,8 +32,8 @@ if ($branchExists) {
 git checkout -b $branch $BaseTag
 
 Write-Host ""
-Write-Host "Clean-slate Loop v3.5 experiment branch created: $branch (from $BaseTag)" -ForegroundColor Green
+Write-Host "Clean-slate Loop v4.0 experiment branch created: $branch (from $BaseTag)" -ForegroundColor Green
 Write-Host "Workflow:" -ForegroundColor Cyan
-Write-Host "  1. Run the 5-stage Loop v3.5 on this disposable branch."
+Write-Host "  1. Run the Loop v4.0 pipeline on this disposable branch."
 Write-Host "  2. Cherry-pick improvements to docs/, .agents/skills/, verify.ps1, web/tests/ back onto 'main'."
 Write-Host "  3. Discard/reset freely: git checkout main && git branch -D $branch"

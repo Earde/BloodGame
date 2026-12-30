@@ -1,4 +1,4 @@
-# BloodGame — Stylized PBR Shader & Rendering Cookbook (Loop v3.5)
+# BloodGame — Stylized PBR Shader & Rendering Cookbook (Loop v4.0)
 
 > Practical WebGL2 + Three.js `0.175` + `pmndrs/postprocessing` + `n8ao` + `CSM` recipes for BloodGame's **dumb projector** (`web/src/`). Zero gameplay or physics logic may live in TypeScript or GLSL — shaders read flat instance/telemetry data from Blood (`sim/`) and local projection time/uniforms only.
 
@@ -34,7 +34,7 @@ Cell-based hash noise (`floor()` / `fract(sin(dot(...)))`) causes severe polygon
 
 ## 2. Measured PBR Dielectric & Metal Reference Table
 
-All dielectrics keep base albedo inside **sRGB `50–200`** (never pure `#000` black or `#FFF` white) so golden-hour sun highlights and cobalt shadow fill remain readable.
+All dielectrics keep base albedo inside **sRGB `50–205`** (canonical per-feature slices live in `assets/material-palette.json`, targeting `256 px/m` texel density — never pure `#000` black or `#FFF` white) so golden-hour sun highlights and cobalt shadow fill remain readable.
 
 | Surface | Type | sRGB Albedo Guideline | `metalness` | `roughness` | Extra Material Notes |
 | --- | --- | --- | --- | --- | --- |
@@ -46,12 +46,12 @@ All dielectrics keep base albedo inside **sRGB `50–200`** (never pure `#000` b
 | Chrome / trim / exhaust | Metal | `220–240` | `1.0` | `0.06–0.15` | Mirror-like reflection of sky/sun/horizon |
 | Wood (unfinished / bench) | Dielectric | `95–155` | `0.0` | `0.60–0.80` | Grain normal map (`Non-Color`) |
 | Wood (varnished / lacquered) | Dielectric coat | `90–145` | `0.0` | `0.20` (base) | `clearcoat: 0.8–1.0`, `clearcoatRoughness: 0.08–0.12` |
-| Coastal stucco / plaster | Dielectric | `155–200` | `0.0` | `0.80–0.92` | High roughness, warm sunset bounce |
+| Coastal stucco / plaster | Dielectric | `155–205` | `0.0` | `0.80–0.92` | High roughness, warm sunset bounce |
 
 ### 2.1 Packed ORM Scalar Guard & Linear AOV Rule
 
 - **Packed ORM scalar guard:** When a loaded GLB material already carries a `roughnessMap` or `metalnessMap`, keep scalar overrides at **`roughness = 1.0`, `metalness = 1.0`, and `color = '#ffffff'`** so TypeScript never double-multiplies packed ORM channels into overly glossy/dark plastic.
-- **Linear roughness AOV encoding:** `ROUGHNESS_AOV_FRAG` encodes `pow(max(vec3(rough, metal, 0.18), 0.0001), vec3(2.2))` and `setRenderMode()` disables `bloomEffect` for `clay`, `normal`, and `roughness` passes so diagnostic AOV sheets separate glass, alloy, tar cracks, and stucco cleanly.
+- **Linear roughness & AOV suite (`web/src/engine/aov-modes.ts`):** Supports **`beauty`, `clay`, `value`, `roughness`, `normal`, `albedo`, `ao`**. `ROUGHNESS_AOV_FRAG` encodes `pow(max(vec3(rough, metal, 0.18), 0.0001), vec3(2.2))` and `setRenderMode()` disables `bloomEffect` for non-beauty diagnostic passes so AOV sheets separate glass, alloy, tar cracks, and stucco cleanly (target `roughnessAov.stdDev >= 0.12`).
 
 ---
 
@@ -89,9 +89,22 @@ Rules inside `chainOnBeforeCompile`:
 
 ---
 
-## 4. World-Space Macro-Variation & Surface Weathering
+## 4. Loop v4.0 Engine Surface Patches, Atmosphere, Water, Decals & Local Lights
 
-Break tiling repetition on roads, sidewalks, plazas, and stucco walls using world-space position (`vWorldPos`) — cheap ALU, zero extra texture samples when driven by the procedural VFX atlas noise channel or analytic hash/value noise:
+Reuse these engine modules (`web/src/engine/`) instead of re-authoring ad-hoc shader snippets inside slices:
+
+| Module | Exported Helpers | Purpose |
+| --- | --- | --- |
+| `web/src/engine/aov-modes.ts` | `beauty / clay / value / roughness / normal / albedo / ao` | Unified diagnostic AOV mode switching for LookDev & 8-tile live-pipeline turntables. |
+| `web/src/engine/atmosphere.ts` | Analytical exponential height fog + Mie sun-inscatter | Warm directional horizon glow + crisp foreground contrast + aerial perspective separation. |
+| `web/src/engine/surface-patches.ts` | `applyVertexAoWearPatch`, `applyWorldWeatheringPatch`, `applyWetAsphaltPatch`, `applyStylizedFoliagePatch`, `applyParallaxWindowPatch`, `applyWrapDiffusePatch` | Consumes Blender `COLOR_0` (`R=AO`, `G=curvature`, `B=height`) for edge wear/cavity darkening, world weathering, wet clearcoat puddles, backlit foliage, recessed interior parallax glazing, and soft wrap diffuse. |
+| `web/src/engine/water.ts` | `createStylizedWater` | Reusable Fresnel, multi-octave normal glint, and shoreline foam coastal water factory. |
+| `web/src/engine/decals.ts` | `createDecalPool`, `createContactShadowPool` | Pooled ground decals (skids, grime, marks) and per-entity contact shadow AO on all presets. |
+| `web/src/engine/local-lights.ts` | `createLocalLightManager`, `createGroundLightPool` | Budgeted night/interior local lights and ground-clamped light pools without exceeding draw-call/uniform caps. |
+
+### 4.1 World-Space Macro-Variation & Surface Weathering
+
+Break tiling repetition on roads, sidewalks, plazas, and stucco walls using `applyWorldWeatheringPatch` / world-space position (`vWorldPos`) — cheap ALU, zero extra texture samples when driven by the procedural VFX atlas noise channel or analytic hash/value noise:
 
 1. **Low-frequency warmth/albedo shift:** Sample smooth 2D noise at ~`0.02–0.06` cycles/m; modulate diffuse brightness `±6–10%` and gently tint warm/cool (sun-bleached concrete vs damp shade).
 2. **Roughness break-up:** Perturb `roughnessFactor` by `±0.08` (clamped inside `[0.04, 1.0]`) so low-angle golden-hour reflections shatter organically instead of forming a flat plastic sheen.
@@ -178,31 +191,31 @@ Keep water lightweight yet crisp at Vice Coast golden hour:
 
 ---
 
-## 8. Tiered Post-Processing & Shadow Stack
+## 8. Tiered Post-Processing & Shadow Stack (Loop v4.0)
 
-Sync with [`docs/PERFORMANCE_BUDGETS.md`](PERFORMANCE_BUDGETS.md) and `web/tests/perf-budgets.json` (all numeric caps unchanged):
+Sync with [`docs/PERFORMANCE_BUDGETS.md`](PERFORMANCE_BUDGETS.md) and `web/tests/perf-budgets.json` (all numeric caps unchanged). Use **unclamped PMREM** for crisp metallic/clearcoat sun glints and `createInteriorEnvTexture` inside enterable buildings so interior metals never reflect an outdoor sky dome:
 
 ```text
 EffectComposer (HalfFloatType, multisampling: 0)
   ├── RenderPass
-  ├── N8AOPostPass (halfRes: true, gammaCorrection: false)   [medium & high]
+  ├── N8AOPostPass (halfRes: true, gammaCorrection: false, cobalt-tinted)  [medium & high]
   └── EffectPass (camera, ...)
         ├── BloomEffect (mipmapBlur: true, luminanceThreshold >= 1.50)
-        ├── VignetteEffect                                   [high only]
-        ├── ToneMappingEffect (AGX / ACES_FILMIC)
-        ├── LUT3DEffect (32^3 Data3DTexture)                 [medium & high]
-        └── SMAAEffect                                       [medium & high]
+        ├── VignetteEffect                                                  [high only]
+        ├── ToneMappingEffect (AGX)
+        ├── LUT3DEffect (32^3 Data3DTexture)                                [medium & high]
+        └── SMAAEffect (sRGB-space)                                         [medium & high]
 ```
 
 | Preset | Shadows (`CSM`) | `N8AOPostPass` | Post-Processing & Grade |
 | --- | --- | --- | --- |
-| `low` | OFF (0 cascades; contact/blob shadow) | OFF | OFF — raw WebGL render + `ACESFilmicToneMapping` |
-| `medium` (default) | 2-cascade `CSM` (`1024×1024`) | `halfRes: true`, `gammaCorrection: false` | `HalfFloatType` `EffectComposer` + `Bloom` + `ToneMapping` + `LUT3D` + `SMAA` |
-| `high` | 3-cascade `CSM` (`2048×2048`) | `halfRes: true`, `gammaCorrection: false` | `HalfFloatType` `EffectComposer` + `Bloom` + `Vignette` + `ToneMapping` + `LUT3D` + `SMAA` |
+| `low` | OFF (0 cascades; `createContactShadowPool`) | OFF | OFF — raw WebGL render + `AgX` / `ACESFilmic` |
+| `medium` (default) | 2-cascade `CSM` (`1024×1024`) | `halfRes: true`, `gammaCorrection: false`, cobalt-tinted | `HalfFloatType` `EffectComposer` + `Bloom` + `AgX` + `LUT3D` + sRGB-space `SMAA` |
+| `high` | 3-cascade `CSM` (`2048×2048`) | `halfRes: true`, `gammaCorrection: false`, cobalt-tinted | `HalfFloatType` `EffectComposer` + `Bloom` + `Vignette` + `AgX` + `LUT3D` + sRGB-space `SMAA` |
 
 *Notes:*
-- Keep `multisampling: 0` on the `EffectComposer` when pairing with `N8AOPostPass` and let `SMAAEffect` inside the merged `EffectPass` handle anti-aliasing cleanly across WebGL2 drivers.
-- Set `gammaCorrection: false` on `N8AOPostPass` because `ToneMappingEffect` runs afterward in linear space.
+- Keep `multisampling: 0` on the `EffectComposer` when pairing with `N8AOPostPass` and let sRGB-space `SMAAEffect` inside the merged `EffectPass` handle anti-aliasing cleanly across WebGL2 drivers.
+- Set `gammaCorrection: false` on `N8AOPostPass` because `ToneMappingEffect (AGX)` runs afterward in linear space; tint AO softly toward cobalt so shadowed corners stay vibrant rather than muddy gray.
 - Bake the `32×32×32` `LUT3DEffect` `Data3DTexture` once at startup (trivial VRAM, zero per-frame allocs).
 
 ---

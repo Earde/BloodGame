@@ -270,13 +270,17 @@ function extToMime(filePath) {
 }
 
 /**
- * Computes image diversity, edge density, and luminance statistics on an offscreen canvas (max 320x180).
+ * Computes image diversity, edge density, and luminance statistics on an offscreen canvas (max 640x360).
  * @param {import('playwright').Browser} browser
- * @param {string} imgPath
+ * @param {string | Buffer} imgSource
  */
-export async function computeImageMetrics(browser, imgPath) {
-  assertLocal(fs.existsSync(imgPath), `Missing image for computeImageMetrics: ${imgPath}`)
-  const dataUrl = `data:${extToMime(imgPath)};base64,${fs.readFileSync(imgPath).toString('base64')}`
+export async function computeImageMetrics(browser, imgSource) {
+  const dataUrl = Buffer.isBuffer(imgSource)
+    ? `data:image/png;base64,${imgSource.toString('base64')}`
+    : (() => {
+        assertLocal(fs.existsSync(imgSource), `Missing image for computeImageMetrics: ${imgSource}`)
+        return `data:${extToMime(imgSource)};base64,${fs.readFileSync(imgSource).toString('base64')}`
+      })()
 
   const ctx = await browser.newContext({ viewport: { width: 640, height: 360 } })
   const page = await ctx.newPage()
@@ -290,7 +294,7 @@ export async function computeImageMetrics(browser, imgPath) {
         el.src = src
       })
 
-      const scale = Math.min(1, 320 / img.width, 180 / img.height)
+      const scale = Math.min(1, 640 / img.width, 360 / img.height)
       const w = Math.max(1, Math.round(img.width * scale))
       const h = Math.max(1, Math.round(img.height * scale))
       const canvas = document.createElement('canvas')
@@ -400,7 +404,7 @@ export async function computeRegionLightingMetrics(browser, imgSource, rectNorm)
         el.src = src
       })
 
-      const scale = Math.min(1, 320 / img.width, 180 / img.height)
+      const scale = Math.min(1, 640 / img.width, 360 / img.height)
       const w = Math.max(1, Math.round(img.width * scale))
       const h = Math.max(1, Math.round(img.height * scale))
       const canvas = document.createElement('canvas')
@@ -447,4 +451,10 @@ export async function computeRegionLightingMetrics(browser, imgSource, rectNorm)
   }
 }
 
-export { createAovContactSheet, createReferenceTriptychCompare } from './image-compare.mjs'
+export {
+  createAovContactSheet,
+  createReferenceTriptychCompare,
+  computeZoneHistogram,
+  computeRoughnessAovStats,
+  computeCalibrationSphereStats,
+} from './image-compare.mjs'

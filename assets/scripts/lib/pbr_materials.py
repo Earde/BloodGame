@@ -8,7 +8,12 @@ from collections.abc import Callable
 import bmesh
 import bpy
 
-from lib.blender_utils import TEX_DIR
+from lib.blender_utils import TEX_DIR, hex_to_linear
+
+try:
+    import numpy as np
+except ImportError:  # pragma: no cover - Blender 5.3 bundles numpy
+    np = None  # type: ignore[assignment]
 
 
 RGBA = tuple[float, float, float, float]
@@ -21,6 +26,28 @@ def ensure_node_tree(mat: bpy.types.Material) -> bpy.types.NodeTree:
     return mat.node_tree
 
 
+def wire_gltf_occlusion(nt: bpy.types.NodeTree, occ_socket: bpy.types.NodeSocket) -> bpy.types.Node:
+    """Attach a glTF Material Output node group with an Occlusion float input for ARM R export."""
+    ng_name = "glTF Material Output"
+    ng = bpy.data.node_groups.get(ng_name)
+    if ng is None:
+        ng = bpy.data.node_groups.new(ng_name, "ShaderNodeTree")
+    has_occ = any(
+        getattr(item, "in_out", None) == "INPUT" and getattr(item, "name", None) == "Occlusion"
+        for item in ng.interface.items_tree
+    )
+    if not has_occ:
+        ng.interface.new_socket(name="Occlusion", in_out="INPUT", socket_type="NodeSocketFloat")
+
+    gn = next((n for n in nt.nodes if n.type == "GROUP" and n.node_tree == ng), None)
+    if gn is None:
+        gn = nt.nodes.new("ShaderNodeGroup")
+        gn.name = ng_name
+        gn.node_tree = ng
+    nt.links.new(occ_socket, gn.inputs["Occlusion"])
+    return gn
+
+
 def make_pbr_mat(
     name: str,
     color: RGBA,
@@ -29,7 +56,10 @@ def make_pbr_mat(
     emission: RGBA | None = None,
     emission_strength: float = 0.0,
     coat_weight: float = 0.0,
-    coat_roughness: float = 0.03,
+    coat_roughness: float = 0.06,
+    ior: float | None = None,
+    specular_ior_level: float | None = None,
+    alpha: float | None = None,
 ) -> bpy.types.Material:
     mat = bpy.data.materials.new(name=name)
     nt = ensure_node_tree(mat)
@@ -39,9 +69,16 @@ def make_pbr_mat(
         out = nt.nodes.new("ShaderNodeOutputMaterial")
         bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
         nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
-    bsdf.inputs["Base Color"].default_value = color
+    bsdf.inputs["Base Color"].default_value = (color[0], color[1], color[2], 1.0)
     bsdf.inputs["Roughness"].default_value = roughness
     bsdf.inputs["Metallic"].default_value = metallic
+    resolved_alpha = alpha if alpha is not None else color[3]
+    if "Alpha" in bsdf.inputs and resolved_alpha < 0.999:
+        bsdf.inputs["Alpha"].default_value = resolved_alpha
+    if ior is not None and "IOR" in bsdf.inputs:
+        bsdf.inputs["IOR"].default_value = ior
+    if specular_ior_level is not None and "Specular IOR Level" in bsdf.inputs:
+        bsdf.inputs["Specular IOR Level"].default_value = specular_ior_level
     if coat_weight > 0.0 and "Coat Weight" in bsdf.inputs:
         bsdf.inputs["Coat Weight"].default_value = coat_weight
         bsdf.inputs["Coat Roughness"].default_value = coat_roughness
@@ -72,10 +109,10 @@ def make_satin_alloy_mat(
 def make_clearcoat_paint_mat(
     name: str,
     color: RGBA,
-    roughness: float = 0.20,
-    metallic: float = 0.32,
-    coat_weight: float = 0.0,
-    coat_roughness: float = 0.03,
+    roughness: float = 0.18,
+    metallic: float = 0.30,
+    coat_weight: float = 1.0,
+    coat_roughness: float = 0.06,
 ) -> bpy.types.Material:
     return make_pbr_mat(
         name,
@@ -107,11 +144,23 @@ def make_emissive_mat(
 
 def make_tinted_glass_mat(
     name: str,
-    color: RGBA,
-    roughness: float = 0.04,
-    metallic: float = 0.28,
+    color: RGBA | None = None,
+    roughness: float = 0.06,
+    metallic: float = 0.0,
+    ior: float = 1.52,
+    alpha: float = 0.86,
+    specular_ior_level: float = 0.75,
 ) -> bpy.types.Material:
-    return make_pbr_mat(name, color, roughness, metallic)
+    tint = color if color is not None else hex_to_linear("#141e2a")
+    return make_pbr_mat(
+        name,
+        tint,
+        roughness,
+        metallic,
+        ior=ior,
+        specular_ior_level=specular_ior_level,
+        alpha=alpha,
+    )
 
 
 def make_textured_pbr_mat(
@@ -149,6 +198,7 @@ def make_textured_pbr_mat(
     nt.links.new(mapping.outputs["Vector"], arm_node.inputs["Vector"])
     sep = nt.nodes.new("ShaderNodeSeparateColor")
     nt.links.new(arm_node.outputs["Color"], sep.inputs["Color"])
+    wire_gltf_occlusion(nt, sep.outputs["Red"])
     nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
     nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
 
@@ -165,33 +215,63 @@ def make_textured_pbr_mat(
     return mat
 
 
+def _tileable_octave_np(h: int, w: int, freq_y: int, freq_x: int, seed: int):
+    """Smooth tileable bilinear/cosine value noise octave in [-0.5, 0.5] using numpy."""
+    rng = np.random.default_rng(seed)
+    grid = rng.random((freq_y, freq_x), dtype=np.float32) - 0.5
+    ys = np.linspace(0.0, float(freq_y), h, endpoint=False, dtype=np.float32)
+    xs = np.linspace(0.0, float(freq_x), w, endpoint=False, dtype=np.float32)
+    yi = np.floor(ys).astype(np.int32)
+    xi = np.floor(xs).astype(np.int32)
+    fy = ys - yi
+    fx = xs - xi
+    sy = (0.5 - 0.5 * np.cos(fy * math.pi))[:, None]
+    sx = (0.5 - 0.5 * np.cos(fx * math.pi))[None, :]
+    y0 = yi[:, None] % freq_y
+    y1 = (yi[:, None] + 1) % freq_y
+    x0 = xi[None, :] % freq_x
+    x1 = (xi[None, :] + 1) % freq_x
+    top = grid[y0, x0] * (1.0 - sx) + grid[y0, x1] * sx
+    bot = grid[y1, x0] * (1.0 - sx) + grid[y1, x1] * sx
+    return top * (1.0 - sy) + bot * sy
+
+
+def _tileable_fbm(h: int, w: int, base_freq: int = 8, octaves: int = 4, seed: int = 1337):
+    """Multi-octave tileable smooth value noise in roughly [-0.5, 0.5] with zero pixel shimmer."""
+    if np is None:
+        return None
+    acc = np.zeros((h, w), dtype=np.float32)
+    amp, norm = 1.0, 0.0
+    for oct_i in range(octaves):
+        f = max(2, min(min(h, w) // 2, base_freq * (2 ** oct_i)))
+        acc += _tileable_octave_np(h, w, f, f, seed + oct_i * 97) * amp
+        norm += amp
+        amp *= 0.5
+    return acc / max(1e-6, norm)
+
+
 def _enhance_stucco_maps(nor_img: bpy.types.Image, arm_img: bpy.types.Image) -> None:
-    """Amplify real plaster normal relief and roughness mottling without repeating grids."""
+    """Amplify real plaster normal relief and roughness mottling with smooth tileable fBM."""
     w, h = nor_img.size[0], nor_img.size[1]
-    if w > 0 and h > 0:
-        px = list(nor_img.pixels)
-        for y in range(h):
-            row = y * w * 4
-            for x in range(w):
-                i = row + x * 4
-                n = ((x * 374761393 + y * 668265263) ^ ((x * y) * 1274126177)) & 0xFFFF
-                gr = (n / 65535.0 - 0.5) * 0.045
-                px[i] = max(0.0, min(1.0, 0.5 + (px[i] - 0.5) * 3.6 + gr))
-                px[i + 1] = max(0.0, min(1.0, 0.5 + (px[i + 1] - 0.5) * 3.6 - gr * 0.7))
-        nor_img.pixels[:] = px
+    if w > 0 and h > 0 and np is not None:
+        fbm_x = _tileable_fbm(h, w, base_freq=8, octaves=4, seed=41)
+        fbm_y = _tileable_fbm(h, w, base_freq=8, octaves=4, seed=173)
+        arr = np.empty(w * h * 4, dtype=np.float32)
+        nor_img.pixels.foreach_get(arr)
+        rgba = arr.reshape((h, w, 4))
+        rgba[:, :, 0] = np.clip(0.5 + (rgba[:, :, 0] - 0.5) * 3.0 + fbm_x * 0.08, 0.0, 1.0)
+        rgba[:, :, 1] = np.clip(0.5 + (rgba[:, :, 1] - 0.5) * 3.0 + fbm_y * 0.08, 0.0, 1.0)
+        nor_img.pixels.foreach_set(arr)
         nor_img.update()
         nor_img.pack()
     aw, ah = arm_img.size[0], arm_img.size[1]
-    if aw > 0 and ah > 0:
-        apx = list(arm_img.pixels)
-        for y in range(ah):
-            row = y * aw * 4
-            for x in range(aw):
-                i = row + x * 4
-                n = ((x * 1597334677 + y * 3812015801) >> 16) & 0xFFFF
-                gr = (n / 65535.0 - 0.5) * 0.08
-                apx[i + 1] = max(0.70, min(0.96, 0.85 + (apx[i + 1] - 0.72) * 2.2 + gr))
-        arm_img.pixels[:] = apx
+    if aw > 0 and ah > 0 and np is not None:
+        fbm_r = _tileable_fbm(ah, aw, base_freq=6, octaves=4, seed=293)
+        aarr = np.empty(aw * ah * 4, dtype=np.float32)
+        arm_img.pixels.foreach_get(aarr)
+        argba = aarr.reshape((ah, aw, 4))
+        argba[:, :, 1] = np.clip(0.84 + (argba[:, :, 1] - 0.72) * 1.8 + fbm_r * 0.14, 0.72, 0.94)
+        arm_img.pixels.foreach_set(aarr)
         arm_img.update()
         arm_img.pack()
 
@@ -237,6 +317,7 @@ def make_stucco_material(
         nt.links.new(tc.outputs["UV"], arm_n.inputs["Vector"])
         sep = nt.nodes.new("ShaderNodeSeparateColor")
         nt.links.new(arm_n.outputs["Color"], sep.inputs["Color"])
+        wire_gltf_occlusion(nt, sep.outputs["Red"])
         nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
 
         nor_n = nt.nodes.new("ShaderNodeTexImage")
