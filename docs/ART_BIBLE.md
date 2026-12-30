@@ -1,0 +1,73 @@
+# BloodGame — Art Bible ("Vice Coast Golden Hour")
+
+> **Single visual truth** for all agents, asset pipelines, shaders, lighting setups, HUD/UI, and fresh-context Visual Director Critics.
+
+## 0. Approved Top-1% Visual Reference Bar (`docs/references/`)
+
+These 3 user-approved renders are the **non-negotiable visual benchmark** every game screenshot and Critic review is graded directly against:
+
+1. **[ref-01-hero-3quarter.jpg](references/ref-01-hero-3quarter.jpg)** — Hero front-3/4 benchmark: sculpted retro-modern coupe with glossy clearcoat paint reflecting the sunset sky, dark tinted reflective glass, detailed multi-spoke alloy rims, matte rubber tires flush on weathered asphalt with tar seams, warm LED headlights with tasteful selective bloom, curved concrete curb, tiled sidewalk, lush stylized palms, warm glowing streetlamps, bollards, and layered 3-story pastel Art Deco facades.
+2. **[ref-02-chase-action.jpg](references/ref-02-chase-action.jpg)** — Chase-cam multiplayer action benchmark: dynamic rear-3/4 framing behind crimson red & electric blue clearcoat sports coupes, glowing red LED taillights with selective bloom, drift tire smoke wisps & faint dark skid marks on weathered crosswalk asphalt, crisp long golden-hour shadows with cool cobalt fill, coastal horizon/ocean feel, streetlamps, bollards, and lively Art Deco storefronts.
+3. **[ref-03-street-overview.jpg](references/ref-03-street-overview.jpg)** — Elevated intersection & street-dressing benchmark: wide two-lane weathered boulevard with crosswalks and lane dashes, tiled sidewalks packed with street furniture (traffic signals, planters, benches, fire hydrants, streetlamps, bollards), 3-to-5 story pastel coral/cream/terracotta/teal Art Deco buildings with striped awnings, recessed windows, balconies, rooftop parapets/AC/water towers, and neon signage breaking the skyline.
+
+> **Anti-Slop Rule:** Any hero car, character, palm tree, or building that looks visibly closer to blocky programmer art than these 3 references **fails automatically** — even if it runs at 60 FPS and passes unit tests.
+
+## 1. Aesthetic Target: Stylized PBR
+
+**Reference Pillars:** *GTA Vice City / Sunset Overdrive / Fortnite* — bold, readable, chamfered silhouettes paired with genuine physically based rendering (PBR) material contrast, warm golden-hour sunlight, rich cool shadow fill, prefiltered PMREM environment reflections, and disciplined selective HDR bloom.
+
+- **Never** realistic photo-slop (noisy, muddy, unreadable silhouettes at driving speed).
+- **Never** flat untextured toy-blocks (uniform Lambert/Standard solid boxes with zero edge catch, zero roughness contrast, and empty flat streets).
+- **Always** bold primary/secondary shapes, crisp chamfered bevels that catch golden specular rim light, clear foreground-vs-background value separation, and lively street dressing.
+
+## 2. Lighting & Atmosphere
+
+| Element | Target Value | Notes |
+| --- | --- | --- |
+| **Key Sunlight** | `#ffd29d` – `#ffb86c`, intensity `2.4–3.2` | Low-to-mid golden-hour elevation (~28°–38°) casting long directional shadows that sculpt buildings and vehicles. |
+| **Sky / Shadow Fill (Hemisphere)** | Sky `#7bb6f0` / Ground `#6e6058`, intensity `0.9–1.3` | Cool cobalt/sky fill keeps shadowed wheels, tires, and building recesses crisp and colorful — never crushed black. |
+| **Rim / Bounce Fill** | `#4d6b99` (or soft `#7ea6d8`), intensity `0.45–0.7` | Subtle opposing fill separates dark silhouettes and car windshields from asphalt. |
+| **Coastal Sky Gradient** | Zenith `#3b82d6` → Mid `#6faae0` → Horizon `#ff9a76` | Baked into sky dome shader and fed through `PMREMGenerator` for authentic golden-to-cobalt reflections on cars and windows. |
+| **Atmospheric Fog** | Warm coastal haze `#f0b99e`–`#c7d4e6` (linear/exp2) | Starts well past hero distance (e.g. `75m–240m`), adds aerial perspective depth without washing out foreground contrast. |
+| **Tone Mapping** | `ACESFilmicToneMapping`, exposure `~1.0–1.15` | Clean highlight rolloff; warm sun glints never clip harshly. |
+| **Selective HDR Bloom** | `luminanceThreshold > 1.0` (`1.05–1.25`), `mipmapBlur: true`, `intensity: 0.35–0.65` | Strictly hits true HDR emissives (taillights, headlights, streetlamp bulbs, neon signs) and strong sun specular glints — **never** the whole road, sky, or HUD. |
+
+## 3. Color & PBR Material Contrast Table
+
+| Surface | Base Color / Palette (sRGB) | Roughness | Metalness | Extra PBR / Notes |
+| --- | --- | --- | --- | --- |
+| **Road / Weathered Asphalt** | `#2c313b` – `#3a404c` (macro variation) | `0.78–0.92` | `0.00–0.05` | Tiled albedo/roughness/normal variation or subtle wear patches + tar seams + lane wear tracks; matte enough to contrast with clearcoat cars. |
+| **Lane Markings / Crosswalks** | Sun-faded Yellow `#e5b94c` / Chalk `#d9dde3` | `0.72–0.85` | `0.00` | Slightly worn, matte paint; flush just above road (`+0.01–0.02m`) with zero z-fighting. |
+| **Concrete Curbs & Sidewalks** | `#b8b2a6` – `#cec7b9` | `0.82–0.95` | `0.00` | Expansion joints/tile grid, curb bevel edge, subtle contact darkening near walls/base. |
+| **Sunlit Stucco / Facades** | Cream `#eadcc4`, Coral `#e38c76`, Terracotta `#c96f53`, Coastal Teal `#4b9e9a`, Sandstone `#d6b88e` | `0.78–0.92` | `0.00` | Matte warm walls bounce golden light; never flat mid-gray cubes. |
+| **Car Body Clearcoat** | Player/hero saturated colors (Host Red `#e02f36`, Client Blue `#2979e6`, Sunset Yellow `#f2b632`, Mint `#2ec4a9`) | `0.16–0.28` | `0.25–0.55` | `clearcoat: 1.0`, `clearcoatRoughness: 0.06–0.12` (where supported / high & medium) for crisp sky/sun reflections. |
+| **Tinted Auto Glass** | `#1c2b3a` – `#24394d` | `0.05–0.12` | `0.15–0.35` | Strong Fresnel/PMREM reflection; never pure `#000000` matte hole. |
+| **Chrome / Brushed Trim / Rims** | `#cfd6de` / `#9aa3ad` | `0.15–0.35` | `0.85–1.00` | Needs PMREM IBL to read properly as bright metal, never black plastic. |
+| **Matte Rubber Tires** | `#23262b` – `#2d3138` | `0.85–0.96` | `0.00` | Clearly matte next to glossy rims/clearcoat body; tires must sit flush on `y = 0.0`. |
+| **Foliage / Palm Fronds** | `#3e7d47` – `#5c9c4e` (sunlit tips `#7fb052`) | `0.58–0.78` | `0.00` | Stylized clustered silhouettes, gentle sway, warm backlit hue shift where feasible. |
+| **Emissive Lights / Neon** | Headlights `#fff6df`, Taillights `#ff2b2b`, Streetlamps `#ffcf86`, Neon `#ff55b8` / `#3ef0e8` | — | — | HDR emissive intensity `> 1.2` (`toneMapped: false` or `emissiveIntensity: 1.5–4.0`) to drive selective bloom cleanly. |
+
+## 4. Architectural & Street Dressing Rules
+
+- **Zero flat untextured gray boxes:** Every building must read as architecture from 3 layers:
+  1. **Ground floor:** Storefront overhang/awning, recessed glass/doorway, signage band, subtle base plinth.
+  2. **Mid body:** Recessed window frames/sills, balcony ledges or pilasters, color-blocked cornice trim.
+  3. **Rooftop:** Parapet lip, rooftop AC units, water tower, antenna, or stylized billboard/neon sign so silhouettes break against the sky.
+- **Lively street dressing:** Rounded or chamfered curbs, crosswalk stripes, palms/planters, bollards, benches, glowing streetlights, trash bins, traffic/street signs, fire hydrants, or parked props.
+- **Readable visual hierarchy:** High-contrast vehicles and interactable props pop against lower-frequency, slightly warmer/desaturated road and building backgrounds.
+- **Chamfered edges:** Hero meshes and prominent props use beveled/chamfered edges (`0.02–0.08m`) so golden sunlight catches crisp edge highlights.
+
+## 5. "Anti-Slop" Visual Red Flags (Auto-Fail / Heavy Penalty)
+
+Any of the following is unacceptable and must be rejected by the Visual Director Critic:
+
+1. **Flat uniform colors / gray-box buildings** with no windows, trim, awnings, or material variation.
+2. **Ungrounded / floating or sunken geometry** (tires floating above or sunk into road `y = 0.0`, buildings/poles hovering, cars clipping into curbs/sidewalks).
+3. **Crushed black shadows or muddy tint** where tires, dark trims, or building shadows lose readable shape.
+4. **Blown-out full-screen bloom** washing out sky, road, buildings, or HUD text.
+5. **Missing material separation** (rubber tires look as glossy as car paint, chrome reads as flat black, glass reads as an opaque hole).
+6. **Dead / empty corridors** with long stretches of bare asphalt and zero street props, landmarks, or vertical silhouette breaks.
+7. **Z-fighting / flickering decals** (lane lines or shadows fighting with road plane).
+8. **Unreadable or cluttered HUD/UI** (low contrast text, overlapping debug walls obscuring the hero vehicle, cheap unstyled system text).
+9. **Heading / camera / control mismatch** (headlights on the wrong end, car sliding sideways unnaturally, camera clipping through walls or blocking the action).
+10. **Zero programmer-art / zero blind `bmesh` hero sculpting** (hero vehicles, characters, or organic foliage built by stacking raw boxes/cylinders in Python instead of using artist-made CC0 3D models + PBR textures & HDRIs).

@@ -1,0 +1,844 @@
+namespace sim
+
+/// Number of `f32` values packed per render instance:
+/// `[mesh_kind, px, py, pz, yaw, sx, sy, sz, r, g, b, flags]`
+pub const INSTANCE_STRIDE: u64 = 12u64
+
+/// Number of `f32` values packed in the camera & vehicle telemetry buffer:
+/// `[cam_x, cam_y, cam_z, target_x, target_y, target_z, car_x, car_y, car_z, car_yaw, car_speed, tick]`
+pub const TELEMETRY_FLOATS: u64 = 12u64
+
+/// Multiplayer snapshot wire format (`SNAPSHOT_FLOATS = 4 + 8 * 6 = 52`).
+pub const MAX_PLAYERS: u64 = 8u64
+pub const SNAPSHOT_MAGIC: f32 = 1337.0f32
+pub const SNAPSHOT_HEADER_FLOATS: u64 = 4u64
+pub const SNAPSHOT_PLAYER_FLOATS: u64 = 6u64
+pub const SNAPSHOT_FLOATS: u64 = 52u64
+pub const PLAYER_TELEMETRY_FLOATS: u64 = 6u64
+
+/// Pre-allocated float capacity for the reusable instance buffer (~341 instances).
+priv const INITIAL_INSTANCE_FLOATS: u64 = 4096u64
+
+/// Render mesh kind tags consumed by the Three.js projector.
+pub const MESH_BOX: f32 = 0.0f32
+pub const MESH_WHEEL: f32 = 1.0f32
+pub const MESH_CAR: f32 = 2.0f32
+
+/// Instance material flags.
+pub const FLAG_NONE: f32 = 0.0f32
+pub const FLAG_EMISSIVE: f32 = 1.0f32
+pub const FLAG_SHINY: f32 = 2.0f32
+
+/// Input bitmask flags.
+pub const INPUT_THROTTLE: u32 = 1u32
+pub const INPUT_BRAKE: u32 = 2u32
+pub const INPUT_LEFT: u32 = 4u32
+pub const INPUT_RIGHT: u32 = 8u32
+
+/// Wheel radius in meters (exported for tests/specs; tires in sports_car.glb touch y = 0.0).
+pub const WHEEL_RADIUS: f32 = 0.38f32
+
+/// Minimum center-to-center distance between two cars during bump separation.
+pub const CAR_COLLISION_DIST: f32 = 2.4f32
+
+/// Per-player vehicle state and palette color.
+@derive(Copy)
+pub struct Player {
+    active: bool = false
+    x: f32 = 0.0f32
+    y: f32 = 0.0f32
+    z: f32 = 26.0f32
+    yaw: f32 = 0.0f32
+    speed: f32 = 0.0f32
+    input_bits: u32 = 0u32
+    color_r: f32 = 0.92f32
+    color_g: f32 = 0.2f32
+    color_b: f32 = 0.22f32
+}
+
+priv fn player_color(id: u32) -> (f32, f32, f32) {
+    if id == 0u32 {
+        (0.92f32, 0.2f32, 0.22f32) // Crimson red (Host)
+    } else if id == 1u32 {
+        (0.16f32, 0.5f32, 0.94f32) // Electric blue (Client 1)
+    } else if id == 2u32 {
+        (0.16f32, 0.78f32, 0.42f32) // Emerald
+    } else if id == 3u32 {
+        (0.95f32, 0.68f32, 0.14f32) // Amber
+    } else if id == 4u32 {
+        (0.62f32, 0.32f32, 0.92f32) // Violet
+    } else if id == 5u32 {
+        (0.12f32, 0.76f32, 0.82f32) // Cyan
+    } else if id == 6u32 {
+        (0.95f32, 0.45f32, 0.16f32) // Orange
+    } else {
+        (0.9f32, 0.26f32, 0.68f32) // Magenta
+    }
+}
+
+priv fn spawn_pos(id: u32) -> (f32, f32) {
+    if id == 0u32 {
+        (0.0f32, 26.0f32)
+    } else if id == 1u32 {
+        (3.2f32, 26.0f32)
+    } else if id == 2u32 {
+        (-3.2f32, 32.0f32)
+    } else if id == 3u32 {
+        (3.2f32, 32.0f32)
+    } else if id == 4u32 {
+        (-3.2f32, 38.0f32)
+    } else if id == 5u32 {
+        (3.2f32, 38.0f32)
+    } else if id == 6u32 {
+        (-3.2f32, 44.0f32)
+    } else {
+        (3.2f32, 44.0f32)
+    }
+}
+
+priv fn make_player(id: u32, active: bool) -> Player {
+    let (sx, sz) = spawn_pos(id)
+    let (cr, cg, cb) = player_color(id)
+    Player {
+        active: active,
+        x: sx,
+        y: 0.0f32,
+        z: sz,
+        yaw: 0.0f32,
+        speed: 0.0f32,
+        input_bits: 0u32,
+        color_r: cr,
+        color_g: cg,
+        color_b: cb,
+    }
+}
+
+/// Deterministic world state owning all player slots and the pre-allocated instance buffer.
+pub struct World {
+    seed: u32 = 42u32
+    tick: u64 = 0u64
+    local_player_id: u32 = 0u32
+    // Mirror of local player vehicle state for direct inspection and telemetry.
+    car_x: f32 = 0.0f32
+    car_y: f32 = 0.0f32
+    car_z: f32 = 26.0f32
+    car_yaw: f32 = 0.0f32
+    car_speed: f32 = 0.0f32
+    cam_x: f32 = 0.0f32
+    cam_y: f32 = 4.2f32
+    cam_z: f32 = 36.0f32
+    target_x: f32 = 0.0f32
+    target_y: f32 = 1.1f32
+    target_z: f32 = 23.0f32
+    players: [Player; 8] = [
+        Player { active: true, x: 0.0f32, y: 0.0f32, z: 26.0f32, yaw: 0.0f32, speed: 0.0f32, input_bits: 0u32, color_r: 0.92f32, color_g: 0.2f32, color_b: 0.22f32 },
+        Player { active: false, x: 3.2f32, y: 0.0f32, z: 26.0f32, yaw: 0.0f32, speed: 0.0f32, input_bits: 0u32, color_r: 0.16f32, color_g: 0.5f32, color_b: 0.94f32 },
+        Player { active: false, x: -3.2f32, y: 0.0f32, z: 32.0f32, yaw: 0.0f32, speed: 0.0f32, input_bits: 0u32, color_r: 0.16f32, color_g: 0.78f32, color_b: 0.42f32 },
+        Player { active: false, x: 3.2f32, y: 0.0f32, z: 32.0f32, yaw: 0.0f32, speed: 0.0f32, input_bits: 0u32, color_r: 0.95f32, color_g: 0.68f32, color_b: 0.14f32 },
+        Player { active: false, x: -3.2f32, y: 0.0f32, z: 38.0f32, yaw: 0.0f32, speed: 0.0f32, input_bits: 0u32, color_r: 0.62f32, color_g: 0.32f32, color_b: 0.92f32 },
+        Player { active: false, x: 3.2f32, y: 0.0f32, z: 38.0f32, yaw: 0.0f32, speed: 0.0f32, input_bits: 0u32, color_r: 0.12f32, color_g: 0.76f32, color_b: 0.82f32 },
+        Player { active: false, x: -3.2f32, y: 0.0f32, z: 44.0f32, yaw: 0.0f32, speed: 0.0f32, input_bits: 0u32, color_r: 0.95f32, color_g: 0.45f32, color_b: 0.16f32 },
+        Player { active: false, x: 3.2f32, y: 0.0f32, z: 44.0f32, yaw: 0.0f32, speed: 0.0f32, input_bits: 0u32, color_r: 0.9f32, color_g: 0.26f32, color_b: 0.68f32 },
+    ]
+    instances: Vec<f32> = []
+}
+
+/// Creates a fresh deterministic world with player 0 active and populates initial instances.
+pub fn World.new(seed: u32) -> World {
+    let w = World {
+        seed: seed,
+        tick: 0u64,
+        local_player_id: 0u32,
+        car_x: 0.0f32,
+        car_y: 0.0f32,
+        car_z: 26.0f32,
+        car_yaw: 0.0f32,
+        car_speed: 0.0f32,
+        cam_x: 0.0f32,
+        cam_y: 4.2f32,
+        cam_z: 36.0f32,
+        target_x: 0.0f32,
+        target_y: 1.1f32,
+        target_z: 23.0f32,
+        players: [
+            make_player(0u32, true),
+            make_player(1u32, false),
+            make_player(2u32, false),
+            make_player(3u32, false),
+            make_player(4u32, false),
+            make_player(5u32, false),
+            make_player(6u32, false),
+            make_player(7u32, false),
+        ],
+        instances: Vec.with_capacity<f32>(INITIAL_INSTANCE_FLOATS),
+    }
+    sync_local_car_mirror(mut w)
+    update_camera(mut w)
+    rebuild_instances(mut w)
+    w
+}
+
+/// Resets an existing world in place (preserving which player slots are active) without reallocating.
+pub fn World.reset(mut w: World, seed: u32) {
+    w.seed = seed
+    w.tick = 0u64
+    for i in 0u64..MAX_PLAYERS {
+        let was_active = if i == 0u64 { true } else { w.players[i].active }
+        w.players[i] = make_player(i.to_u32(), was_active)
+    }
+    sync_local_car_mirror(mut w)
+    update_camera(mut w)
+    rebuild_instances(mut w)
+}
+
+/// Activates and spawns `player_id` at its designated grid slot.
+pub fn spawn_player(mut w: World, player_id: u32) -> bool {
+    if player_id.to_u64() >= MAX_PLAYERS {
+        return false
+    }
+    let idx = player_id.to_u64()
+    w.players[idx] = make_player(player_id, true)
+    sync_local_car_mirror(mut w)
+    update_camera(mut w)
+    rebuild_instances(mut w)
+    true
+}
+
+/// Deactivates `player_id` (slot 0 remains valid if explicitly kept, or can be removed on leave).
+pub fn remove_player(mut w: World, player_id: u32) -> bool {
+    if player_id.to_u64() >= MAX_PLAYERS {
+        return false
+    }
+    let idx = player_id.to_u64()
+    let p = w.players[idx]
+    p.active = false
+    p.input_bits = 0u32
+    p.speed = 0.0f32
+    w.players[idx] = p
+    sync_local_car_mirror(mut w)
+    update_camera(mut w)
+    rebuild_instances(mut w)
+    true
+}
+
+/// Selects which player slot the local chase camera and telemetry follow.
+pub fn set_local_player(mut w: World, player_id: u32) -> bool {
+    if player_id.to_u64() >= MAX_PLAYERS {
+        return false
+    }
+    w.local_player_id = player_id
+    sync_local_car_mirror(mut w)
+    update_camera(mut w)
+    true
+}
+
+/// Updates queued input bits for a given player slot.
+pub fn set_player_input(mut w: World, player_id: u32, input_bits: u32) -> bool {
+    if player_id.to_u64() >= MAX_PLAYERS {
+        return false
+    }
+    let idx = player_id.to_u64()
+    let p = w.players[idx]
+    p.input_bits = input_bits
+    w.players[idx] = p
+    true
+}
+
+/// Returns the number of packed instances currently stored in `w.instances`.
+pub fn World.instance_count(w: World) -> u64 {
+    w.instances.len() / INSTANCE_STRIDE
+}
+
+/// Advances the local player input and steps the entire world by one fixed timestep.
+pub fn step_tick(mut w: World, input_bits: u32, dt_s: f32) {
+    let local_idx = w.local_player_id.to_u64()
+    if local_idx < MAX_PLAYERS {
+        let lp = w.players[local_idx]
+        lp.input_bits = input_bits
+        w.players[local_idx] = lp
+    }
+    step_world(mut w, dt_s)
+}
+
+/// Advances all active players using their queued inputs, resolves bump collisions, and rebuilds instances.
+pub fn step_world(mut w: World, dt_s: f32) {
+    let dt = clamp_f32(dt_s, 0.001f32, 0.1f32)
+    for i in 0u64..MAX_PLAYERS {
+        let p = w.players[i]
+        if p.active {
+            step_player(mut p, dt)
+            w.players[i] = p
+        }
+    }
+
+    resolve_car_collisions(mut w)
+
+    w.tick += 1u64
+    sync_local_car_mirror(mut w)
+    update_camera(mut w)
+    rebuild_instances(mut w)
+}
+
+priv fn step_player(mut p: Player, dt: f32) {
+    let throttle = (p.input_bits & INPUT_THROTTLE) != 0u32
+    let brake = (p.input_bits & INPUT_BRAKE) != 0u32
+    let left = (p.input_bits & INPUT_LEFT) != 0u32
+    let right = (p.input_bits & INPUT_RIGHT) != 0u32
+
+    let accel: f32 = 16.0f32
+    let reverse_accel: f32 = 10.0f32
+    let drag: f32 = 1.6f32
+    let max_speed: f32 = 34.0f32
+    let max_reverse: f32 = 12.0f32
+
+    if throttle {
+        p.speed += accel * dt
+    } else if brake {
+        if p.speed > 0.2f32 {
+            p.speed -= 24.0f32 * dt
+        } else {
+            p.speed -= reverse_accel * dt
+        }
+    } else {
+        let decel = drag * p.speed * dt
+        p.speed -= decel
+        if std.f32.abs(p.speed) < 0.04f32 {
+            p.speed = 0.0f32
+        }
+    }
+
+    p.speed = clamp_f32(p.speed, -max_reverse, max_speed)
+
+    // Speed-dependent steering: left turn increases yaw, turning heading from -Z toward -X.
+    let steer_input: f32 = if left && !right {
+        1.0f32
+    } else if right && !left {
+        -1.0f32
+    } else {
+        0.0f32
+    }
+
+    if std.f32.abs(p.speed) > 0.15f32 && steer_input != 0.0f32 {
+        let dir_sign: f32 = if p.speed >= 0.0f32 { 1.0f32 } else { -1.0f32 }
+        let speed_factor = clamp_f32(std.f32.abs(p.speed) / 8.0f32, 0.25f32, 1.0f32)
+        let turn_rate: f32 = 1.45f32
+        p.yaw += steer_input * dir_sign * speed_factor * turn_rate * dt
+    }
+
+    // Forward vector: yaw = 0 points along -Z.
+    // Right-handed Y-up rotation by +yaw around Y maps (0, 0, -1) -> (-sin(yaw), 0, -cos(yaw)).
+    let fwd_x = -std.f32.sin(p.yaw)
+    let fwd_z = -std.f32.cos(p.yaw)
+
+    p.x += fwd_x * p.speed * dt
+    p.z += fwd_z * p.speed * dt
+
+    // Keep car body (half-length ~2.25m) clear of raised sidewalks at x = +-7.0m.
+    let max_x: f32 = 4.6f32
+    if p.x > max_x {
+        p.x = max_x
+        p.speed *= 0.65f32
+    } else if p.x < -max_x {
+        p.x = -max_x
+        p.speed *= 0.65f32
+    }
+    p.z = clamp_f32(p.z, -52.0f32, 52.0f32)
+}
+
+priv fn resolve_car_collisions(mut w: World) {
+    let min_sq = CAR_COLLISION_DIST * CAR_COLLISION_DIST
+    for i in 0u64..MAX_PLAYERS {
+        let pi = w.players[i]
+        if !pi.active {
+            continue
+        }
+        let j: u64 = i + 1u64
+        while j < MAX_PLAYERS {
+            let pj = w.players[j]
+            if pj.active {
+                let dx = pj.x - pi.x
+                let dz = pj.z - pi.z
+                let dist_sq = dx * dx + dz * dz
+                if dist_sq < min_sq {
+                    let nx: f32 = 1.0f32
+                    let nz: f32 = 0.0f32
+                    let dist: f32 = 0.001f32
+                    if dist_sq > 0.000001f32 {
+                        dist = std.f32.sqrt(dist_sq)
+                        nx = dx / dist
+                        nz = dz / dist
+                    }
+                    let push = (CAR_COLLISION_DIST - dist) * 0.5f32
+                    pi.x = clamp_f32(pi.x - nx * push, -4.6f32, 4.6f32)
+                    pi.z = clamp_f32(pi.z - nz * push, -52.0f32, 52.0f32)
+                    pj.x = clamp_f32(pj.x + nx * push, -4.6f32, 4.6f32)
+                    pj.z = clamp_f32(pj.z + nz * push, -52.0f32, 52.0f32)
+                    // Slight bump damping.
+                    pi.speed *= 0.92f32
+                    pj.speed *= 0.92f32
+                    w.players[j] = pj
+                }
+            }
+            j += 1u64
+        }
+        w.players[i] = pi
+    }
+}
+
+priv fn sync_local_car_mirror(mut w: World) {
+    let idx = w.local_player_id.to_u64()
+    if idx < MAX_PLAYERS {
+        let p = w.players[idx]
+        w.car_x = p.x
+        w.car_y = p.y
+        w.car_z = p.z
+        w.car_yaw = p.yaw
+        w.car_speed = p.speed
+    }
+}
+
+priv fn update_camera(mut w: World) {
+    let fwd_x = -std.f32.sin(w.car_yaw)
+    let fwd_z = -std.f32.cos(w.car_yaw)
+
+    let dist: f32 = 9.5f32
+    let height: f32 = 3.8f32
+    let look_ahead: f32 = 3.2f32
+
+    w.cam_x = w.car_x - fwd_x * dist
+    w.cam_y = height
+    w.cam_z = w.car_z - fwd_z * dist
+
+    w.target_x = w.car_x + fwd_x * look_ahead
+    w.target_y = 1.05f32
+    w.target_z = w.car_z + fwd_z * look_ahead
+}
+
+priv fn clamp_f32(v: f32, lo: f32, hi: f32) -> f32 {
+    if v < lo {
+        lo
+    } else if v > hi {
+        hi
+    } else {
+        v
+    }
+}
+
+priv fn push_inst(
+    mut out: Vec<f32>,
+    kind: f32,
+    px: f32,
+    py: f32,
+    pz: f32,
+    yaw: f32,
+    sx: f32,
+    sy: f32,
+    sz: f32,
+    r: f32,
+    g: f32,
+    b: f32,
+    flags: f32,
+) {
+    out.push(kind)
+    out.push(px)
+    out.push(py)
+    out.push(pz)
+    out.push(yaw)
+    out.push(sx)
+    out.push(sy)
+    out.push(sz)
+    out.push(r)
+    out.push(g)
+    out.push(b)
+    out.push(flags)
+}
+
+/// Rebuilds the entire flat render buffer from world state without heap allocation.
+priv fn rebuild_instances(mut w: World) {
+    w.instances.clear()
+
+    // Asphalt road: 14m wide x 120m long, top surface exactly at y = 0.0.
+    push_inst(mut w.instances, MESH_BOX, 0.0f32, -0.25f32, 0.0f32, 0.0f32, 14.0f32, 0.5f32, 120.0f32, 0.34f32, 0.36f32, 0.39f32, FLAG_NONE)
+
+    // Wide ground plane beneath sidewalks and buildings so the horizon feels grounded.
+    push_inst(mut w.instances, MESH_BOX, 0.0f32, -0.35f32, 0.0f32, 0.0f32, 180.0f32, 0.5f32, 220.0f32, 0.36f32, 0.43f32, 0.33f32, FLAG_NONE)
+
+    // Dashed yellow center line markings painted flush above y = 0.0 to avoid z-fighting.
+    for i in 0u64..12u64 {
+        let z = -55.0f32 + i.to_f32() * 10.0f32
+        push_inst(mut w.instances, MESH_BOX, 0.0f32, 0.007f32, z, 0.0f32, 0.22f32, 0.014f32, 4.4f32, 0.96f32, 0.78f32, 0.18f32, FLAG_NONE)
+    }
+
+    // Road edge solid white lines.
+    push_inst(mut w.instances, MESH_BOX, -6.5f32, 0.007f32, 0.0f32, 0.0f32, 0.16f32, 0.014f32, 120.0f32, 0.88f32, 0.88f32, 0.86f32, FLAG_NONE)
+    push_inst(mut w.instances, MESH_BOX, 6.5f32, 0.007f32, 0.0f32, 0.0f32, 0.16f32, 0.014f32, 120.0f32, 0.88f32, 0.88f32, 0.86f32, FLAG_NONE)
+
+    // Left and right raised concrete sidewalks (top surface at y = 0.22m).
+    push_inst(mut w.instances, MESH_BOX, -9.5f32, 0.11f32, 0.0f32, 0.0f32, 5.0f32, 0.22f32, 120.0f32, 0.68f32, 0.69f32, 0.66f32, FLAG_NONE)
+    push_inst(mut w.instances, MESH_BOX, 9.5f32, 0.11f32, 0.0f32, 0.0f32, 5.0f32, 0.22f32, 120.0f32, 0.68f32, 0.69f32, 0.66f32, FLAG_NONE)
+
+    // Stylized city buildings flanking both sides of the street.
+    emit_building_row(mut w.instances, -18.5f32, w.seed)
+    emit_building_row(mut w.instances, 18.5f32, w.seed + 17u32)
+
+    // Streetlamps along both sidewalks.
+    for i in 0u64..5u64 {
+        let z = -40.0f32 + i.to_f32() * 20.0f32
+        emit_lamp(mut w.instances, -7.8f32, z, 1.0f32)
+        emit_lamp(mut w.instances, 7.8f32, z, -1.0f32)
+    }
+
+    // Emit every active player vehicle with its assigned palette color.
+    for i in 0u64..MAX_PLAYERS {
+        let p = w.players[i]
+        if p.active {
+            emit_car(mut w.instances, p.x, p.y, p.z, p.yaw, p.color_r, p.color_g, p.color_b)
+        }
+    }
+}
+
+priv fn emit_building_row(mut out: Vec<f32>, base_x: f32, seed: u32) {
+    for i in 0u64..8u64 {
+        let idx = i.to_u32()
+        let h_hash = ((idx * 37u32 + seed * 13u32) % 10u32).to_f32()
+        let height = 9.0f32 + h_hash * 1.9f32
+        let width = 10.5f32
+        let depth = 11.5f32
+        let z = -49.0f32 + i.to_f32() * 14.0f32
+
+        let c_idx = (idx + seed) % 4u32
+        let r: f32 = if c_idx == 0u32 { 0.72f32 } else if c_idx == 1u32 { 0.62f32 } else if c_idx == 2u32 { 0.52f32 } else { 0.76f32 }
+        let g: f32 = if c_idx == 0u32 { 0.68f32 } else if c_idx == 1u32 { 0.66f32 } else if c_idx == 2u32 { 0.57f32 } else { 0.64f32 }
+        let b: f32 = if c_idx == 0u32 { 0.62f32 } else if c_idx == 1u32 { 0.72f32 } else if c_idx == 2u32 { 0.66f32 } else { 0.56f32 }
+
+        push_inst(mut out, MESH_BOX, base_x, height * 0.5f32, z, 0.0f32, width, height, depth, r, g, b, FLAG_NONE)
+        // Subtle rooftop parapet cap for architectural silhouette.
+        push_inst(mut out, MESH_BOX, base_x, height + 0.35f32, z, 0.0f32, width + 0.4f32, 0.7f32, depth + 0.4f32, r * 0.72f32, g * 0.72f32, b * 0.72f32, FLAG_NONE)
+    }
+}
+
+priv fn emit_lamp(mut out: Vec<f32>, x: f32, z: f32, inward_dir: f32) {
+    // Pole resting on sidewalk top (y = 0.22m), height 6.0m.
+    push_inst(mut out, MESH_BOX, x, 3.22f32, z, 0.0f32, 0.16f32, 6.0f32, 0.16f32, 0.24f32, 0.26f32, 0.29f32, FLAG_NONE)
+    // Arm extending over road.
+    let arm_x = x + inward_dir * 0.9f32
+    push_inst(mut out, MESH_BOX, arm_x, 6.14f32, z, 0.0f32, 1.9f32, 0.12f32, 0.14f32, 0.24f32, 0.26f32, 0.29f32, FLAG_NONE)
+    // Glowing luminaire head.
+    let head_x = x + inward_dir * 1.75f32
+    push_inst(mut out, MESH_BOX, head_x, 6.02f32, z, 0.0f32, 0.5f32, 0.14f32, 0.3f32, 1.0f32, 0.92f32, 0.72f32, FLAG_EMISSIVE)
+}
+
+priv fn emit_car(mut out: Vec<f32>, cx: f32, cy: f32, cz: f32, yaw: f32, body_r: f32, body_g: f32, body_b: f32) {
+    // Emit a single instanced GLB sports car record; tires in sports_car.glb sit flush at y = 0.0.
+    push_inst(mut out, MESH_CAR, cx, cy, cz, yaw, 1.0f32, 1.0f32, 1.0f32, body_r, body_g, body_b, FLAG_SHINY)
+}
+
+/// Writes the 12-float telemetry array into `out`.
+pub fn write_telemetry(w: World, mut out: [f32]) -> u32 {
+    if out.len() < TELEMETRY_FLOATS {
+        return 0u32
+    }
+    out[0] = w.cam_x
+    out[1] = w.cam_y
+    out[2] = w.cam_z
+    out[3] = w.target_x
+    out[4] = w.target_y
+    out[5] = w.target_z
+    out[6] = w.car_x
+    out[7] = w.car_y
+    out[8] = w.car_z
+    out[9] = w.car_yaw
+    out[10] = w.car_speed
+    out[11] = w.tick.to_f32()
+    TELEMETRY_FLOATS.to_u32()
+}
+
+/// Writes one player's 6-float telemetry: `[active, x, y, z, yaw, speed]`.
+pub fn write_player_telemetry(w: World, player_id: u32, mut out: [f32]) -> u32 {
+    if player_id.to_u64() >= MAX_PLAYERS || out.len() < PLAYER_TELEMETRY_FLOATS {
+        return 0u32
+    }
+    let p = w.players[player_id.to_u64()]
+    out[0] = if p.active { 1.0f32 } else { 0.0f32 }
+    out[1] = p.x
+    out[2] = p.y
+    out[3] = p.z
+    out[4] = p.yaw
+    out[5] = p.speed
+    PLAYER_TELEMETRY_FLOATS.to_u32()
+}
+
+/// Serializes the authoritative world snapshot (52 floats) into `out`.
+pub fn write_snapshot(w: World, mut out: [f32]) -> u32 {
+    if out.len() < SNAPSHOT_FLOATS {
+        return 0u32
+    }
+    let active_mask: u32 = 0u32
+    for i in 0u64..MAX_PLAYERS {
+        if w.players[i].active {
+            active_mask |= (1u32 << i.to_u32())
+        }
+    }
+    out[0] = SNAPSHOT_MAGIC
+    out[1] = w.tick.to_f32()
+    out[2] = active_mask.to_f32()
+    out[3] = MAX_PLAYERS.to_f32()
+
+    for i in 0u64..MAX_PLAYERS {
+        let p = w.players[i]
+        let base = SNAPSHOT_HEADER_FLOATS + i * SNAPSHOT_PLAYER_FLOATS
+        out[base + 0u64] = if p.active { 1.0f32 } else { 0.0f32 }
+        out[base + 1u64] = p.x
+        out[base + 2u64] = p.y
+        out[base + 3u64] = p.z
+        out[base + 4u64] = p.yaw
+        out[base + 5u64] = p.speed
+    }
+    SNAPSHOT_FLOATS.to_u32()
+}
+
+/// Applies a binary snapshot from the Host. Rejects malformed or stale packets (`snap_tick < w.tick`, except `0`).
+pub fn apply_snapshot(mut w: World, data: [f32]) -> u32 {
+    if data.len() < SNAPSHOT_FLOATS {
+        return 0u32
+    }
+    if data[0] != SNAPSHOT_MAGIC {
+        return 0u32
+    }
+    let tick_f = data[1]
+    if tick_f < 0.0f32 {
+        return 0u32
+    }
+    let snap_tick = tick_f.to_u64()
+    if snap_tick != 0u64 && snap_tick < w.tick {
+        return 0u32
+    }
+
+    for i in 0u64..MAX_PLAYERS {
+        let base = SNAPSHOT_HEADER_FLOATS + i * SNAPSHOT_PLAYER_FLOATS
+        let p = w.players[i]
+        p.active = data[base + 0u64] > 0.5f32
+        p.x = data[base + 1u64]
+        p.y = data[base + 2u64]
+        p.z = data[base + 3u64]
+        p.yaw = data[base + 4u64]
+        p.speed = data[base + 5u64]
+        w.players[i] = p
+    }
+    w.tick = snap_tick
+    sync_local_car_mirror(mut w)
+    update_camera(mut w)
+    rebuild_instances(mut w)
+    1u32
+}
+
+/// Copies the flat instance buffer into `out`, returning the number of instances copied.
+pub fn write_instances(w: World, mut out: [f32]) -> u32 {
+    let total = w.instances.len()
+    if out.len() < total {
+        return 0u32
+    }
+    if total > 0u64 {
+        let _ = std.slice.copy_from<f32>(mut out, w.instances.view_of())
+    }
+    (total / INSTANCE_STRIDE).to_u32()
+}
+
+// ── WASM C ABI exports ────────────────────────────────────────────────────────────────────────
+
+@export("sim_create")
+pub fn sim_create(seed: u32) -> u64 {
+    let w = World.new(seed)
+    match std.hot.try_box_new<World>(move w) {
+        .Ok(h) => h,
+        .Err(_) => 0u64,
+    }
+}
+
+@export("sim_destroy")
+pub fn sim_destroy(handle: u64) -> u32 {
+    if handle == 0u64 {
+        return 0u32
+    }
+    if std.hot.try_box_drop<World>(handle) { 1u32 } else { 0u32 }
+}
+
+@export("sim_reset")
+pub fn sim_reset(handle: u64, seed: u32) -> u32 {
+    match std.hot.try_with_box_mut<World, u32>(handle, { mut w =>
+        w.reset(seed)
+        1u32
+    }) {
+        .Some(ok) => ok,
+        .None => 0u32,
+    }
+}
+
+@export("sim_set_local_player")
+pub fn sim_set_local_player(handle: u64, player_id: u32) -> u32 {
+    match std.hot.try_with_box_mut<World, u32>(handle, { mut w =>
+        if set_local_player(mut w, player_id) { 1u32 } else { 0u32 }
+    }) {
+        .Some(ok) => ok,
+        .None => 0u32,
+    }
+}
+
+@export("sim_add_player")
+pub fn sim_add_player(handle: u64, player_id: u32) -> u32 {
+    match std.hot.try_with_box_mut<World, u32>(handle, { mut w =>
+        if spawn_player(mut w, player_id) { 1u32 } else { 0u32 }
+    }) {
+        .Some(ok) => ok,
+        .None => 0u32,
+    }
+}
+
+@export("sim_remove_player")
+pub fn sim_remove_player(handle: u64, player_id: u32) -> u32 {
+    match std.hot.try_with_box_mut<World, u32>(handle, { mut w =>
+        if remove_player(mut w, player_id) { 1u32 } else { 0u32 }
+    }) {
+        .Some(ok) => ok,
+        .None => 0u32,
+    }
+}
+
+@export("sim_set_player_input")
+pub fn sim_set_player_input(handle: u64, player_id: u32, input_bits: u32) -> u32 {
+    match std.hot.try_with_box_mut<World, u32>(handle, { mut w =>
+        if set_player_input(mut w, player_id, input_bits) { 1u32 } else { 0u32 }
+    }) {
+        .Some(ok) => ok,
+        .None => 0u32,
+    }
+}
+
+@export("sim_step")
+pub fn sim_step(handle: u64, input_bits: u32, dt_ms: u32) -> u32 {
+    let dt_s = dt_ms.to_f32() / 1000.0f32
+    match std.hot.try_with_box_mut<World, u32>(handle, { mut w =>
+        step_tick(mut w, input_bits, dt_s)
+        1u32
+    }) {
+        .Some(ok) => ok,
+        .None => 0u32,
+    }
+}
+
+@export("sim_step_world")
+pub fn sim_step_world(handle: u64, dt_ms: u32) -> u32 {
+    let dt_s = dt_ms.to_f32() / 1000.0f32
+    match std.hot.try_with_box_mut<World, u32>(handle, { mut w =>
+        step_world(mut w, dt_s)
+        1u32
+    }) {
+        .Some(ok) => ok,
+        .None => 0u32,
+    }
+}
+
+@export("sim_instance_count")
+pub fn sim_instance_count(handle: u64) -> u32 {
+    match std.hot.try_with_box<World, u32>(handle, { w =>
+        w.instance_count().to_u32()
+    }) {
+        .Some(n) => n,
+        .None => 0u32,
+    }
+}
+
+@export("sim_snapshot_floats")
+pub fn sim_snapshot_floats() -> u32 {
+    SNAPSHOT_FLOATS.to_u32()
+}
+
+@export("sim_write_instances")
+pub fn sim_write_instances(handle: u64, mut out: [f32]) -> u32 {
+    match std.hot.try_box_take<World>(handle) {
+        .Some(w) => {
+            let n = write_instances(w, mut out)
+            let _ = std.hot.try_box_put<World>(handle, move w)
+            n
+        }
+        .None => 0u32,
+    }
+}
+
+@export("sim_write_telemetry")
+pub fn sim_write_telemetry(handle: u64, mut out: [f32]) -> u32 {
+    match std.hot.try_box_take<World>(handle) {
+        .Some(w) => {
+            let n = write_telemetry(w, mut out)
+            let _ = std.hot.try_box_put<World>(handle, move w)
+            n
+        }
+        .None => 0u32,
+    }
+}
+
+@export("sim_write_player_telemetry")
+pub fn sim_write_player_telemetry(handle: u64, player_id: u32, mut out: [f32]) -> u32 {
+    match std.hot.try_box_take<World>(handle) {
+        .Some(w) => {
+            let n = write_player_telemetry(w, player_id, mut out)
+            let _ = std.hot.try_box_put<World>(handle, move w)
+            n
+        }
+        .None => 0u32,
+    }
+}
+
+@export("sim_write_snapshot")
+pub fn sim_write_snapshot(handle: u64, mut out: [f32]) -> u32 {
+    match std.hot.try_box_take<World>(handle) {
+        .Some(w) => {
+            let n = write_snapshot(w, mut out)
+            let _ = std.hot.try_box_put<World>(handle, move w)
+            n
+        }
+        .None => 0u32,
+    }
+}
+
+@export("sim_apply_snapshot")
+pub fn sim_apply_snapshot(handle: u64, data: [f32]) -> u32 {
+    match std.hot.try_box_take<World>(handle) {
+        .Some(w) => {
+            let n = apply_snapshot(mut w, data)
+            let _ = std.hot.try_box_put<World>(handle, move w)
+            n
+        }
+        .None => 0u32,
+    }
+}
+
+/// Keep-alive anchor for `blood build sim.root --target wasm32-unknown-unknown --emit cdylib`.
+@export("sim_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x5349_4D31u32 {
+        let h = sim_create(42u32)
+        if h != 0u64 {
+            let _ = sim_reset(h, 42u32)
+            let _ = sim_set_local_player(h, 0u32)
+            let _ = sim_add_player(h, 1u32)
+            let _ = sim_set_player_input(h, 1u32, INPUT_THROTTLE)
+            let _ = sim_step(h, INPUT_THROTTLE, 16u32)
+            let _ = sim_step_world(h, 16u32)
+            let _ = sim_instance_count(h)
+            let _ = sim_snapshot_floats()
+            let inst: [f32; 12] = [0.0f32; 12]
+            let tel: [f32; 12] = [0.0f32; 12]
+            let ptel: [f32; 6] = [0.0f32; 6]
+            let snap: [f32; 52] = [0.0f32; 52]
+            let _ = sim_write_instances(h, mut inst)
+            let _ = sim_write_telemetry(h, mut tel)
+            let _ = sim_write_player_telemetry(h, 0u32, mut ptel)
+            let _ = sim_write_snapshot(h, mut snap)
+            let _ = sim_apply_snapshot(h, snap)
+            let _ = sim_remove_player(h, 1u32)
+            let _ = sim_destroy(h)
+        }
+    }
+    0x5349_4D31u32
+}

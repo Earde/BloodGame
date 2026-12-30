@@ -1,0 +1,31 @@
+{
+  "name": "bloodgame-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "typecheck": "tsc --noEmit",
+    "fetch:assets": "node ../assets/scripts/fetch_cc0_assets.mjs",
+    "verify:assets": "node tests/verify-assets.mjs",
+    "verify:turntable": "node tests/verify-turntable.mjs",
+    "verify:visual": "node tests/verify-visual.mjs",
+    "verify:p2p": "node tests/verify-p2p.mjs",
+    "verify:scenarios": "node tests/verify-scenarios.mjs",
+    "baseline:update": "node tests/update-baseline.mjs"
+  },
+  "dependencies": {
+    "three": "^0.175.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/cli": "^4.5.1",
+    "@gltf-transform/core": "^4.5.1",
+    "@types/three": "^0.175.0",
+    "gltf-validator": "^2.0.0-dev.3.10",
+    "playwright": "^1.51.1",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.3"
+  }
+}

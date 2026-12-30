@@ -1,0 +1,131 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import {
+  ARTIFACTS_DIR,
+  DIST_DIR,
+  WEB_ROOT,
+  assert,
+  attachErrorListeners,
+  createFilmstrip,
+  launchBrowser,
+  startStaticServer,
+} from './lib/harness.mjs'
+
+const REPO_ROOT = path.resolve(WEB_ROOT, '..')
+const BUDGETS_PATH = path.join(REPO_ROOT, 'assets', 'asset-budgets.json')
+const DEFAULT_ENV = './assets/env/belfast_sunset_puresky_1k.hdr'
+const VIEWS = [
+  { key: 'front34', label: 'Front 3/4' },
+  { key: 'side', label: 'Side Profile (Ground Contact)' },
+  { key: 'rear34', label: 'Rear 3/4' },
+  { key: 'top34', label: 'Elevated Top 3/4' },
+]
+
+async function main() {
+  assert(fs.existsSync(path.join(DIST_DIR, 'turntable.html')), `Missing built turntable.html at ${DIST_DIR}`)
+  assert(fs.existsSync(BUDGETS_PATH), `Missing asset budgets config at ${BUDGETS_PATH}`)
+
+  const budgetCfg = JSON.parse(fs.readFileSync(BUDGETS_PATH, 'utf8'))
+  const assets = budgetCfg.assets || []
+  assert(assets.length > 0, 'No assets registered in assets/asset-budgets.json')
+
+  const outRoot = path.join(ARTIFACTS_DIR, 'turntables')
+  fs.mkdirSync(outRoot, { recursive: true })
+
+  const { server, url } = await startStaticServer(DIST_DIR)
+  let browser
+  const results = []
+  let hadFailure = false
+
+  try {
+    browser = await launchBrowser()
+
+    for (const asset of assets) {
+      const baseName = path.basename(asset.file, path.extname(asset.file))
+      const assetRel = `./assets/${asset.file}`
+      const errors = { consoleErrors: [], pageErrors: [], failedRequests: [] }
+      const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
+      const page = await context.newPage()
+      attachErrorListeners(page, `turntable:${baseName}`, errors)
+
+      try {
+        const targetUrl = `${url}turntable.html?asset=${encodeURIComponent(assetRel)}&env=${encodeURIComponent(DEFAULT_ENV)}`
+        await page.goto(targetUrl, { waitUntil: 'networkidle' })
+        await page.waitForFunction(() => Boolean(window.__TURNTABLE__?.ready), { timeout: 20000 })
+
+        const frames = []
+        let stats = null
+        for (const v of VIEWS) {
+          stats = await page.evaluate((viewName) => window.__TURNTABLE__.setView(viewName), v.key)
+          const canvasStats = await page.evaluate(() => window.__TURNTABLE__.sampleCanvasStats())
+          assert(
+            canvasStats.nonZeroRatio > 0.9 && canvasStats.uniqueSampleColors >= 5,
+            `Turntable view '${v.key}' for ${asset.file} looks blank/flat: ${JSON.stringify(canvasStats)}`,
+          )
+          const buf = await page.screenshot()
+          frames.push({
+            buffer: buf,
+            label: v.label,
+            sublabel: `${stats.width}×${stats.height}×${stats.depth} m | minY=${stats.minY} | ${stats.triangles} tris`,
+          })
+        }
+
+        assert(errors.consoleErrors.length === 0, `Console errors: ${errors.consoleErrors.join(' | ')}`)
+        assert(errors.pageErrors.length === 0, `Page errors: ${errors.pageErrors.join(' | ')}`)
+        assert(errors.failedRequests.length === 0, `Failed requests: ${errors.failedRequests.join(' | ')}`)
+        assert(stats.hasEnvMap === true, `HDRI environment map did not load for ${asset.file}`)
+        assert(stats.meshCount > 0 && stats.triangles > 0, `Asset ${asset.file} rendered empty geometry`)
+
+        const sheetPath = path.join(outRoot, `${baseName}.png`)
+        await createFilmstrip(browser, frames, sheetPath, {
+          cols: 2,
+          tileWidth: 640,
+          tileHeight: 360,
+          title: `HDRI Studio Turntable · ${asset.file} (${stats.triangles} tris, env: belfast_sunset_puresky_1k.hdr)`,
+        })
+
+        results.push({
+          ok: true,
+          file: asset.file,
+          sheetPath: `web/test-artifacts/turntables/${baseName}.png`,
+          stats,
+          errors,
+        })
+      } catch (err) {
+        hadFailure = true
+        results.push({
+          ok: false,
+          file: asset.file,
+          error: String(err?.stack || err),
+          errors,
+        })
+        console.error(`Turntable FAILED: ${asset.file}`, err)
+      } finally {
+        await context.close()
+      }
+    }
+  } finally {
+    if (browser) await browser.close()
+    server.close()
+  }
+
+  const summary = {
+    ok: !hadFailure,
+    env: DEFAULT_ENV,
+    assetCount: results.length,
+    passed: results.filter((r) => r.ok).length,
+    failed: results.filter((r) => !r.ok).length,
+    results,
+  }
+  fs.writeFileSync(path.join(outRoot, 'turntable-summary.json'), JSON.stringify(summary, null, 2))
+  console.log(JSON.stringify(summary, null, 2))
+
+  if (hadFailure) {
+    process.exit(1)
+  }
+}
+
+main().catch((err) => {
+  console.error(err)
+  process.exit(1)
+})

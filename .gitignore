@@ -1,0 +1,17 @@
+# Dependencies & build outputs
+web/node_modules/
+web/dist/
+web/public/sim.wasm
+web/public/assets/*.glb
+
+# Downloaded CC0 binary caches (reproducibly fetched via assets/manifest.json)
+assets/sources/
+assets/.fetch-cache.json
+web/public/assets/env/
+web/public/assets/textures/
+
+# Verification artifacts (baselines in web/test-baselines/ remain tracked)
+web/test-artifacts/
+
+# Blood local state
+.blood/

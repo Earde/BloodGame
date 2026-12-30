@@ -1,0 +1,17 @@
+{
+  "assets": [
+    {
+      "file": "sports_car.glb",
+      "maxBytes": 262144,
+      "maxTriangles": 6000,
+      "requiredMeshes": ["car_body", "car_trim", "car_lights"],
+      "vertexColorMeshes": ["car_trim", "car_lights"],
+      "bounds": {
+        "minY": [-0.015, 0.015],
+        "widthX": [1.8, 2.3],
+        "heightY": [1.15, 1.6],
+        "lengthZ": [4.0, 4.8]
+      }
+    }
+  ]
+}

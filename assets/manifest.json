@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "note": "Reproducible CC0 asset manifest for BloodGame. Register HDRIs, PBR texture sets, and artist-made CC0 3D models here and run `node assets/scripts/fetch_cc0_assets.mjs`.",
+  "hdris": [
+    {
+      "id": "belfast_sunset_puresky",
+      "source": "polyhaven",
+      "resolution": "1k",
+      "format": "hdr",
+      "license": "CC0-1.0",
+      "outFile": "web/public/assets/env/belfast_sunset_puresky_1k.hdr",
+      "purpose": "Vice Coast Golden Hour sky & PMREM IBL reflections (game + studio turntable)"
+    }
+  ],
+  "textures": [
+    {
+      "id": "asphalt_06",
+      "source": "polyhaven",
+      "resolution": "1k",
+      "maps": ["Diffuse", "nor_gl", "arm"],
+      "format": "jpg",
+      "license": "CC0-1.0",
+      "outDir": "web/public/assets/textures/asphalt_06",
+      "purpose": "Weathered asphalt road PBR set"
+    },
+    {
+      "id": "brushed_concrete",
+      "source": "polyhaven",
+      "resolution": "1k",
+      "maps": ["Diffuse", "nor_gl", "arm"],
+      "format": "jpg",
+      "license": "CC0-1.0",
+      "outDir": "web/public/assets/textures/brushed_concrete",
+      "purpose": "Sidewalk & curb concrete PBR set"
+    },
+    {
+      "id": "beige_wall_001",
+      "source": "polyhaven",
+      "resolution": "1k",
+      "maps": ["Diffuse", "nor_gl", "arm"],
+      "format": "jpg",
+      "license": "CC0-1.0",
+      "outDir": "web/public/assets/textures/beige_wall_001",
+      "purpose": "Art Deco sunlit stucco base PBR set"
+    }
+  ],
+  "models": []
+}

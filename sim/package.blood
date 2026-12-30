@@ -1,0 +1,10 @@
+/// `sim`: deterministic 3D driving sandbox brain compiled to `wasm32-unknown-unknown`.
+/// Zero host imports, zero capabilities, flat float buffers for dumb rendering hosts.
+Package {
+    name: "sim"
+    src: "."
+    entry: "sim.root"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["sim_*"] }
+}

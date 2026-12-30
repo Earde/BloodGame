@@ -1,0 +1,35 @@
+{
+  "wasmMaxBytes": 524288,
+  "assetTotalMaxBytes": 15728640,
+  "currentBaselineTier": "low",
+  "p2p": {
+    "maxPosErrorM": 0.75,
+    "maxYawErrorRad": 0.08
+  },
+  "presets": {
+    "low": {
+      "maxDrawCalls": 80,
+      "maxTriangles": 150000,
+      "maxTextureVramMB": 256,
+      "dprCap": 1.0,
+      "shadowMapSize": 0,
+      "postProcessing": false
+    },
+    "medium": {
+      "maxDrawCalls": 120,
+      "maxTriangles": 350000,
+      "maxTextureVramMB": 384,
+      "dprCap": 1.5,
+      "shadowMapSize": 1024,
+      "postProcessing": true
+    },
+    "high": {
+      "maxDrawCalls": 150,
+      "maxTriangles": 750000,
+      "maxTextureVramMB": 512,
+      "dprCap": 2.0,
+      "shadowMapSize": 2048,
+      "postProcessing": true
+    }
+  }
+}
