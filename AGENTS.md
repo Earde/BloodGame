@@ -1,4 +1,4 @@
-# BloodGame — Agent Guide (Loop v2)
+# BloodGame — Agent Guide (Loop v2.1)
 
 ## Architecture: Blood Brain + Dumb Three.js Projector + P2P Listen-Server + Reference-Anchored Stylized PBR
 
@@ -26,8 +26,9 @@ Read the relevant contract **before** designing, building, or reviewing any feat
 - **Top-1% Visual References:** [docs/references/](docs/references/)
 - **Art Direction ("Vice Coast Golden Hour" Stylized PBR):** [docs/ART_BIBLE.md](docs/ART_BIBLE.md)
 - **WebGL2 / Three.js 60 FPS Budgets & `low`/`medium`/`high` Presets:** [docs/PERFORMANCE_BUDGETS.md](docs/PERFORMANCE_BUDGETS.md) & [web/tests/perf-budgets.json](web/tests/perf-budgets.json)
-- **Feature Definition of Done (7 Pillars incl. Juice & Web Audio SFX):** [docs/QUALITY_BAR.md](docs/QUALITY_BAR.md)
-- **Independent Dual-Critic Rubric (Anti-Grade-Inflation):** [docs/CRITIC_RUBRIC.md](docs/CRITIC_RUBRIC.md)
+- **Living World Depth & Zero Fake Buildings (`docs/LIVING_WORLD.md`):** Quality over quantity — zero static playable props, **zero fake unenterable buildings ever**, unique NPC models/identities, shared deterministic Blood primitives (`WorldClock`, `Interactable`, `Destructible + Repairable`, `EntityIdentity`), hybrid P2P sync, and mandatory state-transition proof in filmstrips.
+- **Feature Definition of Done (8 Pillars incl. Living World Depth, Juice & Web Audio SFX):** [docs/QUALITY_BAR.md](docs/QUALITY_BAR.md)
+- **Independent Fresh-Context TRIPLE-Critic Rubric (Visual + Gameplay/Arch + Living World):** [docs/CRITIC_RUBRIC.md](docs/CRITIC_RUBRIC.md)
 - **Feature Spec Template:** [docs/features/_TEMPLATE.md](docs/features/_TEMPLATE.md)
 - **Feature Delivery Skill (5-Stage Loop v2):** [.agents/skills/bloodgame-feature-loop/SKILL.md](.agents/skills/bloodgame-feature-loop/SKILL.md)
 - **CC0 / HDRI / PBR Asset Pipeline Skill:** [.agents/skills/bloodgame-art-asset/SKILL.md](.agents/skills/bloodgame-art-asset/SKILL.md)
@@ -40,7 +41,7 @@ Read the relevant contract **before** designing, building, or reviewing any feat
 | `medium` (default) | `<= 120` | `<= 350,000` | `< 384 MB` | `1.5` | `1024` `PCFShadowMap` | Merged `BloomEffect` + `ACES` |
 | `high` | `<= 150` | `<= 750,000` | `< 512 MB` | `2.0` | `2048` `PCFSoftShadowMap` | `HalfFloat` + `Bloom` + `Vignette` + optional half-res AO |
 
-Universal invariants: `sim.wasm < 512 KiB`, hot loop `0` heap allocs, critical-path download `< 15 MB`, P2P error `< 0.75 m` / `< 0.08 rad`, `0` console/WebGL/request/glTF errors.
+Universal invariants: `sim.wasm < 512 KiB`, hot loop `0` heap allocs, per-asset sanity cap `<= 8 MB` (no hard `15 MB` total game download cap — scale via culling/streaming), P2P error `< 0.75 m` / `< 0.08 rad`, `0` console/WebGL/request/glTF errors.
 
 ## Wire ABI (right-handed Y-up, 1 unit = 1m)
 
@@ -73,7 +74,7 @@ Fail-fast pipeline:
 
 ## Clean-Slate Benchmark Workflow
 
-Start every disposable Loop v2 experiment cleanly from the permanent baseline tag (`loop-v2-core`):
+Start every disposable Loop v2.1 experiment cleanly from the permanent baseline tag (`loop-v2.1-core`):
 
 ```powershell
 pwsh -File scripts/new-loop-experiment.ps1 -Name vice-coast-slice
@@ -85,14 +86,14 @@ Keep loop improvements (`docs/`, `.agents/skills/`, `verify.ps1`, `web/tests/`) 
 npm --prefix web run baseline:update
 ```
 
-## Mandatory 5-Stage Feature Loop & Zero Self-Grading Rule
+## Mandatory 5-Stage Feature Loop (v2.1) & Zero Self-Grading Rule
 
 Every feature or visual upgrade **must** run through [.agents/skills/bloodgame-feature-loop/SKILL.md](.agents/skills/bloodgame-feature-loop/SKILL.md):
-1. **Spec** (`docs/features/<NN>-<slug>.md`)
-2. **Build** (CC0 Manifest + Turntable -> Blood Brain + tests -> Dumb Projector + Web Audio -> Scenario + 6-frame filmstrip)
+1. **Spec + Living World Matrix** (`docs/features/<NN>-<slug>.md`; decompose multi-system features into deep vertical sub-slices)
+2. **Build** (CC0/CC-BY Manifest + Turntable -> Blood Living World Brain + tests -> Dumb Projector + Web Audio -> State-Transition Scenario + 6-frame filmstrip)
 3. **Technical Gate** (`pwsh -File verify.ps1` exits `0` across all 12 steps)
-4. **Independent Fresh-Context Dual Critics** ([docs/CRITIC_RUBRIC.md](docs/CRITIC_RUBRIC.md)) — **NEVER self-grade.** Visual Director Critic reads ALL 3 `docs/references/*.jpg` **first** + ALL `turntables/*.png` + ALL gameplay PNGs under the Anti-Grade-Inflation scale (`1–3` programmer art, `4–5` basic WebGL, `6–7` below refs, `8+` matches refs). Pass gate: `averageScore >= 8.0`, no dimension `< 7`, `criticalDefects: []`.
-5. **Polish Loop (max 3 rounds)** — fix all cited defects, re-run `verify.ps1`, re-invoke brand-new fresh Critics. Escalate after 3 failed rounds.
+4. **Independent Fresh-Context TRIPLE Critics** ([docs/CRITIC_RUBRIC.md](docs/CRITIC_RUBRIC.md)) — **NEVER self-grade.** Parallel subagents: (1) Visual Director Critic (reads ALL 3 `docs/references/*.jpg` **first** + turntables + gameplay PNGs), (2) Gameplay & Architecture Critic, (3) Living World & Interactivity Critic. Pass gate: ALL 3 return `averageScore >= 8.0`, no dimension `< 7`, `criticalDefects: []`.
+5. **Polish Loop (max 3 rounds)** — fix all cited defects, re-run `verify.ps1`, re-invoke 3 brand-new fresh Critics. Escalate after 3 failed rounds.
 
 ## Rules for Agents & Loops
 

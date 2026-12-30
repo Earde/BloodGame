@@ -32,6 +32,16 @@ These 3 user-approved renders are the **non-negotiable visual benchmark** every 
 | **Tone Mapping** | `ACESFilmicToneMapping`, exposure `~1.0–1.15` | Clean highlight rolloff; warm sun glints never clip harshly. |
 | **Selective HDR Bloom** | `luminanceThreshold > 1.0` (`1.05–1.25`), `mipmapBlur: true`, `intensity: 0.35–0.65` | Strictly hits true HDR emissives (taillights, headlights, streetlamp bulbs, neon signs) and strong sun specular glints — **never** the whole road, sky, or HUD. |
 
+### 2.1 Dynamic Time-of-Day Lighting Palette (`WorldClock`)
+
+| Phase | Hours | Key Sun / Moon | Sky / Fill | Emissives (Lamps & Headlights) |
+| --- | --- | --- | --- | --- |
+| **Day** | `06:30–17:00` | `#fff2d6`, high elevation, intensity `2.6–3.0` | Bright coastal blue `#5fa8eb` / ground `#787066` | **OFF** (`0.0`) — lamps stay dark matte glass |
+| **Golden Hour** | `17:00–18:20` | `#ffd096`, low sunset angle, intensity `2.4–3.2` | Sunset sky + cool cobalt shadow fill `#7bb6f0` | Warm-up begins near end of phase |
+| **Dusk** | `18:20–19:00` | `#ff8f5c`, near horizon, fading `2.0 → 0.5` | Deep lavender-blue zenith `#304d82` → peach horizon | Smooth `0.0 → 1.0` warm-up ramp |
+| **Night** | `19:00–05:30` | Cool moonlight `#8fb4ff`, intensity `0.55–0.85` | Night HDRI + indigo fill `#2a3f66` (never crushed black!) | **ON** (`1.0`) — warm `#ffcf86` pools + crisp selective bloom |
+| **Dawn** | `05:30–06:30` | `#ffb482`, rising low, `0.5 → 2.4` | Peach-to-blue coastal transition | Smooth `1.0 → 0.0` cool-down ramp |
+
 ## 3. Color & PBR Material Contrast Table
 
 | Surface | Base Color / Palette (sRGB) | Roughness | Metalness | Extra PBR / Notes |
@@ -47,12 +57,14 @@ These 3 user-approved renders are the **non-negotiable visual benchmark** every 
 | **Foliage / Palm Fronds** | `#3e7d47` – `#5c9c4e` (sunlit tips `#7fb052`) | `0.58–0.78` | `0.00` | Stylized clustered silhouettes, gentle sway, warm backlit hue shift where feasible. |
 | **Emissive Lights / Neon** | Headlights `#fff6df`, Taillights `#ff2b2b`, Streetlamps `#ffcf86`, Neon `#ff55b8` / `#3ef0e8` | — | — | HDR emissive intensity `> 1.2` (`toneMapped: false` or `emissiveIntensity: 1.5–4.0`) to drive selective bloom cleanly. |
 
-## 4. Architectural & Street Dressing Rules
+## 4. Architectural, Horizon & Street Dressing Rules
 
-- **Zero flat untextured gray boxes:** Every building must read as architecture from 3 layers:
-  1. **Ground floor:** Storefront overhang/awning, recessed glass/doorway, signage band, subtle base plinth.
-  2. **Mid body:** Recessed window frames/sills, balcony ledges or pilasters, color-blocked cornice trim.
-  3. **Rooftop:** Parapet lip, rooftop AC units, water tower, antenna, or stylized billboard/neon sign so silhouettes break against the sky.
+- **ZERO fake buildings ever (`docs/LIVING_WORLD.md`):** Never place unenterable facade boxes or hollow gray-box buildings anywhere in the world — not even as background filler.
+  - **Outside the playable street / horizon:** Frame vistas with **ocean, sandy beaches, stylized palms, coastal rocks, rolling hills/mountains, and dynamic HDRI sky**.
+  - **Whenever a building IS added:** It must be 100% enterable and interactive (real interior, working/breakable door, interactive props/lights, culled on distance for 60 FPS), authored with 3 architectural layers:
+    1. **Ground floor:** Storefront overhang/awning, recessed glass/interactive doorway, signage band, subtle base plinth.
+    2. **Mid body:** Recessed window frames/sills, balcony ledges or pilasters, color-blocked cornice trim.
+    3. **Rooftop:** Parapet lip, rooftop AC units, water tower, antenna, or stylized billboard/neon sign so silhouettes break against the sky.
 - **Lively street dressing:** Rounded or chamfered curbs, crosswalk stripes, palms/planters, bollards, benches, glowing streetlights, trash bins, traffic/street signs, fire hydrants, or parked props.
 - **Readable visual hierarchy:** High-contrast vehicles and interactable props pop against lower-frequency, slightly warmer/desaturated road and building backgrounds.
 - **Chamfered edges:** Hero meshes and prominent props use beveled/chamfered edges (`0.02–0.08m`) so golden sunlight catches crisp edge highlights.

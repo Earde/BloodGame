@@ -1,8 +1,8 @@
 # BloodGame — Quality Bar & Feature Definition of Done
 
-Every feature built by an agent in BloodGame must satisfy **all 7 pillars** below before it can enter the Critic gate. Nothing ships "bare bones" or "placeholder-only — polish later."
+Every feature built by an agent in BloodGame must satisfy **all 8 pillars** below before it can enter the Triple-Critic gate. Nothing ships "bare bones" or "placeholder-only — polish later."
 
-## The 7 Pillars of a Complete Feature
+## The 8 Pillars of a Complete Feature
 
 ### 1. Blood-First Simulation & Determinism (`sim/`)
 - **Single source of truth:** All game rules, physics, timers, collisions, camera math, state machines, and event triggers live in `sim/` (Blood -> `wasm32-unknown-unknown`).
@@ -48,10 +48,17 @@ Every feature adds or updates:
   - `05-baseline-compare.png` (automatic side-by-side comparison vs `web/test-baselines/` when a baseline exists)
   - `report.json` (telemetry, canvas stats, budget checks, audio-event assertions, error counts = 0).
 
-## Quick Checklist Before Invoking Critics
+### 8. Living World Depth & Systemic Interactivity (`docs/LIVING_WORLD.md`)
+- **Zero static playable props:** Every prop responds to the world clock/environment and player actions (e.g., off by day / on at night, shootable & rammable, physical fall, sparks/flicker, automatic repair cooldown).
+- **Zero fake buildings ever:** Any building placed anywhere must be 100% enterable and interactive; horizons use ocean, beach, palms, rocks, hills, and sky — never hollow facade boxes.
+- **Unique identity:** NPCs carry distinct 3D models, archetypes, and reactive states — never soulless clones.
+- **Hybrid P2P world sync:** Dynamic states ride the compact binary `state` snapshot; discrete world events ride the reliable `control` channel.
+- **State-transition proof:** The 6-frame Playwright filmstrip + telemetry must prove real lifecycle transitions (not static poses).
 
-- [ ] `docs/features/<slug>.md` is complete and up to date
-- [ ] `pwsh -File verify.ps1` exited `0` (all steps green)
+## Quick Checklist Before Invoking Triple Critics
+
+- [ ] `docs/features/<slug>.md` is complete (incl. Living World Depth Matrix) and up to date
+- [ ] `pwsh -File verify.ps1` exited `0` (all 12 steps green)
 - [ ] Both `high` and `low` preset behavior checked (once presets exist)
-- [ ] All PNGs exist in `web/test-artifacts/` and are ready for independent review
+- [ ] All PNGs (incl. state-transition filmstrip & turntables) exist in `web/test-artifacts/` and are ready for independent review
 - [ ] No weakened budgets, skipped tests, silenced lints, or `ts-ignore` hacks

@@ -1,0 +1,58 @@
+# BloodGame — Living World Depth & Interactivity Contract (Loop v2.1)
+
+> **Non-negotiable core rule:** *Quality over Quantity.* Every feature built in BloodGame ships **deep, reactive, interactive, and alive** — never as a static placeholder or hollow shell.
+
+## 1. Zero Static Playable Props & Zero Fake Buildings Ever
+
+1. **Zero static playable props:** Any gameplay-facing prop or entity placed in the playable world must carry meaningful state, environmental reactivity, and physical feedback/recovery.
+   - *Example — Streetlamp:* Off during daytime, warms up smoothly at dusk, fully lit at night, casts warm ground light pool, can be shot **or** rammed down with sparks/flicker/impact audio, falls physically, stays dark, then auto-repairs after a cooldown and re-syncs with the current time of day.
+2. **Zero fake buildings ever:** Never place hollow, unenterable gray-box or facade-only buildings anywhere in the world.
+   - Every building that exists in the world **must** be 100% enterable and interactive (real interior, working or breakable/lockpickable door, openable containers/switches, interior lights, portal/distance-culled when far away for 60 FPS).
+   - Horizons and vistas outside the playable street are framed strictly with **ocean, sandy beaches, stylized palms, rocks, hills/mountains, and dynamic sky** — never fake skyline boxes.
+3. **Unique NPC identity:** Every NPC added to the world must have its own distinct 3D model/appearance, identity/archetype, schedule or reactive behavior, and interaction/reaction states — never soulless identical clones.
+
+## 2. Shared Deterministic Blood Primitives (`sim/`)
+
+All systemic Living World state lives inside `sim/sim.blood` as fixed-capacity, zero-allocation deterministic primitives (`@budget(max_heap_allocs: 0)`):
+
+### `WorldClock`
+- Continuous `time_of_day: f32` in `[0.0, 24.0)` hours with deterministic `clock_rate: f32` (hours/sec).
+- Derived phases:
+  - **Day** (`06:30–17:00`) — lamps OFF, headlights OFF/low, crisp sunlit sky.
+  - **Golden Hour** (`17:00–18:20`) — warm low sunset key light, cool cobalt shadow fill.
+  - **Dusk** (`18:20–19:00`) — smooth `0 → 1` lamp warm-up & headlight activation ramp.
+  - **Night** (`19:00–05:30`) — lamps ON (`1.0`), headlights ON, cool moonlit sky & strong selective bloom.
+  - **Dawn** (`05:30–06:30`) — smooth `1 → 0` lamp cool-down ramp.
+- Exposes deterministic debug/test override `sim_set_time_of_day(handle, hours_x100)` so Playwright scenarios can prove Day, Golden Hour, Dusk, and Night deterministically.
+
+### `Interactable`
+- Fixed-capacity registry of interactable world objects (doors, locks, safes, switches, containers, terminals).
+- Tracks proximity radius, locked/unlocked/open state, break-in/interaction progress, prompt kind, and cooldown timer.
+- Emits deterministic interaction feedback & SFX counters to `web/`.
+
+### `Destructible + Repairable`
+- Uniform lifecycle across props, lamps, glass, doors, and cover:
+  - `INTACT` → `FALLING / DAMAGED` → `BROKEN` → `REPAIRING` → `INTACT`.
+- Responds consistently to **vehicle ramming**, **gunfire/projectiles**, and **explosions**.
+- Always tracks deterministic physics animation state (e.g. `fall_angle`, `fall_yaw`), flicker/blackout timers, `repair_delay`, and smooth recovery back to `INTACT` matching the current `WorldClock`.
+- Emits monotonic deterministic SFX/VFX sequence counters (`sfx_crash_seq`, `sfx_shot_seq`, `sfx_spark_seq`, `sfx_repair_seq`, etc.).
+
+### `EntityIdentity / Archetype`
+- Every NPC, landmark, and interactive prop group carries an explicit archetype/variant ID, unique mesh reference, and reactive behavior state machine (never hardcoded generic copies).
+
+## 3. Hybrid P2P World-State Sync (`sim/` + `web/src/net.ts`)
+
+1. **Unreliable/unordered `state` DataChannel (high frequency):** Compact binary snapshot carrying active players, vehicles, `WorldClock`, and compact dynamic/destructible object state (`state`, `fall_angle`, `bulb_intensity`).
+2. **Reliable ordered `control` DataChannel (discrete events):** World-state event pings (`lamp_broken`, `lamp_repaired`, `door_opened`, `time_changed`) so Clients reliably trigger audio/VFX cues and never miss discrete state transitions. Late-joining peers hydrate immediately from the Host's authoritative snapshot.
+
+## 4. Deep Feature Sizing & Sub-Slice Rule
+
+- **Single-entity deep features** (e.g. Smart Streetlamp, Hydrant, Traffic Signal): complete in **1 deep vertical pass** including full lifecycle, reactivity, VFX, Web Audio SFX, P2P sync, unit tests, and state-transition filmstrip.
+- **Multi-system deep features** (e.g. 100% Enterable Break-in Building with interior, lockpickable door, lootable cabinets, NPC occupant): automatically decompose in Stage 1 (`docs/features/<NN>-<slug>.md`) into ordered **deep vertical sub-slices**. Each sub-slice must pass `pwsh -File verify.ps1` **and** all **3 fresh-context Critics** before starting the next sub-slice.
+
+## 5. Mandatory Verification Proof
+
+No Living World feature passes verification unless its Playwright scenario proves **actual interactive state transitions** (never just static screenshots):
+- Unit tests in `sim/sim_tests.blood` covering every state transition, edge case, recovery cooldown, and Host → Client snapshot round-trip.
+- A **6-frame labeled filmstrip** (`04-filmstrip.png`) visually proving state progression across time (e.g., Day OFF → Night ON → Shoot/Ram → Falling/Broken → Repairing → Repaired & Re-lit).
+- Deterministic telemetry & Web Audio SFX counter assertions matching every triggered interaction.

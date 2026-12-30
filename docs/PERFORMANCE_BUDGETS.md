@@ -15,7 +15,7 @@ Target: **Stable 60 FPS (≤ 16.67 ms/frame)** across mixed desktop GPUs and int
    - **Selective HDR Bloom (`mipmapBlur: true`, `luminanceThreshold > 1.0`)** saves bandwidth and preserves crisp stylized contrast.
    - **AO (`N8AO` / SSAO)** is optional and **High-preset only** (half-resolution `resolutionScale: 0.5`).
 5. **Single-load PMREM IBL:** Bake/prefilter the sky dome or compressed HDR environment once via `PMREMGenerator` at startup; do not recompute on preset switches or per frame.
-6. **VRAM & Download Discipline:** Compress textures (KTX2/Basis or WebP where appropriate), cap texture sizes (`512–1024` for props/buildings, `1024–2048` only for road/hero trim sheets), keep critical-path download **< 15 MB**, and call `.dispose()` when tearing down or switching composers/shadow maps.
+6. **VRAM, Per-Asset Sanity & Culling Discipline:** Total game content is **not** capped at 15 MB — interiors, districts, and props can scale richly via streaming/on-demand caching as long as **what is actively rendered stays at 60 FPS**. Compress textures where appropriate, cap texture sizes (`512–1024` for props/interiors, `1024–2048` only for road/hero trim sheets), enforce per-asset sanity caps (`maxSingleAssetBytes: 8 MB` in `perf-budgets.json` + exact bounds in `assets/asset-budgets.json`), distance/zone-cull interiors & props, and call `.dispose()` when tearing down or switching composers/shadow maps.
 
 ## 2. Graphics Quality Presets (`low` / `medium` / `high`)
 
@@ -40,7 +40,7 @@ These hold across **all** presets (`low`, `medium`, `high`):
 
 - **WASM Brain Size:** `web/public/sim.wasm < 512 KiB` (`524,288` bytes).
 - **Zero Hot-Loop Heap Allocations:** Fixed-timestep simulation ticks + P2P snapshot write/apply enforce `@budget(max_heap_allocs: 0)` in `sim/sim_tests.blood`.
-- **Critical-Path Asset Download:** Total initial load `< 15 MB`.
+- **Per-Asset Sanity Cap (No Hard 15 MB Total Cap):** Individual normalized `.glb` assets must stay `<= 8 MB` (`maxSingleAssetBytes: 8388608`) and obey their exact entry in `assets/asset-budgets.json`. Active rendering stays strictly inside preset draw-call/triangle/VRAM limits via culling and zone activation.
 - **P2P Sync Accuracy:** Player position error `< 0.75 m`, yaw error `< 0.08 rad` over real WebRTC DataChannels.
 - **Zero Runtime Errors:** `0` console errors, `0` uncaught page errors, `0` failed network requests, `0` WebGL errors.
 - **Zero glTF Validator Errors:** Every `.glb` passes Khronos `gltf-validator` + `assets/asset-budgets.json`.

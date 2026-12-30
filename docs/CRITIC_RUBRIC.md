@@ -1,6 +1,9 @@
-# BloodGame — Independent Fresh-Context Critic Rubric (Loop v2)
+# BloodGame — Independent Fresh-Context Triple-Critic Rubric (Loop v2.1)
 
-> **HARD RULE — ZERO SELF-GRADING:** The agent that implemented a feature may **NEVER** approve its own work or declare a feature "done." After `pwsh -File verify.ps1` exits `0`, it MUST invoke **two fresh-context read-only subagents** (`TypeName: "research"`) to act as independent Critics.
+> **HARD RULE — ZERO SELF-GRADING:** The agent that implemented a feature may **NEVER** approve its own work or declare a feature "done." After `pwsh -File verify.ps1` exits `0`, it MUST invoke **three fresh-context read-only subagents** (`TypeName: "research"`) in parallel to act as independent Critics:
+> 1. **Visual Director Critic**
+> 2. **Gameplay & Architecture Critic**
+> 3. **Living World & Interactivity Critic**
 
 ## 1. Anti-Grade-Inflation Calibration Scale (Visual Director)
 
@@ -19,15 +22,19 @@
 
 ## 2. Pass / Fail Gate
 
-A review **PASSES** only if **ALL** of the following hold for **both** Critics:
+A review **PASSES** only if **ALL** of the following hold for **all three** Critics:
 
 1. **Average score >= `8.0 / 10`** across the Critic's 6 dimensions.
 2. **NO individual dimension `< 7 / 10`**.
 3. **`criticalDefects.length === 0`** (zero auto-fail defects).
 
-If **either** Critic returns `FAIL`, the feature enters the **Polish Loop** (max 3 rounds).
+If **any** Critic returns `FAIL`, the feature enters the **Polish Loop** (max 3 rounds).
 
 ### Automatic `criticalDefects` Triggers (Instant FAIL)
+- **Any static/non-interactive playable prop** that violates `docs/LIVING_WORLD.md` (e.g., a streetlamp that stays permanently lit in daylight or cannot be broken/repaired).
+- **Any hollow, unenterable fake building shell** anywhere in the world (zero fake buildings ever).
+- **Any cloned/soulless NPC** lacking distinct identity/appearance/reactive behavior when NPCs are part of the feature.
+- **Filmstrip or scenario fails to prove real interactive state transitions** (only static poses or unverified lifecycle states).
 - Any hero vehicle, character, or organic asset clearly built from crude blocky primitives or failing studio turntable material/silhouette inspection (`web/test-artifacts/turntables/*.png`).
 - Any floating, sunken, or clipping hero geometry (e.g. tires off `y = 0.0`, car intersecting curb/building).
 - Flat untextured gray-box visuals or obvious Art Bible / `docs/references/` mismatch when building or upgrading a visual area.
@@ -82,9 +89,30 @@ If **either** Critic returns `FAIL`, the feature enters the **Polish Loop** (max
 1. **Blood-First Architecture & Zero TS Logic** — All gameplay/physics/camera/state/audio-triggers live in `sim/`; `web/` is strictly dumb projection, Web Audio playback, and WebRTC transport?
 2. **Simulation Feel, Determinism & Edge Cases** — Fixed-timestep safety, clean clamping/collisions/reset, zero hidden nondeterminism, `@budget(max_heap_allocs: 0)` intact?
 3. **P2P Sync & Convergence** — New state properly serialized in the snapshot ABI, stale packets rejected, Host/Client converge cleanly within `perf-budgets.json`?
-4. **Performance, Asset Pipeline & Preset Budget Compliance** — `sim.wasm < 512 KiB`, draw calls/triangles/VRAM/asset budgets honored across presets (`low`/`medium`/`high`), zero blind `bmesh` hero assets, manifest-reproducible CC0 assets, zero per-frame JS allocs in render loop, clean `.dispose()` hygiene?
+4. **Performance, Asset Pipeline & Preset Budget Compliance** — `sim.wasm < 512 KiB`, draw calls/triangles/VRAM/per-asset sanity caps (`maxSingleAssetBytes` + `assets/asset-budgets.json`, no obsolete 15 MB total cap), culling discipline across presets (`low`/`medium`/`high`), zero blind `bmesh` hero assets, manifest-reproducible assets, zero per-frame JS allocs in render loop, clean `.dispose()` hygiene?
 5. **Game Feel & Web Audio Hook Completeness** — Camera dynamics, transitions/VFX hooks, HUD feedback, and deterministic audio event/telemetry hooks present and cleanly wired?
 6. **Test & Scenario Verification Rigor** — Do unit tests, turntable checks, and Playwright scenarios genuinely exercise the feature and catch real bugs (no rubber-stamp assertions, no weakened bars)?
+
+---
+
+## 4.5. Critic 3: Living World & Interactivity Critic
+
+**Inputs (read independently via `read_file`):**
+- `docs/LIVING_WORLD.md`
+- `docs/QUALITY_BAR.md`
+- `docs/CRITIC_RUBRIC.md`
+- `docs/features/<slug>.md` (esp. Living World Depth & Interactivity Matrix)
+- `sim/sim.blood`, `sim/sim_tests.blood`
+- Feature Playwright scenario (`web/tests/scenarios/<NN>-<slug>.mjs`) & `report.json`
+- Gameplay screenshots proving world depth & state transitions (`01-hero-3quarter.png`, `03-overview.png`, `04-filmstrip.png`)
+
+**6 Scoring Dimensions (1–10 each):**
+1. **Systemic Depth & Micro-Details** — Are objects built with rich, believable real-world details instead of bare-minimum shortcuts?
+2. **Environmental Reactivity** — Does the feature react naturally to `WorldClock` (Day/Golden Hour/Dusk/Night), weather/context, or nearby entities?
+3. **Destruction, Interaction & Recovery Lifecycle** — Complete state machine (e.g., shootable + rammable, physical fall, sparks/flicker, blackout, smooth auto-repair/recovery)?
+4. **Unique Identity & Zero Fake Placeholders** — Zero unenterable fake buildings, zero static dummy props, distinct identity/models where applicable?
+5. **Playfulness, Feedback & Tactile Fun** — Do interactions feel immediately rewarding (visual cues, sparks, shake, audio counters, P2P-shared mayhem)?
+6. **State-Transition Verification Proof** — Does `04-filmstrip.png` + `report.json` + Blood tests unambiguously prove every claimed state transition end-to-end?
 
 ---
 
@@ -94,7 +122,7 @@ Each Critic MUST return **strict JSON** (no polite hedging, no hand-waving):
 
 ```json
 {
-  "critic": "visual-director | gameplay-architecture",
+  "critic": "visual-director | gameplay-architecture | living-world",
   "verdict": "PASS | FAIL",
   "averageScore": 4.2,
   "scores": {
@@ -151,13 +179,25 @@ Each Critic MUST return **strict JSON** (no polite hedging, no hand-waving):
 >
 > Verify zero gameplay logic in TS, zero blind bmesh hero assets, zero weakened budgets/tests, real verification coverage, P2P convergence, audio/juice hooks, and preset compliance. Score the 6 Gameplay & Architecture dimensions (1–10). Pass requires averageScore >= 8.0, no dimension < 7, and zero criticalDefects. Return ONLY the strict JSON verdict object defined in `CRITIC_RUBRIC.md`.
 
+### Living World & Interactivity Critic (`TypeName: "research"`, `Role: "Living World Critic"`)
+> You are an independent senior Game Designer & Living-World QA Critic for BloodGame. Do NOT modify files. Judge ruthlessly — reject shallow placeholders, fake unenterable buildings, static props, and unverified state claims.
+>
+> Read `c:\Users\EardeBearda\source\repos\BloodGame\docs\LIVING_WORLD.md`, `docs\QUALITY_BAR.md`, `docs\CRITIC_RUBRIC.md`, and `docs\features\<slug>.md`.
+>
+> Inspect `sim\sim.blood`, `sim\sim_tests.blood`, the feature scenario file(s), and scenario `report.json`.
+>
+> Inspect via `read_file` the visual state-transition evidence:
+> [list 01-hero-3quarter.png, 03-overview.png, 04-filmstrip.png paths]
+>
+> Score the 6 Living World & Interactivity dimensions (1–10). Flag any static playable prop, hollow/fake building, cloned soulless NPC, or missing state-transition proof in `criticalDefects`. Pass requires averageScore >= 8.0, no dimension < 7, and zero criticalDefects. Return ONLY the strict JSON verdict object defined in `CRITIC_RUBRIC.md`.
+
 ---
 
 ## 7. Max-3-Round Polish Loop & Escalation Protocol
 
-1. **Round 1..3:** On `FAIL` from either Critic, fix **every** `criticalDefects` item and **every** `critical`/`major` item in `requiredFixes` (plus quick `minor` wins). Do NOT argue with the Critic or lower any threshold.
+1. **Round 1..3:** On `FAIL` from **any** of the 3 Critics, fix **every** `criticalDefects` item and **every** `critical`/`major` item in `requiredFixes` (plus quick `minor` wins). Do NOT argue with the Critic or lower any threshold.
 2. Re-run `pwsh -File verify.ps1` (must exit `0`).
-3. Spawn **brand-new fresh-context** Critic subagents (never reuse the previous round's Critic conversation so there is zero anchoring bias).
+3. Spawn **3 brand-new fresh-context** Critic subagents (never reuse previous rounds' Critic conversations so there is zero anchoring bias).
 4. **Escalation after 3 failed rounds:** Stop iterating, keep the repo green from `verify.ps1`, and report to the user in plain language with:
    - Each round's Critic JSON verdicts and score progression,
    - The remaining unresolved defects / trade-offs,

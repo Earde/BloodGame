@@ -2,10 +2,18 @@
 
 - **Slug:** `<nn-feature-slug>`
 - **Status:** `Draft | In Build | In Critic Review | Approved`
-- **Owner Loop:** `.agents/skills/bloodgame-feature-loop/SKILL.md`
+- **Owner Loop:** `.agents/skills/bloodgame-feature-loop/SKILL.md` (Loop v2.1)
 
 ## 1. Player Fantasy & Goal
-What should the player **feel**, **see**, and **do**? Why makes this fun and unmistakably GTA-style Stylized PBR rather than generic or boring?
+What should the player **feel**, **see**, and **do**? Why is this deeply interactive, fun, and unmistakably GTA-style Stylized PBR rather than generic or static?
+
+## 1.5. Living World Depth & Interactivity Matrix (`docs/LIVING_WORLD.md`)
+- **Lifecycle states:** Exact state machine (e.g., `INTACT -> FALLING -> BROKEN -> REPAIRING -> INTACT`, or `LOCKED -> BREAKING_IN -> UNLOCKED -> OPEN`).
+- **Environmental reactivity:** How the feature responds to `WorldClock` (Day / Golden Hour / Dusk / Night) and nearby entities.
+- **Player interactions:** Every way the player can interact (ram, shoot, enter, break in, open, trigger, repair).
+- **Recovery / cooldown:** What happens after destruction/use and how it returns cleanly to sync with `WorldClock`.
+- **Unique identity & zero fake placeholders:** Confirm zero fake/unenterable buildings and unique NPC models/identities (where applicable).
+- **Deep sub-slice breakdown:** If multi-system (e.g., enterable break-in building), list ordered vertical sub-slices — each verified independently through `verify.ps1` + all 3 Critics.
 
 ## 2. Blood Sim & Wire ABI Contract (`sim/`)
 - **State additions:** New fields/structs/constants in `sim/sim.blood` (keep fixed-capacity & 0-alloc).
@@ -39,7 +47,7 @@ What should the player **feel**, **see**, and **do**? Why makes this fun and unm
 - **Estimated draw calls delta:** `+N`
 - **Estimated visible triangles delta:** `+N`
 - **Estimated WASM size delta:** `+N KiB` (total `< 512 KiB`)
-- **Critical-path download delta:** `+N MB` (total `< 15 MB`)
+- **Per-asset sanity cap & culling impact:** Largest single `.glb` size (`<= 8 MB`, no hard 15 MB total cap) and how distance/zone/interior culling protects 60 FPS.
 
 ## 8. Verification Pack
 - **Native Blood tests (`sim/sim_tests.blood`):**

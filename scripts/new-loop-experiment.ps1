@@ -4,7 +4,7 @@ param(
     [ValidatePattern('^[a-z0-9][a-z0-9-]*$')]
     [string]$Name,
 
-    [string]$BaseTag = "loop-v2-core"
+    [string]$BaseTag = "loop-v2.1-core"
 )
 
 $ErrorActionPreference = "Stop"
