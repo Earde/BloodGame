@@ -1,9 +1,9 @@
 ---
 name: bloodgame-architecture
-description: Operational architecture workflow for BloodGame (Loop v3.2): Reuse-First Audit via docs/ARCHITECTURE.md + docs/CODEBASE_MAP.json, recursive disjoint vertical slices across Blood/TS/Blender, keeping composition roots thin, regenerating CODEBASE_MAP.json, running the 7-gate verify-architecture.mjs check, and splitting hotspots before hitting SLOC/CC limits.
+description: Operational architecture workflow for BloodGame (Loop v3.5): Reuse-First Audit via docs/ARCHITECTURE.md + docs/CODEBASE_MAP.json, recursive disjoint vertical slices across Blood/TS/Blender for any feature archetype (vehicles, characters/NPCs, weapons, interiors, missions, props, HUD), keeping composition roots thin, regenerating CODEBASE_MAP.json, running the 7-gate verify-architecture.mjs check, and splitting hotspots before hitting SLOC/CC limits.
 ---
 
-# BloodGame — Architecture & Slice Workflow (Loop v3.2)
+# BloodGame — Architecture & Slice Workflow (Loop v3.5)
 
 Use this skill whenever designing, adding, refactoring, or reviewing modules in BloodGame.
 
@@ -18,10 +18,10 @@ Before writing any new struct, helper, shader patch, pool, or Blender utility:
 4. If a genuinely missing cross-slice primitive is needed, add it to the shared layer (`sim/core/`, `web/src/engine/`, or `assets/scripts/lib/`) with unit tests — never duplicate it inside a slice.
 
 ## 2. Layer & Ownership Rules (Enforced Automatically)
-- **Blood (`sim/`):** `sim.core` has `deps: []`, `caps: []`. Slices (`sim/game/slices/<A>/`) may depend on `sim.core` only — **never** on `sim/game/world` or `sim/game/slices/<B>`.
+- **Blood (`sim/`):** `sim.core` has `deps: []`, `caps: []`. Slices (`sim/game/slices/<A>/`, e.g. `vehicle`, `character`, `npc`, `weapons`, `interiors`, `props`, `missions`) may depend on `sim.core` only — **never** on `sim/game/world` or `sim/game/slices/<B>`.
 - **Web (`web/src/`):** `engine/*` never imports `slices/*` or `app/*`. `slices/<A>/*` may import `engine/*` and `slices/world-abi.ts` — **never** `slices/<B>/*` or `app/*`. Zero `@ts-ignore`.
 - **Assets (`assets/scripts/`):** `lib/*` never imports `slices/*`. `slices/<A>/*` never imports `slices/<B>/*`.
-- **Wave B Parallel Safety & Recursive Ownership (Loop v3.2):** Follow `docs/RECURSIVE_AGENTS.md` (`D0 -> D1 -> D2 -> D3`, max depth 3). Every node owning `>= 2` independent assets, `>= 2` independent slices/files, or `> ~200` SLOC across distinct concerns fans out in parallel with strictly disjoint `OWNED_PATHS` / `FORBIDDEN_PATHS` and `<= 25`-line handoffs. Composition roots (`sim/game/world/world.blood`, `web/src/app/bootstrap.ts`, `assets/scripts/build_all_assets.py`) stay locked until all child leaves return; `D0` Integrator wires 1-line registrations once and runs `npm --prefix web run map`.
+- **Wave B Parallel Safety & Recursive Ownership (Loop v3.5):** Follow `docs/RECURSIVE_AGENTS.md` (`D0 -> D1 -> D2 -> D3`, max depth 3). Every node owning `>= 2` independent assets, `>= 2` independent slices/files, or `> ~200` SLOC across distinct concerns fans out in parallel with strictly disjoint `OWNED_PATHS` / `FORBIDDEN_PATHS` and `<= 25`-line handoffs. Composition roots (`sim/game/world/world.blood`, `web/src/app/bootstrap.ts`, `assets/scripts/build_all_assets.py`) stay locked until all child leaves return; `D0` Integrator wires 1-line registrations once and runs `npm --prefix web run map`.
 
 ## 3. Two-Tier ABI Discipline
 - Protocol constants live in `sim/core/abi.blood` ↔ `web/src/engine/abi.ts`.

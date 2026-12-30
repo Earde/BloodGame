@@ -10,6 +10,11 @@
         "widthX": [1.8, 2.5],
         "heightY": [1.05, 1.45],
         "lengthZ": [4.2, 4.8]
+      },
+      "turntable": {
+        "closeup": "rear",
+        "tintMesh": "car_body",
+        "tint": "#e02f36"
       }
     }
   ]

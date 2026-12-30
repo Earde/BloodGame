@@ -69,15 +69,26 @@ These 3 user-approved renders are the **non-negotiable visual benchmark** every 
 - **Readable visual hierarchy:** High-contrast vehicles and interactable props pop against lower-frequency, slightly warmer/desaturated road and building backgrounds.
 - **Chamfered edges:** Hero meshes and prominent props use beveled/chamfered edges (`0.02–0.08m`) so golden sunlight catches crisp edge highlights.
 
-### 4.1 Playable Coastal Architectural Ensemble & LookDev Rules (Loop v3.4)
+### 4.1 Playable Architectural Ensemble & LookDev Rules (Loop v3.5)
 
-Achieve `ref-01..03` urban/coastal richness with **zero fake buildings** by layering only 100% playable, open, or enterable architecture:
+Achieve `ref-01..03` Stylized PBR richness across **any** playable space (streets, interiors, piers, roofs, plazas) with **zero fake buildings**:
 - **Anchor structures:** 100% enterable Hero buildings (real interiors, working/breakable doors, `WorldClock` lights) paired with **100% open-air walkable/drivable Art Deco colonnades, covered patio pavilions, pergolas, boardwalks/piers, and coastal kiosks/lifeguard towers**.
 - **Foreground & edge density:** Stepped planters (with 1:1 matching collision), benches, streetlamps, bollards, and layered multi-tier palm groves breaking sightlines at low, mid, and high heights.
-- **Horizon Closure & Non-Linear Vista Rule:** Ban dead-straight road corridors terminating in a bare hill/mound or abrupt fog wall. Close both road ends and inland sightlines with curving vistas, layered coastal headlands, rocky outcrops, and multi-tier palm groves sweeping past fog — **zero bare concrete aprons, zero empty olive fields, and zero blunt road fog cutoffs**.
-- **Sun-on-Hero Azimuth Rule:** Golden Hour key sun azimuth must illuminate the hero vehicle and primary boulevard with crisp raking light and readable warm-vs-cool contrast — never bury the hero shot behind East/side building shadows (verified via `heroLighting` in `metrics.json`).
+- **Sightline & Backdrop Closure Rule:** Ban dead-straight corridors terminating in a bare hill/mound or abrupt fog wall, and ban unsealed interior voids. Close exterior road ends and inland sightlines with curving vistas, layered coastal headlands, rocky outcrops, and multi-tier palm groves sweeping past fog — and seal interiors with real walls, ceilings, floors, and framed windows.
+- **Hero Subject Illumination Rule:** Primary key light (outdoor Golden Hour sun azimuth OR interior key light) must illuminate the **hero subject and playable space** with crisp raking light and readable warm-vs-cool contrast — never bury the hero shot in accidental shadow (verified via `heroLighting` in `metrics.json`).
 - **Multi-Material Architectural Tint & Glazing Depth Rule:** Never apply whole-building monochromatic `setColorAt` tinting across walls, trim, pilasters, and roofs together. Split tintable stucco wall submeshes from untinted cream/stone trim/pilasters/awnings, and build recessed dark reflective glazing over real interior depth (never flat gray daytime stickers or solid orange nighttime slabs).
-- **Interior Clearance Rule:** Enterable buildings and drive-in bays must preserve clear vehicle/player lanes (`>= 0.45 m` margin from interior stools, counters, and columns) verified in framing screenshots.
+- **Navigable Clearance Rule:** Enterable buildings, doorways, corridors, and drive-in bays must preserve clear lanes (`>= 0.45 m` margin from stools, counters, furniture, and columns for whichever actor traverses the space — on-foot player, NPC, or vehicle).
+
+### 4.2 Stylized PBR Craft Standards Across Feature Archetypes
+
+| Archetype | Silhouette & Detail Bar | Material / PBR Separation | Contact, Motion & Reactivity |
+| --- | --- | --- | --- |
+| **Vehicles** (cars, boats, aircraft) | Artist-made CC0/modular hero geometry, chamfered body seams, interior/cockpit, recessed light cavities & rotors/props | Glossy clearcoat paint vs dark Fresnel glass vs bright alloy/chrome vs matte rubber tires (`sRGB 48–62`) | Ground/waterline flush (`minY`), contact AO, suspension/pitch/roll, working lights/brakes/doors |
+| **Characters & NPCs** | Expressive stylized proportions, distinct silhouette/hair/outfit per NPC (zero clones), clean face/hand topology | Matte skin & fabric (`roughness 0.72–0.92`) vs satin leather/denim vs metallic accessories/buckles | Grounded feet (`minY=0`), zero foot-sliding, idle/walk/run/react animations, unique archetype behavior |
+| **Weapons & Combat** | Crisp receiver, barrel, optic/sights, grip, magazine & mechanical rails (merged static hardware) | Blued/anodized metal vs brushed steel vs matte polymer/wood stock vs glowing optics/sights | Clean grip/hand alignment, muzzle flash + shell/spark/impact decals, recoil/reload animation, audio punch |
+| **Architecture & Interiors** | 3-layer exteriors + real open interior shells (walls, floor, ceiling, thickness, framed windows, furniture) | Separate tintable wall stucco vs untinted trim/pilasters vs recessed reflective glass vs wood/tile floors | Working/breakable hinged doors, `>= 0.45 m` navigable clearance, `WorldClock` interior/exterior lighting |
+| **Props, Foliage & Environment** | Chamfered functional street/room props; spherical/dome-normal foliage crowns; organic terrain/water variation | Non-metallic albedo inside `sRGB 50–200`, packed ORM scalar guard (`rough=1, metal=1, color='#fff'`), soft macro break-up | Destructible/interactable/repairable lifecycles, wind sway driven by deterministic Blood tick, feathered VFX |
+| **HUD, Menus & Diegetic UI** | Cohesive frosted-glass Vice Coast styling, crisp typography, compact collapsed defaults | High contrast legibility over both bright sky and dark night scenes | Zero overlap with hero subject/playfield, smooth live reactivity to P2P/sim state, mute & tier controls |
 
 ## 5. "Anti-Slop" Visual Red Flags (Auto-Fail / Heavy Penalty)
 

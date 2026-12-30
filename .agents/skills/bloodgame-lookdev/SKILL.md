@@ -1,9 +1,9 @@
 ---
 name: bloodgame-lookdev
-description: BloodGame's Loop v3.4 4-Layer Sequential LookDev workflow (Form/Clay -> Materials/Normal/Roughness -> Lighting/Value/Calibration/Grade -> Event-Driven VFX & Audio), 3x2 ref-triptych-compare.png, night/closeup/calibration captures, extended metrics.json diagnostics (incl. heroLighting Sun-on-Hero), and Mandatory Stage 2.2 Dual Fresh-Context Pre-Critics. Use during Stage 2 fast lookdev, Stage 2.2 pre-critic gating, and Stage 5 visual polish whenever iterating on lighting, materials, shaders, post-processing, or VFX.
+description: BloodGame's Loop v3.5 Feature-Agnostic 4-Layer Sequential LookDev workflow (Form/Clay -> Materials/Normal/Roughness -> Lighting/Value/Calibration/Grade -> Event-Driven VFX & Audio), 3x2 ref-triptych-compare.png, night/closeup/calibration captures, extended metrics.json diagnostics (incl. albedo-independent heroLighting via getLookDevSubject?.()), and Mandatory Stage 2.2 Dual Fresh-Context Pre-Critics. Use during Stage 2 fast lookdev, Stage 2.2 pre-critic gating, and Stage 5 visual polish for ANY visual feature (vehicles, characters/NPCs, weapons, interiors, props, environment, HUD).
 ---
 
-# BloodGame — 4-Layer Sequential LookDev Workflow (Loop v3.4)
+# BloodGame — 4-Layer Sequential LookDev Workflow (Loop v3.5)
 
 Stop guessing why a scene feels flat by tweaking ten knobs at once. Work strictly **bottom-up through Layers A → D** using `npm --prefix web run lookdev` (`~8s` fast capture), inspecting outputs side-by-side against `docs/references/*.jpg` via `read_file`.
 
@@ -19,7 +19,7 @@ generates:
 - **`ref-triptych-compare.png`** — **`3×2` Reference vs Live comparison** grid pairing all 3 approved benchmarks (`ref-01-hero-3quarter`, `ref-02-chase-action`, `ref-03-street-overview`) directly above their live LookDev shots
 - **`aov-contact-sheet.png`** — side-by-side diagnostic strip: **`reference | beauty | clay | value | roughness`**
 - **`04-night-street.png`** — dedicated night-lighting pass checking emissive rhythm, unlit dark glass, horizon silhouette separation, and road corridor readability
-- **`05-closeup-car.png`** — close-up hero vehicle craft shot inspecting taillight cavities, brake discs/calipers, glass Fresnel, clearcoat vs matte tire/trim contrast, texture seams, and wheel contact
+- **`05-closeup-car.png`** — close-up hero subject craft shot (vehicle rear/lights/brakes on the core sandbox; or the feature's primary close-up subject via `getLookDevSubject?.()` / scenario `02-closeup-detail.png`) inspecting PBR contrast, seams, cavities, glass Fresnel, and contact grounding
 - **`06-calibration.png`** — LookDev Calibration Spheres (chrome metal, mid-gray `18%` matte, glossy dielectric, clearcoat paint) lit under the exact active HDRI, `CSM`, `N8AO`, `LUT3D`, and `Bloom`
 - **`metrics.json`** — measured pixel diagnostics including `referenceMetrics` deltas and exposure/horizon flags
 
@@ -30,7 +30,7 @@ generates:
 Isolate geometry and camera framing with lighting/color stripped:
 - **Silhouettes:** Can you instantly identify the hero car, palms, lamps, curbs, and open doorways purely from silhouette?
 - **Organic variation:** Zero copy-paste rows of identical palms/props; vary yaw, slight scale, tilt, and spacing deterministically from Blood.
-- **Ground contact:** Every tire, curb, lamp base, bench foot, rock, and building threshold sits flush at `y = 0.0` (no hovering air gaps, no sunken wheels).
+- **Ground contact:** Every tire, foot, prop base, lamp, bench, rock, and building threshold sits flush at its declared support surface (`y = 0.0` or floor elevation — no hovering air gaps, no sunken bases).
 - **Framing & negative space:** Match focal axis, horizon line, and screen occupancy against the `3×2` `ref-triptych-compare.png`; HUD never covers the car or road ahead.
 
 > **Exit rule:** Do NOT tune bloom, LUT, or specular until the `clay` pass looks strong and grounded.
@@ -87,14 +87,14 @@ Use `capture-lookdev.mjs` metrics as **objective sanity checks** alongside visua
 | `luminanceContrast` | Spread / contrast ratio of scene luminance (`value` pass) | Clear dynamic range: crisp sunlit highlights + legible cool shadows | Too low -> hazy/washed-out gray image (lower fog/AO haze, boost sun key vs sky fill). Too high -> crushed pitch-black shadows or clipped blown highlights (check HDRI exposure, `LUT3D`, and emissive `<= 5.0`). |
 | `clippedWhiteRatio` | Fraction of pixels blown to near-white highlight clipping | Low share matching `referenceMetrics` (small crisp glints only) | Elevated -> blown sky, overexposed HDRI/sun key, or emissive `> 5.0` flooding bloom. Lower exposure, clamp emissives, verify `luminanceThreshold >= 1.50`. |
 | `crushedBlackRatio` | Fraction of pixels crushed to near-black shadow clipping | Low share matching `referenceMetrics` (deep dark crevices only) | Elevated -> unlit pitch-black shadows, pure-black dielectric albedo, or aggressive `LUT3D` toe. Raise cool sky/IBL fill and keep albedo in sRGB `50–200`. |
-| `heroLighting` | Projected screen-rect lighting stats over the hero car & surrounding road in `01-golden-hero.png` — albedo-independent `clayHero`/`clayRoad` plus `beautyHero`/`beautyRoad` (`meanLuminance`, `highlightRatio`, `shadowRatio`, `warmCoolDelta`, `heroShadowBuried`) | `heroShadowBuried: false` (`clayHero.meanLuminance >= 0.40`, `clayHero.warmCoolDelta >= -0.04`) | `heroShadowBuried: true` (`clayHero.meanLuminance < 0.40` or `clayHero.warmCoolDelta < -0.04`) -> building shadow is burying the hero car. Adjust Golden Hour sun azimuth/elevation or building siting in Stage 1.2/2. |
+| `heroLighting` | Projected screen-rect lighting stats over the active hero subject (`window.__GAME_DEBUG__.getLookDevSubject?.()`, defaulting to the sandbox vehicle) & surrounding ground/floor — albedo-independent `clayHero`/`clayRoad` plus `beautyHero`/`beautyRoad` (`subject`, `meanLuminance`, `highlightRatio`, `shadowRatio`, `warmCoolDelta`, `heroShadowBuried`) | `heroShadowBuried: false` (`clayHero.meanLuminance >= 0.40`, `clayHero.warmCoolDelta >= -0.04`) | `heroShadowBuried: true` (`clayHero.meanLuminance < 0.40` or `clayHero.warmCoolDelta < -0.04`) -> shadow is burying the hero subject. Adjust outdoor sun azimuth/elevation, interior key light, or placement in Stage 1.2/2. |
 | `upperBandJumpCount` | Abrupt luminance/color discontinuities across upper sky/horizon rows | Minimal, matching natural clouds/horizon silhouettes | Elevated -> hard sky-gradient banding, clipped skybox seam, z-fighting skyline, or bare flat horizon edge. Smooth sky shader/dithering and add midground horizon dressing. |
 
-## Mandatory Stage 2.2 Dual Fresh-Context Pre-Critics (Loop v3.4)
+## Mandatory Stage 2.2 Dual Fresh-Context Pre-Critics (Loop v3.5)
 
-Before Stage 3, `D0` **MUST** spawn **two brand-new flat `TypeName: "research"` Pre-Critics** in parallel (prompt templates in `docs/RECURSIVE_AGENTS.md` §7.4–7.5):
-- **`Pre-Critic A: Composition, Density & Horizon`** — inspects `ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, and `metrics.json` (`referenceMetrics`, `upperBandJumpCount`), incl. horizon closure & dedicated trailing `02-chase-action` framing.
-- **`Pre-Critic B: Materials, Lighting & Hero Craft`** — inspects `ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, `05-closeup-car.png`, `06-calibration.png`, and `metrics.json` (`referenceMetrics`, **`heroLighting`**, `clippedWhiteRatio`, `crushedBlackRatio`), incl. multi-material architectural tint separation, glazing depth, and packed ORM scalar guards.
+Before Stage 3 (when visual/spatial/HUD output changes), `D0` **MUST** spawn **two brand-new flat `TypeName: "research"` Pre-Critics** in parallel (prompt templates in `docs/RECURSIVE_AGENTS.md` §7.4–7.5):
+- **`Pre-Critic A: Composition, Framing & Closure`** — inspects `ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, and `metrics.json` (`referenceMetrics`, `upperBandJumpCount`), incl. exterior horizon / interior backdrop closure, distinct Shot 2 action/interaction framing, & navigable clearance.
+- **`Pre-Critic B: Materials, Lighting & Hero Craft`** — inspects `ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, `05-closeup-car.png`, `06-calibration.png`, and `metrics.json` (`referenceMetrics`, **`heroLighting`**, `clippedWhiteRatio`, `crushedBlackRatio`), incl. multi-material tint separation, glazing depth, packed ORM scalar guards, & archetype-matched close-up craft.
 
 **Gate:** Both must return **`PASS >= 7.5`** with **zero structural composition or lighting/material defects** (max **2 fast ~8s LookDev micro-loops**). *(Stage 2.2 never replaces the flat Stage 4 Quad Critics, whose unchanged `docs/CRITIC_RUBRIC.md` bar is `averageScore >= 8.0`, min dim `>= 7`, `criticalDefects: []`.)*
 

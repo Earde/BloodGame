@@ -14,7 +14,7 @@ Target: **Stable 60 FPS (≤ 16.67 ms/frame)** across mixed desktop GPUs and int
    - **Use `pmndrs/postprocessing` merged `EffectPass` (uber-shader)** rather than chaining separate full-screen `UnrealBloomPass`/`ShaderPass` stages.
    - **Selective HDR Bloom (`mipmapBlur: true`, `luminanceThreshold > 1.0`)** saves bandwidth and preserves crisp stylized contrast.
    - **AO (`N8AOPostPass`):** Runs at half resolution (`halfRes: true`, `gammaCorrection: false`) on `medium` and `high` presets with `EffectComposer` `multisampling: 0` paired with `SMAAEffect` inside the merged `EffectPass` (keeping `low` raw/AO-free).
-   - **Color Grading & Procedural VFX Atlas:** `LUT3DEffect` uses a single startup-baked `32×32×32` `Data3DTexture`, and `web/src/vfx-atlas.ts` stays **`< 1.5 MB` VRAM** (shared periodic noise, soft smoke puff, 4-point star glint).
+   - **Color Grading & Procedural VFX Atlas:** `LUT3DEffect` uses a single startup-baked `32×32×32` `Data3DTexture`, and `web/src/engine/vfx-atlas.ts` stays **`< 1.5 MB` VRAM** (shared periodic noise, soft smoke puff, 4-point star glint).
 5. **Single-load PMREM IBL:** Bake/prefilter the sky dome or compressed HDR environment once via `PMREMGenerator` at startup; do not recompute on preset switches or per frame.
 6. **VRAM, Per-Asset Sanity & Culling Discipline:** Total game content is **not** capped at 15 MB — interiors, districts, and props can scale richly via streaming/on-demand caching as long as **what is actively rendered stays at 60 FPS**. Compress textures where appropriate, cap texture sizes (`512–1024` for props/interiors, `1024–2048` only for road/hero trim sheets), enforce per-asset sanity caps (`maxSingleAssetBytes: 8 MB` in `perf-budgets.json` + exact bounds in `assets/asset-budgets.json`), distance/zone-cull interiors & props, and call `.dispose()` when tearing down or switching composers/shadow maps.
 
@@ -40,7 +40,7 @@ Machine-readable source of truth: [`web/tests/perf-budgets.json`](../web/tests/p
 These hold across **all** presets (`low`, `medium`, `high`):
 
 - **WASM Brain Size:** `web/public/sim.wasm < 512 KiB` (`524,288` bytes).
-- **Zero Hot-Loop Heap Allocations:** Fixed-timestep simulation ticks + P2P snapshot write/apply enforce `@budget(max_heap_allocs: 0)` in `sim/sim_tests.blood`.
+- **Zero Hot-Loop Heap Allocations:** Fixed-timestep simulation ticks + P2P snapshot write/apply enforce `@budget(max_heap_allocs: 0)` in `sim/game/world/world_tests.blood` and slice `*_tests.blood`.
 - **Per-Asset Sanity Cap (No Hard 15 MB Total Cap):** Individual normalized `.glb` assets must stay `<= 8 MB` (`maxSingleAssetBytes: 8388608`) and obey their exact entry in `assets/asset-budgets.json`. Active rendering stays strictly inside preset draw-call/triangle/VRAM limits via culling and zone activation.
 - **P2P Sync Accuracy:** Player position error `< 0.75 m`, yaw error `< 0.08 rad` over real WebRTC DataChannels.
 - **Zero Runtime Errors:** `0` console errors, `0` uncaught page errors, `0` failed network requests, `0` WebGL errors.
@@ -67,4 +67,4 @@ Loop v3.0 renderer modules & fixed footprints (all numeric preset caps above rem
 - **`CSM` cascade counts:** `low` = `0` (contact/blob shadow only), `medium` = `2 × 1024`, `high` = `3 × 2048`.
 - **`N8AOPostPass`:** `halfRes: true`, `gammaCorrection: false`, paired with `EffectComposer` `multisampling: 0` + `SMAAEffect` inside the merged `EffectPass`.
 - **`LUT3DEffect`:** Startup-baked `32³` (`32×32×32`) `Data3DTexture` (~128–512 KiB depending on format, zero per-frame allocations).
-- **`web/src/vfx-atlas.ts`:** Startup-baked procedural atlas (4-channel periodic noise + soft smoke puff + 4-point star glint) budgeted at **`< 1.5 MB` VRAM**.
+- **`web/src/engine/vfx-atlas.ts`:** Startup-baked procedural atlas (4-channel periodic noise + soft smoke puff + 4-point star glint) budgeted at **`< 1.5 MB` VRAM**.

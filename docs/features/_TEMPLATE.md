@@ -2,7 +2,16 @@
 
 - **Slug:** `<nn-feature-slug>`
 - **Status:** `Draft | In Build | In Critic Review | Approved`
-- **Owner Loop:** `.agents/skills/bloodgame-feature-loop/SKILL.md` (Loop v3.4)
+- **Owner Loop:** `.agents/skills/bloodgame-feature-loop/SKILL.md` (Loop v3.5)
+- **Feature Archetype(s):** `vehicle | character-npc | weapon-combat | architecture-interior | world-prop-env | gameplay-system-ui-audio`
+- **Applicable Stages (`docs/RECURSIVE_AGENTS.md` §1.1):**
+  - `[x]` Stage 1 Spec & Reuse-First Audit (always)
+  - `[ ]` Stage 1.2 Visual & Spatial Blueprint (required when visual/spatial/HUD output changes)
+  - `[ ]` Stage 1.5 Asset Pipeline & 6-Tile Turntable Critic (`N/A` only if zero `.glb` assets added/changed)
+  - `[ ]` Wave A Sim / P2P Lead (required when Blood sim, ABI, or P2P sync changes)
+  - `[ ]` Wave B Visual Craft Leads (list applicable subset of the 5 generic domains)
+  - `[ ]` Stage 2.2 Dual Visual Pre-Critics (required when visual/spatial/HUD output changes)
+  - `[x]` Stage 2.5 Scenario + Stage 3 14-Step Gate + Stage 4 Quad Critics + Stage 5 Polish (always)
 
 ## 1. Player Fantasy & Goal
 What should the player **feel**, **see**, and **do**? Why is this deeply interactive, fun, and unmistakably GTA-style Stylized PBR rather than generic or static?
@@ -22,25 +31,25 @@ What should the player **feel**, **see**, and **do**? Why is this deeply interac
   - `assets/scripts/build_all_assets.py`:
 - **New shared primitive (only if none exists):** justify why it belongs in `sim/core/`, `web/src/engine/`, or `assets/scripts/lib/`.
 
-## 1.3. Visual Composition, Density & Color Script Blueprint (Loop v3.4)
+## 1.3. Visual & Spatial Composition Blueprint (Loop v3.5)
 
-- **Sun-on-Hero Azimuth & Shadow Corridor Check:** `<Golden Hour sun azimuth/elevation + confirmation that hero vehicle & boulevard sit in direct raking sunlight, not behind building shadows; target heroLighting.heroShadowBuried === false>`
-- **Horizon Closure & Inland Density Plan:** `<How BOTH road ends and inland backdrop behind buildings close with curving vistas/headlands/groves — zero bare mounds or blunt fog walls>`
-- **Multi-Material Tint & Glazing Depth Check:** `<Tintable wall submeshes separated from untinted cream/stone trim & pilasters; recessed dark reflective glazing over interior depth; packed ORM scalar guards>`
-- **3-Shot Matrix (matched directly against `docs/references/ref-01..03`):**
-  | Shot | Reference Match | Camera Angle & Framing (`assertInFrame`) | Hero Focus & Value Separation | Key Sky / Time-of-Day Cue |
+- **Hero Subject Illumination Check:** `<Outdoor Golden Hour sun azimuth/elevation OR interior key light setup verifying hero subject & playable space receive crisp raking light; target heroLighting.heroShadowBuried === false>`
+- **Sightline & Backdrop Closure Plan:** `<Exterior road ends/inland vista/headlands OR interior walls/ceiling/framed windows — zero bare mounds, blunt fog walls, or void leaks>`
+- **Multi-Material Tint, Glazing & ORM Check:** `<Tintable wall/shell submeshes separated from untinted trim/hardware; recessed dark reflective glazing over interior depth; packed ORM scalar guards>`
+- **Feature 3-Shot Framing Matrix (graded against `docs/ART_BIBLE.md` §4.2 & `docs/references/`):**
+  | Shot | Role | Camera Angle & Framing (`assertInFrame`) | Hero Focus & Value Separation | Key Light / Context Cue |
   | --- | --- | --- | --- | --- |
-  | `01-hero-3quarter` | `ref-01-hero-3quarter.jpg` | Front 3/4, low-hero horizon | Clearcoat hero vs matte asphalt + warm-key / cool-fill | Golden Hour |
-  | `02-chase-action` | `ref-02-chase-action.jpg` | **Dedicated trailing rear 3/4** (distinct from `01-hero-3quarter`) | PBR separation, selective bloom, VFX, grounded contact AO | Golden Hour / Dusk |
-  | `03-overview` | `ref-03-street-overview.jpg` | Elevated intersection / coast | Full sightline density, closed horizon, zero bare aprons | Golden Hour |
-- **Macro-Meso-Micro Density Plan (Playable Coastal Ensemble):**
-  - *Macro (horizon & silhouettes):* Enterable buildings, open-air colonnades/pavilions/piers/kiosks, layered cliffs/dunes, multi-tier palms.
-  - *Meso (street/corridor rhythm):* Stepped planters, pergolas, glowing streetlamps, crosswalks, curbs, coastal props.
-  - *Micro (surface & foreground):* Asphalt weathering, tire wear tracks, contact AO, foliage wind sway, feathered VFX pools.
-- **Collider-to-GLB Spatial Anchor Table (1:1 parity — zero split offsets):**
-  | Entity / Asset | Blood AABB / Doorway / Resting Angle | Rendered GLB Bounds & Origin (`minY`) | Interior Clearance (`>= 0.45 m`) | Verified Parity |
+  | `01-hero-3quarter` | Hero Showcase | Primary 3/4 establishing shot of the hero subject | Clear PBR separation vs background + warm-key / cool-fill | Golden Hour / Interior Key |
+  | `02-closeup-detail` / `02-chase-action` | Dedicated Action / Interaction Close-Up | Distinct angle from Shot 1 (trailing chase, combat aim, door/UI interaction, or asset detail) | Selective bloom, contact AO, VFX, seam/UI clarity | Active State |
+  | `03-overview` | Spatial Context | Elevated or wide framing of the playable zone/room | Full density, closed backdrop/horizon, zero bare aprons or voids | Golden Hour / Active State |
+- **Feature Ensemble / Density Plan (adapt to archetype):**
+  - *Macro (space & silhouettes):* Enterable buildings/rooms, open-air structures, terrain/backdrop layers, or main layout hierarchy.
+  - *Meso (rhythm & props):* Functional street/interior furniture, NPC variety, weapon/loadout stations, interactive props.
+  - *Micro (surface & foreground):* PBR weathering, macro variation, contact AO, wind sway, feathered VFX, clean UI typography.
+- **Collider-to-GLB & Navigable Clearance Table (1:1 parity — zero split offsets):**
+  | Entity / Asset | Blood AABB / Doorway / Pivot | Rendered GLB Bounds & Origin (`minY`) | Navigable Clearance (`>= 0.45 m`) | Verified Parity |
   | --- | --- | --- | --- | --- |
-  | `<example_prop>` | `<cx, cy, cz, hx, hy, hz, yaw>` | `<matching bounds, minY=0.0>` | `<N/A or min m>` | `[ ] 1:1` |
+  | `<example_entity>` | `<cx, cy, cz, hx, hy, hz, yaw>` | `<matching bounds, minY contact>` | `<N/A or min m for player/NPC/vehicle>` | `[ ] 1:1` |
 - **Draw-Call Budget Plan (`low <= 80`, `medium <= 120`, `high <= 150`):**
   | Layer / Slice | Est. Draw Calls (`med`) | Instancing / Batching Strategy |
   | --- | --- | --- |

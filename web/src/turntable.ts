@@ -35,6 +35,9 @@ async function boot(): Promise<void> {
   const params = new URLSearchParams(window.location.search)
   const assetUrl = params.get('asset') || './assets/sports_car.glb'
   const envUrl = params.get('env') || './assets/env/qwantani_sunset_puresky_1k.hdr'
+  const closeupPreset = (params.get('closeup') || 'front').toLowerCase()
+  const tintMesh = params.get('tintMesh') || ''
+  const tintColor = params.get('tint') || ''
 
   const labelEl = document.getElementById('label')
   if (labelEl) {
@@ -121,13 +124,19 @@ async function boot(): Promise<void> {
       } else if (geom.attributes.position) {
         triangles += geom.attributes.position.count / 3
       }
-      // Make neutral vertex-colored car_body preview clearly tinted crimson on the turntable.
-      if (obj.name === 'car_body' && obj.material instanceof THREE.MeshStandardMaterial) {
-        const cloned = obj.material.clone()
-        cloned.color.set('#e02f36')
-        cloned.roughness = 0.2
-        cloned.metalness = 0.35
-        obj.material = cloned
+      // Apply optional manifest-driven preview tint (or legacy fallback for manual sports_car preview).
+      if (obj.material instanceof THREE.MeshStandardMaterial) {
+        if (tintMesh && tintColor && obj.name === tintMesh) {
+          const cloned = obj.material.clone()
+          cloned.color.set(tintColor)
+          obj.material = cloned
+        } else if (!tintMesh && assetUrl.includes('sports_car') && obj.name === 'car_body') {
+          const cloned = obj.material.clone()
+          cloned.color.set('#e02f36')
+          cloned.roughness = 0.2
+          cloned.metalness = 0.35
+          obj.material = cloned
+        }
       }
     }
   })
@@ -197,7 +206,9 @@ async function boot(): Promise<void> {
     const dist = viewName === 'closeup' ? baseDist * 0.58 : baseDist
     const target =
       viewName === 'closeup'
-        ? new THREE.Vector3(center.x, center.y, center.z)
+        ? closeupPreset === 'head'
+          ? new THREE.Vector3(center.x, box.min.y + size.y * 0.78, center.z)
+          : new THREE.Vector3(center.x, center.y, center.z)
         : new THREE.Vector3(center.x, Math.max(center.y, size.y * 0.45), center.z)
 
     // Note: game forward is -Z, so front34 looks from (-Z, +X) back toward the asset nose.
@@ -213,7 +224,11 @@ async function boot(): Promise<void> {
         dir.set(-0.68, 0.28, 0.78)
         break
       case 'closeup':
-        dir.set(-0.62, 0.22, 0.78)
+        if (closeupPreset === 'rear') dir.set(-0.62, 0.22, 0.78)
+        else if (closeupPreset === 'head') dir.set(0.50, 0.16, -0.85)
+        else if (closeupPreset === 'top') dir.set(0.45, 0.75, -0.55)
+        else if (closeupPreset === 'center') dir.set(0.0, 0.10, -1.0)
+        else dir.set(0.62, 0.22, -0.78)
         break
       case 'night':
         dir.set(-0.66, 0.24, 0.78)

@@ -1,4 +1,4 @@
-# BloodGame — Stylized PBR Shader & Rendering Cookbook (Loop v3.4)
+# BloodGame — Stylized PBR Shader & Rendering Cookbook (Loop v3.5)
 
 > Practical WebGL2 + Three.js `0.175` + `pmndrs/postprocessing` + `n8ao` + `CSM` recipes for BloodGame's **dumb projector** (`web/src/`). Zero gameplay or physics logic may live in TypeScript or GLSL — shaders read flat instance/telemetry data from Blood (`sim/`) and local projection time/uniforms only.
 
@@ -59,7 +59,7 @@ All dielectrics keep base albedo inside **sRGB `50–200`** (never pure `#000` b
 
 Three.js `CSM` injects its own `onBeforeCompile` callback and program cache behavior. Assigning `mat.onBeforeCompile = ...` directly **silently destroys shadows** or causes shader-cache collisions.
 
-Always use **`chainOnBeforeCompile(mat, cacheKeySuffix, patchFn)`** from `web/src/renderer-core.ts`:
+Always use **`chainOnBeforeCompile(mat, cacheKeySuffix, patchFn)`** from `web/src/engine/shader-utils.ts`:
 
 ```ts
 // 1. Register material with CSM FIRST (medium/high presets only).
@@ -114,7 +114,7 @@ roughnessFactor = clamp(roughnessFactor + (0.5 - macroN) * 0.14, 0.04, 1.0);
 Flat leaf-card normals look papery and dark under directional golden-hour lighting.
 
 1. **Blender Spherical/Dome Vertex Normal Transfer (Asset Stage):**
-   - For palm crowns and coastal shrubs, transfer normals from a smooth enclosing sphere/dome (`Data Transfer` modifier or custom loop normal blend in `build_foliage_coast.py`) biased slightly upward (`+Z` in Blender / `+Y` in glTF).
+   - For palm crowns and coastal shrubs, transfer normals from a smooth enclosing sphere/dome (`Data Transfer` modifier or custom loop normal blend in `assets/scripts/slices/<name>/`) biased slightly upward (`+Z` in Blender / `+Y` in glTF).
    - Preserves soft sunlit crowns and cohesive dark-side silhouettes across every viewing angle.
 2. **Backlit Golden-Hour Subsurface Translucency (Shader Stage):**
    - Inject view-to-sun wrap/back-scatter in `#include <lights_fragment_end>`:
@@ -129,7 +129,7 @@ Flat leaf-card normals look papery and dark under directional golden-hour lighti
 
 ---
 
-## 6. Startup-Baked Procedural VFX Atlas & Soft Particles (`web/src/vfx-atlas.ts`)
+## 6. Startup-Baked Procedural VFX Atlas & Soft Particles (`web/src/engine/vfx-atlas.ts`)
 
 Avoid white circular dot sprites and external PNG bloat by baking a compact **procedural VFX atlas** once at startup (`< 1.5 MB` VRAM, disposed cleanly on teardown):
 

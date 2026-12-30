@@ -1,11 +1,11 @@
 ---
 name: bloodgame-feature-loop
-description: End-to-end Loop v3.4 Visual-First Studio feature delivery and polish loop for BloodGame (Stages 1 -> 1.2 -> 1.5 -> 2 -> 2.2 -> 2.5 -> 3 -> 4 -> 5: Spec + Reuse-First Audit -> Sun-on-Hero/Horizon/Clearance Blueprint -> Recursive Asset Leads & 6-Tile Dual-Lighting Turntable Critic w/ Multi-Mat Tint & ORM Guards -> Wave A Sim + 5-Lead Visual Wave B -> Mandatory Stage 2.2 Dual Visual Pre-Critics w/ heroLighting -> Scenario & P2P Lead w/ assertInFrame -> 14-Step Technical Gate incl. nondeterministic-slice-clock -> Flat Fresh-Context Quad Critics -> Max-3-Round Polish Loop). Use whenever building, upgrading, or polishing any gameplay, rendering, asset, HUD, audio, or multiplayer feature in BloodGame.
+description: End-to-end Loop v3.5 Feature-Agnostic Visual-First Studio feature delivery and polish loop for BloodGame (any GTA-Online feature: vehicles, characters/NPCs, weapons/combat, enterable interiors, world props/env, HUD/menus/audio, P2P modes). Stages 1 -> 1.2 -> 1.5 -> 2 -> 2.2 -> 2.5 -> 3 -> 4 -> 5 with Feature Classification & Stage Applicability Matrix, generic 6-tile turntables, adaptive Wave B leads, mandatory Stage 2.2 Dual Visual Pre-Critics, 14-step gate, flat fresh-context Quad Critics, and max-3-round polish loop. Use whenever building, upgrading, or polishing any feature in BloodGame.
 ---
 
-# BloodGame — Loop v3.4: Visual-First Studio Feature Loop
+# BloodGame — Loop v3.5: Feature-Agnostic Studio Feature Loop
 
-Follow these stages in exact order: **`1 -> 1.2 -> 1.5 -> 2 -> 2.2 -> 2.5 -> 3 -> 4 -> 5`**, using the **`D0 -> D1 -> D2 -> D3` recursive delegation protocol** in `docs/RECURSIVE_AGENTS.md` (max depth `3`; **Never-Fill-Context Rule:** any node owning `>= 2` independent assets, `>= 2` independent slices/files, or `> ~200` SLOC across distinct concerns spawns parallel `TypeName: "self"` children with disjoint `OWNED_PATHS`/`FORBIDDEN_PATHS` and compact `<= 25`-line handoffs).
+Follow these stages in exact order: **`1 -> 1.2 -> 1.5 -> 2 -> 2.2 -> 2.5 -> 3 -> 4 -> 5`** (scoped via the **Feature Classification & Stage Applicability Matrix** in `docs/RECURSIVE_AGENTS.md` §1.1), using the **`D0 -> D1 -> D2 -> D3` recursive delegation protocol** (max depth `3`; **Never-Fill-Context Rule:** any node owning `>= 2` independent assets, `>= 2` independent slices/files, or `> ~200` SLOC across distinct concerns spawns parallel `TypeName: "self"` children with disjoint `OWNED_PATHS`/`FORBIDDEN_PATHS` and compact `<= 25`-line handoffs).
 
 > **Zero Cheating Contract:** `docs/CRITIC_RUBRIC.md` bars are unchanged (`averageScore >= 8.0`, every dimension `>= 7`, `criticalDefects: []`). Never weaken budgets, delete/skip tests, raise SLOC/CC limits, or skip any stage/Critic. Never self-grade.
 
@@ -13,21 +13,22 @@ Follow these stages in exact order: **`1 -> 1.2 -> 1.5 -> 2 -> 2.2 -> 2.5 -> 3 -
 1. Read `docs/ARCHITECTURE.md` and `docs/CODEBASE_MAP.json` **first** (Reuse-First Audit — see `.agents/skills/bloodgame-architecture/SKILL.md`).
 2. Read `docs/references/*.jpg` (all 3 approved Top-1% benchmarks), `docs/ART_BIBLE.md`, `docs/SHADER_COOKBOOK.md`, `docs/LIVING_WORLD.md`, `docs/QUALITY_BAR.md`, `docs/PERFORMANCE_BUDGETS.md`, and `docs/features/_TEMPLATE.md`.
 3. Create `docs/features/<NN>-<slug>.md` filling out **every** section:
+   - **Feature Classification & Stage Applicability** (`vehicle | character-npc | weapon-combat | architecture-interior | world-prop-env | gameplay-system-ui-audio` — mark Stage 1.5 `N/A` only when zero `.glb` assets are added/changed; list applicable Wave B domains)
    - Reuse-First Audit (exact `sim/core/`, `web/src/engine/`, `assets/scripts/lib/` symbols reused, new slice dirs, disjoint ownership, 1-line composition-root registrations)
-   - Living World Depth & Interactivity Matrix (lifecycle states, `WorldClock` reactivity, interactions, recovery, zero fake buildings, unique identity)
+   - Living World Depth & Interactivity Matrix (lifecycle states, `WorldClock`/context reactivity, interactions, recovery, zero fake buildings, unique NPC identity)
    - Deep Sub-Slice Decomposition (if multi-system, each sub-slice runs the full loop + all 4 Critics)
    - Two-Tier ABI contract (`sim/core/abi.blood` ↔ `web/src/engine/abi.ts`, `sim/game/world/abi.blood` ↔ `web/src/slices/world-abi.ts`), hybrid P2P sync, assets, juice/HUD/Web Audio hooks, presets, budgets, and verification pack (Blood tests + 6-tile turntables + 6-frame state-transition filmstrip).
 4. Set status to `In Build`.
 
-## Stage 1.2 — Art Direction & Spatial Composition Blueprint (`D1` Planner)
-Spawn **`D1: Art Direction & Spatial Composition Planner`** (`docs/RECURSIVE_AGENTS.md` §7.1) before building assets or scene code to lock:
-- Macro layout, focal sightlines, foreground/midground/horizon layering, **Horizon Closure & inland density** (no dead-straight road ending in a bare hill/fog wall), and **Sun-on-Hero azimuth check** (direct raking golden sunlight on hero vehicle & boulevard).
-- 3-shot framing matrix (`01-hero-3quarter`, **dedicated trailing rear-3/4 `02-chase-action`**, `03-street-overview`) with `assertInFrame(...)` anchor targets.
-- Playable Coastal Ensemble plan (enterable buildings with separate tintable walls vs untinted trim/pilasters & recessed glazing, street furniture clusters, organic palm/shrub variation, night emissive rhythm).
-- Collider-to-GLB anchor table (1:1 Blood collider bounds ↔ GLB dimensions, `minY = 0.0`, doorway clearances, **`>= 0.45 m` interior vehicle/player clearance** from stools/columns).
+## Stage 1.2 — Art Direction & Spatial Planner (`D1` Planner — when visual/spatial/HUD changes)
+Spawn **`D1: Art Direction & Spatial Planner`** (`docs/RECURSIVE_AGENTS.md` §7.1) before building assets or scene code to lock:
+- Macro layout/silhouette plan, focal sightlines, **Sightline & Backdrop Closure** (exterior horizon/inland OR interior walls/ceiling/framed windows), and **Hero Subject Illumination check** (outdoor sun azimuth OR interior key light).
+- Feature 3-shot framing matrix (**Hero Showcase** `01-hero-3quarter`, **Dedicated Action/Interaction Close-Up** `02-closeup-detail` or trailing `02-chase-action`, **Spatial Context Overview** `03-overview`) with `assertInFrame(...)` anchor targets.
+- Applicable Ensemble/Dressing plan (enterable buildings with separate tintable walls vs untinted trim/pilasters & recessed glazing, interior furniture, organic props/foliage, character/weapon silhouettes, night emissive rhythm, or HUD hierarchy).
+- Collider-to-GLB anchor table (1:1 Blood collider bounds ↔ GLB dimensions, `minY` contact/pivot, doorway widths, **`>= 0.45 m` navigable clearance** for whichever actor traverses the space).
 - Per-preset draw-call budget plan (`low <= 80`, `medium <= 120`, `high <= 150`; `<= 4–6` material groups per architectural GLB).
 
-## Stage 1.5 — Recursive Asset Leads & Hard 6-Tile Dual-Lighting Turntable Critic
+## Stage 1.5 — Recursive Asset Leads & Hard 6-Tile Turntable Critic *(skip only if zero `.glb` assets added/changed)*
 1. Read `.agents/skills/bloodgame-art-asset/SKILL.md` and `docs/ART_BIBLE.md` §5.1.
 2. Declare CC0/CC-BY models, HDRIs, and PBR textures in `assets/manifest.json` and fetch via `node assets/scripts/fetch_cc0_assets.mjs`.
 3. Delegate modular Blender 5.3 slice builders **recursively** (`D0 -> D1 Asset Domain Leads -> D2/D3 single-asset micro-specialists`, `TypeName: "self"`):
@@ -47,21 +48,21 @@ Read `.agents/skills/bloodgame-lookdev/SKILL.md`, `docs/SHADER_COOKBOOK.md`, and
    - Update both sides of any Tier 2 ABI change (`sim/game/world/abi.blood` ↔ `web/src/slices/world-abi.ts`).
    - Keep hot tick + snapshot write/apply allocation-free (`@budget(max_heap_allocs: 0)`).
    - Write sibling `*_tests.blood` covering happy path, determinism, edge cases, NaN/duplicate snapshot rejection, and snapshot round-trip.
-2. **Wave B — 5 Disjoint Visual Craft `D1` Leads** (fast ~8s `npm --prefix web run lookdev` loop):
-   - **`D1 Sky / Lighting / Grade Lead`** — HDRI + PMREM IBL, golden-hour sun/fill balance, `CSM`, `N8AO`, `Bloom` (`luminanceThreshold >= 1.50`), `LUT3D`, `ToneMapping`, `SMAA`.
-   - **`D1 Terrain / Ocean / Macro-Meso Dressing Lead`** — terrain/road/curb/ocean shaders, macro variation, foliage placement, sand/grass/gutter seam dressing, horizon continuity.
-   - **`D1 Enterable Architecture / Interactive Props Lead`** — building interiors, hinged doors, street furniture, bollards/lamps/props, collider-to-GLB alignment, night emissives.
-   - **`D1 Hero Vehicle / Close-Up Materials Lead`** — clearcoat/alloy/rubber PBR contrast, glass Fresnel, taillight cavities, brake discs/calipers, wheel/ground contact, `05-closeup-car.png` polish.
-   - **`D1 VFX / HUD / LookDev Capture Lead`** — `vfx-atlas.ts`, noise-eroded soft smoke/spray/sparks, NaN-safe GLSL, zero dead uniforms, clean `.dispose()`, HUD (`web/src/app/hud.ts`), and LookDev capture/metrics outputs.
+2. **Wave B — Feature-Adaptive Visual Craft `D1` Leads** (spawn **only the applicable subset** of these 5 disjoint domains; fast ~8s `npm --prefix web run lookdev` loop):
+   - **`D1 Atmosphere / Lighting / Grade Lead`** — HDRI + PMREM IBL, outdoor sun/moon OR interior key/fill lighting, weather, `CSM`, `N8AO`, `Bloom` (`luminanceThreshold >= 1.50`), `LUT3D`, `ToneMapping`, `SMAA`.
+   - **`D1 Environment / World / Interior Dressing Lead`** — terrain/water/district/room shell shaders, macro variation, foliage placement, seam dressing, backdrop/horizon closure.
+   - **`D1 Interactive Architecture & World Props Lead`** — enterable buildings, hinged/breakable doors, street/interior furniture, destructible/interactable props, collider-to-GLB alignment, night emissives.
+   - **`D1 Hero Subject & Close-Up Craft Lead`** — the feature's primary visual hero (Vehicle, Character/NPC, Weapon/Equipment, or Landmark): PBR material contrast, rigging/animation grounding, glass/metal/fabric detail, close-up polish.
+   - **`D1 VFX / HUD / LookDev Capture Lead`** — `vfx-atlas.ts`, noise-eroded soft particles/impacts/trails, NaN-safe GLSL, zero dead uniforms, clean `.dispose()`, HUD/menus (`web/src/app/hud.ts`), and LookDev/subject-hook (`getLookDevSubject?.()`) captures.
 3. **`D0` Integrator Wiring (single owner):**
    - Wire 1-line registrations in `sim/game/world/world.blood`, `web/src/app/bootstrap.ts`, and `assets/scripts/build_all_assets.py` (keep every root `<= 300` SLOC).
    - Regenerate structural map: `npm --prefix web run map`.
    - Run `node web/tests/verify-resources.mjs && node web/tests/test-verify-resources.mjs && npm --prefix web run typecheck && npm --prefix web run build && npm --prefix web run lookdev`.
 
-## Stage 2.2 — MANDATORY Dual Fresh-Context Visual Pre-Critics (Before Stage 3!)
-`D0` spawns **both** flat fresh-context `TypeName: "research"` Pre-Critics in parallel (`docs/RECURSIVE_AGENTS.md` §7.4–7.5) inspecting `ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, `05-closeup-car.png`, `06-calibration.png`, and `metrics.json` (`referenceMetrics`, **`heroLighting`**, `clippedWhiteRatio`, `crushedBlackRatio`, `upperBandJumpCount`):
-- **`Pre-Critic A: Composition, Density & Horizon`** — checks closed horizon/inland backdrop, distinct trailing `02-chase-action`, and interior clearance.
-- **`Pre-Critic B: Materials, Lighting & Hero Craft`** — checks **`heroLighting.heroShadowBuried === false`**, multi-material tint & glazing separation, packed ORM scalar guards, and hero close-up craft.
+## Stage 2.2 — MANDATORY Dual Fresh-Context Visual Pre-Critics *(when visual/spatial/HUD output changes)*
+`D0` spawns **both** flat fresh-context `TypeName: "research"` Pre-Critics in parallel (`docs/RECURSIVE_AGENTS.md` §7.4–7.5) inspecting `ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, `05-closeup-car.png`, `06-calibration.png`, and `metrics.json` (`referenceMetrics`, **`heroLighting`**, `clippedWhiteRatio`, `crushedBlackRatio`, `upperBandJumpCount`) plus any feature scenario PNGs:
+- **`Pre-Critic A: Composition, Framing & Closure`** — checks sightline/backdrop closure, distinct Shot 2 action/interaction/chase angle, navigable clearance (`>= 0.45 m`), and UI clarity.
+- **`Pre-Critic B: Materials, Lighting & Hero Craft`** — checks **`heroLighting.heroShadowBuried === false`**, multi-material tint & glazing separation, packed ORM scalar guards, and archetype-appropriate hero close-up craft.
 
 **Exit rule:** Both must return **`PASS >= 7.5`** with **zero structural composition or lighting/material defects** before Stage 2.5/3. If either returns `FIX_FIRST`, route fixes to the owning Wave B lead(s) and re-run up to **2 fast ~8s LookDev micro-loops** with fresh Pre-Critics. *(Stage 2.2 accelerates convergence; it NEVER replaces the Stage 4 Quad Critics.)*
 

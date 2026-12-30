@@ -1,4 +1,4 @@
-# BloodGame — Quality Bar & Feature Definition of Done (Loop v3.1)
+# BloodGame — Quality Bar & Feature Definition of Done (Loop v3.5)
 
 Every feature built by an agent in BloodGame must satisfy **all 8 pillars** below before entering the **Quad-Critic** gate. Nothing ships "bare bones" or "placeholder-only — polish later."
 
@@ -24,7 +24,7 @@ Every feature built by an agent in BloodGame must satisfy **all 8 pillars** belo
 ### 4. Physical Feedback & Juice
 - **Camera dynamics:** Speed/impact-aware FOV, lag, tilt, or shake computed in Blood (`sim/game/world/camera.blood`).
 - **Motion & animation transitions:** Smooth easing/damping (`ease_in_quad`, `ease_out_cubic`), recoil/lean, turning wheels — never instant pops.
-- **Particles & VFX:** Impact sparks, tire dust/smoke, skid marks, glow/flashes aligned with physical causes.
+- **Particles & VFX:** Impact sparks, dust/smoke, water spray, muzzle flashes, debris, or glow/trails aligned with physical causes (never raw circular blob sprites).
 
 ### 5. Web Audio SFX Hooks
 - No feature ships completely silent.
@@ -32,7 +32,7 @@ Every feature built by an agent in BloodGame must satisfy **all 8 pillars** belo
 - `web/src/slices/<name>/` maps them onto `web/src/engine/audio-synth.ts` (zero double-SFX on Client; mute-safe headless telemetry check).
 
 ### 6. Clean, Legible HUD / UI
-- Intentional Vice Coast aesthetic in `web/src/app/hud.ts` + `web/index.html`, crisp contrast, unobstructed framing, responsive at `1280×720` and smaller viewports.
+- Intentional Vice Coast aesthetic in `web/src/app/hud.ts` + `web/index.html`, crisp contrast over bright day & dark night frames, unobstructed framing around the hero subject/playfield, responsive at `1280×720` and smaller viewports.
 
 ### 7. Feature Verification Pack
 Every feature adds or updates:
@@ -41,7 +41,7 @@ Every feature adds or updates:
   - `01-hero-3quarter.png`, `02-closeup-detail.png`, `03-overview.png`, `04-filmstrip.png` (6 labeled frames), `05-baseline-compare.png` (when baseline exists), and `report.json` (`assertDeltaGreater`, audio telemetry, budget checks, 0 errors).
 
 ### 8. Living World Depth & Systemic Interactivity (`docs/LIVING_WORLD.md`)
-- **Zero static playable props**, **zero fake unenterable buildings**, **unique NPC identity**, **hybrid P2P world sync**, and **state-transition proof** in `04-filmstrip.png` + `report.json`.
+- **Zero static playable props**, **zero fake unenterable buildings**, **unique NPC identity**, **hybrid P2P world sync**, **reactive combat/interaction/UI lifecycles** appropriate to the feature archetype, and **state-transition proof** in `04-filmstrip.png` + `report.json`.
 
 ## Quick Checklist Before Invoking Quad Critics
 

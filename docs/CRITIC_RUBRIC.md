@@ -1,4 +1,4 @@
-# BloodGame — Independent Fresh-Context Quad-Critic Rubric (Loop v3.4)
+# BloodGame — Independent Fresh-Context Quad-Critic Rubric (Loop v3.5)
 
 > **HARD RULE — ZERO SELF-GRADING:** The agent that implemented a feature may **NEVER** approve its own work or declare a feature "done." After `pwsh -File verify.ps1` exits `0`, it MUST invoke **four fresh-context read-only subagents** (`TypeName: "research"`) in parallel with zero-overlap charters:
 > 1. **Visual Director Critic**
@@ -12,6 +12,9 @@
 - `docs/references/ref-01-hero-3quarter.jpg`
 - `docs/references/ref-02-chase-action.jpg`
 - `docs/references/ref-03-street-overview.jpg`
+
+### 1.1 Feature-Agnostic Visual Calibration (Loop v3.5)
+The 3 renders above define BloodGame's **global Stylized PBR craft bar** (lighting harmony, warm-vs-cool contrast, PBR material separation, chamfered silhouettes, selective bloom, clean HUD). When grading non-car or non-street features (**characters/NPCs, weapons/combat, enterable interiors, boats/aircraft, weather, HUD/menus**), apply the **exact same `>= 8.0` Stylized PBR craft bar** using `docs/ART_BIBLE.md` §4.2 plus any feature-specific references in `docs/features/<slug>.md` — **never** penalize a feature for not being a car on a boulevard, and **never** lower standards.
 
 | Score | Meaning | Outcome |
 | --- | --- | --- |
@@ -39,10 +42,10 @@ If **any** Critic returns `FAIL`, the feature enters the **Polish Loop** (max 3 
 - **Any cloned/soulless NPC** lacking distinct identity/appearance/reactive behavior when NPCs are part of the feature.
 - **Filmstrip or scenario fails to prove real interactive state transitions**.
 - Crude blocky hero primitives or failing studio turntable material/silhouette inspection (`web/test-artifacts/turntables/*.png`).
-- Floating, sunken, or clipping hero geometry (e.g. tires off `y = 0.0`, car intersecting curb/building).
+- Floating, sunken, or clipping hero/actor/prop geometry (e.g. tires/feet/bases off ground, characters clipping through walls/floors, misaligned held weapons, car intersecting curb/building).
 - Flat untextured gray-box visuals or obvious Art Bible / `docs/references/` mismatch.
 - Shadow acne, pitch-black glass with zero reflection, or crushed black shadows obscuring hero silhouettes.
-- Unreadable/broken HUD or overlapping text obscuring the hero subject.
+- Broken or non-functional UI/menus/prompts, unreadable/overlapping HUD obscuring the hero subject or active gameplay.
 - Gameplay or physics logic leaked into TypeScript (`web/src/`).
 - Weakened budgets, skipped/deleted tests, silenced lints, `@ts-ignore`, or ungrounded claims.
 - Console, WebGL, page, or network errors > `0`.
@@ -99,11 +102,11 @@ If **any** Critic returns `FAIL`, the feature enters the **Polish Loop** (max 3 
 - Feature Playwright scenario (`web/tests/scenarios/<NN>-<slug>.mjs`) & `report.json`
 - Visual state-transition proof: `01-hero-3quarter.png`, `03-overview.png`, `04-filmstrip.png`
 
-**6 Scoring Dimensions (1–10 each):**
-1. **Systemic Depth & Micro-Details**
+**6 Scoring Dimensions (1–10 each — evaluate systemic depth appropriate to the feature archetype):**
+1. **Systemic Depth & Micro-Details** (e.g. vehicles: physics/lights/wear; weapons: recoil/impacts/ammo/reload; NPCs: schedules/reactions/roles; interiors: containers/switches/lighting; UI: live state reactivity)
 2. **Environmental Reactivity (`WorldClock`/Context)**
-3. **Destruction, Interaction & Recovery Lifecycle**
-4. **Unique Identity & Zero Fake Placeholders**
+3. **Destruction, Interaction & Recovery Lifecycle** (or action/feedback/state-reset lifecycle for HUD/system features)
+4. **Unique Identity & Zero Fake Placeholders** (zero fake buildings, zero clone NPCs, zero dead decorative stubs)
 5. **Playfulness, Feedback & Tactile Fun**
 6. **State-Transition Verification Proof**
 

@@ -65,7 +65,12 @@ async function main() {
       attachErrorListeners(page, `turntable:${baseName}`, errors)
 
       try {
-        const targetUrl = `${url}turntable.html?asset=${encodeURIComponent(assetRel)}&env=${encodeURIComponent(DEFAULT_ENV)}`
+        const tt = asset.turntable || {}
+        const qs = new URLSearchParams({ asset: assetRel, env: DEFAULT_ENV })
+        if (tt.closeup) qs.set('closeup', tt.closeup)
+        if (tt.tintMesh) qs.set('tintMesh', tt.tintMesh)
+        if (tt.tint) qs.set('tint', tt.tint)
+        const targetUrl = `${url}turntable.html?${qs.toString()}`
         await page.goto(targetUrl, { waitUntil: 'networkidle' })
         await page.waitForFunction(() => Boolean(window.__TURNTABLE__?.ready), undefined, { timeout: 20000 })
 

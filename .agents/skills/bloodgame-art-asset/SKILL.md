@@ -1,9 +1,9 @@
 ---
 name: bloodgame-art-asset
-description: Reproducible Loop v3.4 Top-1% Stylized PBR 3D asset, PBR texture & HDRI pipeline for BloodGame (Poly Haven API manifest, modular Blender 5.3 builders, material-merging draw-call discipline, multi-material tint & glazing depth separation, packed ORM scalar guard, Blender QA sanity checks, foliage spherical normals, enterable architecture w/ >= 0.45m clearance, per-asset --only/--asset fast iteration, and hard Stage 1.5 6-tile dual-lighting + close-up HDRI Studio Turntable Critic gate). Use whenever sourcing, importing, normalizing, texturing, or budgeting .glb, HDRI, or PBR texture assets.
+description: Reproducible Loop v3.5 Feature-Agnostic Stylized PBR 3D asset, PBR texture & HDRI pipeline for BloodGame (any asset class: vehicles, characters/NPCs, weapons/equipment, enterable architecture, props, foliage). Poly Haven API manifest, modular Blender 5.3 builders, material-merging draw-call discipline, multi-material tint & glazing depth separation, packed ORM scalar guard, Blender QA sanity checks, per-asset --only/--asset iteration, manifest-driven turntable metadata (closeup preset & preview tint), and hard Stage 1.5 6-tile Turntable Critic gate. Use whenever sourcing, importing, normalizing, texturing, or budgeting .glb, HDRI, or PBR texture assets.
 ---
 
-# BloodGame — Loop v3.4 Stylized PBR Asset & HDRI Pipeline
+# BloodGame — Loop v3.5 Stylized PBR Asset & HDRI Pipeline
 
 Read `docs/ART_BIBLE.md`, `docs/SHADER_COOKBOOK.md`, `docs/LIVING_WORLD.md`, `docs/references/`, and `docs/PERFORMANCE_BUDGETS.md` **before** sourcing or building any asset.
 
@@ -61,9 +61,18 @@ Every unique material slot on a mesh costs an extra WebGL2 draw call per instanc
   - **Packed ORM scalar guard:** meshes with packed `roughnessMap`/`metalnessMap` must keep TS scalar overrides at `roughness = 1.0`, `metalness = 1.0`, `color = '#ffffff'`.
   - **Interior furniture / storytelling props** visible through windows and playable upon entry, maintaining **`>= 0.45 m` clearance** along drive-in/walkable lanes.
 
-## 3. Asset Budget Gate (`assets/asset-budgets.json`)
+## 3. Asset Budget Gate & Turntable Config (`assets/asset-budgets.json`)
 
-Every `.glb` in `web/public/assets/` **must** have an entry in `assets/asset-budgets.json` (bytes, triangles, required meshes, bounds incl. `minY` flush at `[-0.02, 0.02]`). Validate with:
+Every `.glb` in `web/public/assets/` **must** have an entry in `assets/asset-budgets.json` (bytes, triangles, required meshes, bounds incl. `minY` flush at declared ground/pivot contact). Optional `turntable` metadata configures the generic studio turntable (`web/src/turntable.ts`) per asset class without editing code:
+
+```json
+"turntable": {
+  "closeup": "front | rear | head | top | center",
+  "tintMesh": "<optional mesh name for preview tint>",
+  "tint": "#rrggbb"
+}
+```
+Use `"rear"` for vehicle taillights/diffusers, `"head"` for characters/NPC faces or tall lamp heads, `"top"` for roofs/foliage/planters, `"center"` for weapons/doors/signs/UI panels, and `"front"` (default) otherwise. Validate with:
 
 ```powershell
 npm --prefix web run verify:assets
@@ -81,8 +90,14 @@ This renders a **`3×2` sheet** with 6 tiles — **`front34`, `side`, `rear34`, 
 - `web/test-artifacts/turntables/<asset>.png`
 - `web/test-artifacts/turntables/turntable-summary.json`
 
-### Required Inspection Focus on New Tiles
-- **`closeup` tile:** Inspect fine hero/surface craft up close — **taillight cavities** (recessed depth vs flat sticker), **brake discs/calipers** (visible cleanly behind wheel spokes, merged into shared metal slot), **glass Fresnel** (physically plausible grazing reflection vs opaque slab), and **texture seams** (clean UV edges, zero stretching or normal flips).
-- **`night` tile:** Inspect low-ambient emissive and specular behavior — **emissive glow** (headlights, brake lights, neon signs bloom selectively without blowing out trim), **unlit dark glass** (remains dark rather than milky gray), and **dark reflection contrast** (clearcoat/chrome/wet surfaces catch crisp highlights against dark sky/ground).
+### Required Inspection Focus on `closeup` & `night` Tiles (By Asset Archetype)
+- **`closeup` tile:**
+  - *Vehicles:* recessed light cavities, brake discs/calipers (merged into shared metal slot), glass Fresnel, panel/UV seams.
+  - *Characters / NPCs:* face/hand silhouette readability, clothing fabric roughness vs skin/leather/metal, clean joints & neck/hair seams.
+  - *Weapons / Equipment:* receiver bevels, sights/optic depth, grip ergonomics/texture, metal wear contrast, clean rail/barrel merges.
+  - *Architecture & Interiors:* wall-vs-trim multi-material tint split, recessed dark reflective glazing over interior depth, doorway thickness & hinges.
+  - *Props & Foliage:* chamfered bevels, packed ORM scalar hygiene, spherical/dome crown normals, clean UV edges & `minY` contact.
+- **`night` tile:**
+  - Selective HDR emissive glow (headlights, brake lights, neon signs, lamp bulbs, weapon optics, window backlighting) without blowing out trim; unlit glass stays dark with crisp Fresnel reflection; clearcoat/metal/wet surfaces catch sharp specular contrast against dark sky/ground.
 
 **Hard Stage 1.5 Gate:** `D0` launches a **flat** fresh-context `research` **Turntable Critic** (never nested under a `D1` Lead) inspecting **all** 6-tile `3×2` turntable PNGs side-by-side with `docs/references/ref-01-hero-3quarter.jpg` and `ref-03-street-overview.jpg`. Every asset must score **`>= 8.0 / 10`** with zero silhouette, material-slot bloat, normal, z-fighting, alpha-cutout, `closeup`, `night`, or ground-contact defects before Stage 2 scene build begins.

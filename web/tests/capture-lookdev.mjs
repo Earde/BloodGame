@@ -132,18 +132,25 @@ async function main() {
         if (x1 <= x0 || y1 <= y0) return [0.35, 0.4, 0.65, 0.7]
         return [x0, y0, x1, y1]
       }
-      const hx = car.x, hz = car.z
+      const subject = typeof dbg.getLookDevSubject === 'function'
+        ? dbg.getLookDevSubject()
+        : null
+      const label = subject?.label || 'vehicle'
+      const [cx, cy, cz] = subject?.center || [car.x, 0.75, car.z]
+      const [hx, hy, hz] = subject?.halfExtents || [0.85, 0.40, 1.85]
+      const [gx, gz] = subject?.groundExtent || [3.5, 4.5]
       const heroPts = []
-      for (const sx of [-0.85, 0.85]) {
-        for (const sy of [0.35, 1.15]) {
-          for (const sz of [-1.85, 1.85]) heroPts.push([hx + sx, sy, hz + sz])
+      for (const sx of [-hx, hx]) {
+        for (const sy of [-hy, hy]) {
+          for (const sz of [-hz, hz]) heroPts.push([cx + sx, cy + sy, cz + sz])
         }
       }
+      const groundY = Math.max(0.02, cy - hy)
       const roadPts = []
-      for (const sx of [-3.5, 3.5]) {
-        for (const sz of [-4.5, 4.5]) roadPts.push([hx + sx, 0.02, hz + sz])
+      for (const sx of [-gx, gx]) {
+        for (const sz of [-gz, gz]) roadPts.push([cx + sx, groundY, cz + sz])
       }
-      return { hero: projectRect(heroPts), road: projectRect(roadPts) }
+      return { label, hero: projectRect(heroPts), road: projectRect(roadPts) }
     }, heroState.car)
     const goldenPath = path.join(OUT_DIR, '01-golden-hero.png')
     const beautyBuf = await page.screenshot({ path: goldenPath })
@@ -285,7 +292,14 @@ async function main() {
     const heroShadowBuried = clayHero
       ? clayHero.meanLuminance < 0.40 || clayHero.warmCoolDelta < -0.04
       : beautyHero.meanLuminance < 0.14 && beautyHero.highlightRatio < 0.02
-    const heroLighting = { beautyHero, beautyRoad, clayHero, clayRoad, heroShadowBuried }
+    const heroLighting = {
+      subject: heroLightingRects.label,
+      beautyHero,
+      beautyRoad,
+      clayHero,
+      clayRoad,
+      heroShadowBuried,
+    }
     const referenceMetrics = fs.existsSync(REF_HERO_PATH)
       ? await computeImageMetrics(browser, REF_HERO_PATH)
       : null

@@ -126,7 +126,7 @@ async function main() {
 
     if (spec.bounds) {
       const [loMinY, hiMinY] = spec.bounds.minY
-      assert(minY >= loMinY && minY <= hiMinY, `${spec.file}: minY=${minY.toFixed(4)} outside [${loMinY}, ${hiMinY}] (tires must touch y=0.0)`)
+      assert(minY >= loMinY && minY <= hiMinY, `${spec.file}: minY=${minY.toFixed(4)} outside [${loMinY}, ${hiMinY}] (asset base must match declared minY ground/pivot contact)`)
       const [loW, hiW] = spec.bounds.widthX
       assert(widthX >= loW && widthX <= hiW, `${spec.file}: widthX=${widthX.toFixed(3)} outside [${loW}, ${hiW}]`)
       const [loH, hiH] = spec.bounds.heightY

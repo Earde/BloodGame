@@ -1,4 +1,4 @@
-# BloodGame — Living World Depth & Interactivity Contract (Loop v2.1)
+# BloodGame — Living World Depth & Interactivity Contract (Loop v3.5)
 
 > **Non-negotiable core rule:** *Quality over Quantity.* Every feature built in BloodGame ships **deep, reactive, interactive, and alive** — never as a static placeholder or hollow shell.
 
@@ -15,7 +15,7 @@
 
 ## 2. Shared Deterministic Blood Primitives (`sim/`)
 
-All systemic Living World state lives inside `sim/sim.blood` as fixed-capacity, zero-allocation deterministic primitives (`@budget(max_heap_allocs: 0)`):
+All systemic Living World state lives inside `sim/core/` primitives and isolated `sim/game/slices/<name>/` modules as fixed-capacity, zero-allocation deterministic state (`@budget(max_heap_allocs: 0)`):
 
 ### `WorldClock`
 - Continuous `time_of_day: f32` in `[0.0, 24.0)` hours with deterministic `clock_rate: f32` (hours/sec).
@@ -42,20 +42,20 @@ All systemic Living World state lives inside `sim/sim.blood` as fixed-capacity, 
 ### `EntityIdentity / Archetype`
 - Every NPC, landmark, and interactive prop group carries an explicit archetype/variant ID, unique mesh reference, and reactive behavior state machine (never hardcoded generic copies).
 
-## 3. Hybrid P2P World-State Sync (`sim/` + `web/src/net.ts`)
+## 3. Hybrid P2P World-State Sync (`sim/` + `web/src/engine/net.ts`)
 
 1. **Unreliable/unordered `state` DataChannel (high frequency):** Compact binary snapshot carrying active players, vehicles, `WorldClock`, and compact dynamic/destructible object state (`state`, `fall_angle`, `bulb_intensity`).
 2. **Reliable ordered `control` DataChannel (discrete events):** World-state event pings (`lamp_broken`, `lamp_repaired`, `door_opened`, `time_changed`) so Clients reliably trigger audio/VFX cues and never miss discrete state transitions. Late-joining peers hydrate immediately from the Host's authoritative snapshot.
 
 ## 4. Deep Feature Sizing & Sub-Slice Rule
 
-- **Single-entity deep features** (e.g. Smart Streetlamp, Hydrant, Traffic Signal): complete in **1 deep vertical pass** including full lifecycle, reactivity, VFX, Web Audio SFX, P2P sync, unit tests, and state-transition filmstrip.
-- **Multi-system deep features** (e.g. 100% Enterable Break-in Building with interior, lockpickable door, lootable cabinets, NPC occupant): automatically decompose in Stage 1 (`docs/features/<NN>-<slug>.md`) into ordered **deep vertical sub-slices**. Each sub-slice must pass `pwsh -File verify.ps1` **and** all **3 fresh-context Critics** before starting the next sub-slice.
+- **Single-entity deep features** (e.g. Smart Streetlamp, Hydrant, Weapon Archetype, NPC Role, Menu Screen): complete in **1 deep vertical pass** including full lifecycle, reactivity, VFX, Web Audio SFX, P2P sync, unit tests, and state-transition filmstrip.
+- **Multi-system deep features** (e.g. 100% Enterable Break-in Building with interior, lockpickable door, lootable cabinets, NPC occupant; or Heist/Mission flow): automatically decompose in Stage 1 (`docs/features/<NN>-<slug>.md`) into ordered **deep vertical sub-slices**. Each sub-slice must pass `pwsh -File verify.ps1` **and** all **4 fresh-context Quad Critics** before starting the next sub-slice.
 
 ## 5. Mandatory Verification Proof
 
 No Living World feature passes verification unless its Playwright scenario proves **actual interactive state transitions** (never just static screenshots):
-- Unit tests in `sim/sim_tests.blood` covering every state transition, edge case, recovery cooldown, and Host → Client snapshot round-trip.
+- Unit tests in sibling `*_tests.blood` (`sim/core/*_tests.blood`, `sim/game/slices/<name>/*_tests.blood`, `sim/game/world/world_tests.blood`) covering every state transition, edge case, recovery cooldown, and Host → Client snapshot round-trip.
 - A **6-frame labeled filmstrip** (`04-filmstrip.png`) visually proving state progression across time (e.g., Day OFF → Night ON → Shoot/Ram → Falling/Broken → Repairing → Repaired & Re-lit).
 - Deterministic telemetry & Web Audio SFX counter assertions matching every triggered interaction.
 

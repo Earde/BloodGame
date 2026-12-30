@@ -154,20 +154,21 @@ export async function createAovContactSheet(browser, opts) {
 /**
  * Composites 3 reference images (row 1) over 3 live captures (row 2) into a 3x2 dark-studio triptych PNG.
  * @param {import('playwright').Browser} browser
- * @param {{ refPaths: [string, string, string], liveBufs: [Buffer, Buffer, Buffer], labels?: [string, string, string], outPath: string, title?: string }} opts
+ * @param {{ refPaths: [string, string, string], liveBufs: [Buffer, Buffer, Buffer], labels?: [string, string, string], refTitles?: [string, string, string], liveSublabel?: string, outPath: string, title?: string }} opts
  */
 export async function createReferenceTriptychCompare(browser, opts) {
   const {
     refPaths,
     liveBufs,
     labels = ['01-golden-hero', '02-chase-action', '03-street-overview'],
+    refTitles = ['REF 01: Hero 3/4', 'REF 02: Chase Action', 'REF 03: Street Overview'],
+    liveSublabel = 'Golden Hour 17.6h (medium)',
     outPath,
     title = 'REFERENCE VS LIVE — 3×2 TRIPTYCH COMPARE',
   } = opts
   assertLocal(Array.isArray(refPaths) && refPaths.length === 3, 'createReferenceTriptychCompare requires 3 refPaths')
   assertLocal(Array.isArray(liveBufs) && liveBufs.length === 3 && liveBufs.every(Buffer.isBuffer), 'createReferenceTriptychCompare requires 3 liveBufs')
 
-  const refTitles = ['REF 01: Hero 3/4', 'REF 02: Chase Action', 'REF 03: Street Overview']
   const toDataUrl = (buf, mime = 'image/png') => `data:${mime};base64,${buf.toString('base64')}`
   const tiles = [
     ...refPaths.map((p, i) => ({
@@ -178,7 +179,7 @@ export async function createReferenceTriptychCompare(browser, opts) {
     })),
     ...liveBufs.map((buf, i) => ({
       label: `LIVE: ${labels[i] ?? `0${i + 1}`}`,
-      sublabel: 'Golden Hour 17.6h (medium)',
+      sublabel: liveSublabel,
       dataUrl: toDataUrl(buf),
       accent: '#ffd29d',
     })),
