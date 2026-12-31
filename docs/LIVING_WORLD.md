@@ -66,3 +66,9 @@ No Living World feature passes verification unless its Playwright scenario prove
 3. **Single Client SFX path + distinct typed events:** Clients play discrete one-shot SFX **solely** from reliable `control` channel events (`skipDiscreteEvents = true` inside `audio.updateFromTelemetry()`), calling `audio.syncCounters()` on first snapshot (zero double-SFX!). Emit distinct typed events per prop class (never conflate `lamp_repaired` with `hydrant_repaired`/`prop_repaired`).
 4. **Relative delta assertions:** P2P and scenario VFX checks MUST use `assertDeltaGreater(after, baseline, minDelta, label)` from `web/tests/lib/harness.mjs` — never static constants lower than the idle baseline count.
 5. **Resource hygiene & zero-alloc render loop:** Dispose raw equirectangular HDRIs immediately after `pmrem.fromEquirectangular(...)`, dispose embedded GLB texture maps on `beforeunload`, pre-allocate `THREE.Color`/vector/status temporaries, and cache WASM `Float32Array` views keyed on `memory.buffer`.
+
+## 7. Loop v5.1 Core Invariants (Learned from Benchmark Runs)
+
+1. **Live Blood-emitted light & pool anchoring:** Dynamic lights (streetlamps, signage, beacons) and their ground light pools MUST be driven directly from Blood-emitted state so broken/off props immediately zero both `PointLight` and radial ground pool on the same frame. Never hardcode static light anchor coordinate arrays inside `environment.ts`.
+2. **Client transient particle decay:** `world.apply_snapshot` MUST step slice-local transient VFX/particle systems (e.g., sparks, debris bursts) so client-side bursts animate and decay cleanly back to `0` instead of freezing between events.
+3. **Two-phase P2P verification:** `verify-p2p.mjs` separates (Phase 1) open-area movement/drift convergence (`zeroAccidentalDriftBreaks`) from (Phase 2) live interaction/destruction sync, reliable discrete audio parity, and client particle decay (`activeSparks === 0`).

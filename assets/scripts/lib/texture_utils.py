@@ -108,32 +108,41 @@ def height_to_normal(height, strength: float = 2.4):
     return np.clip(rgb, 0.0, 1.0)
 
 
-def encode_rgb_png(rgb_u8, flip_y: bool = False) -> bytes:
-    """Encode ``(H, W, 3)`` uint8 array as a valid 24-bit RGB PNG."""
-    arr = np.ascontiguousarray(np.flipud(rgb_u8)) if flip_y else np.ascontiguousarray(rgb_u8)
+def _encode_png(arr_u8, color_type: int, channels: int, flip_y: bool = False) -> bytes:
+    arr = np.ascontiguousarray(np.flipud(arr_u8)) if flip_y else np.ascontiguousarray(arr_u8)
     h, w, _ = arr.shape
-    rows = np.concatenate((np.zeros((h, 1), dtype=np.uint8), arr.reshape(h, w * 3)), axis=1)
+    rows = np.concatenate((np.zeros((h, 1), dtype=np.uint8), arr.reshape(h, w * channels)), axis=1)
 
     def _chunk(tag: bytes, data: bytes) -> bytes:
         return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
 
-    ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, color_type, 0, 0, 0)
     return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", zlib.compress(rows.tobytes(), 6)) + _chunk(b"IEND", b"")
 
 
-def pack_rgb_png(
+def encode_rgb_png(rgb_u8, flip_y: bool = False) -> bytes:
+    """Encode ``(H, W, 3)`` uint8 array as a valid 24-bit RGB PNG."""
+    return _encode_png(rgb_u8, color_type=2, channels=3, flip_y=flip_y)
+
+
+def encode_rgba_png(rgba_u8, flip_y: bool = False) -> bytes:
+    """Encode ``(H, W, 4)`` uint8 array as a valid 32-bit RGBA PNG."""
+    return _encode_png(rgba_u8, color_type=6, channels=4, flip_y=flip_y)
+
+
+def _pack_png_bytes(
     name: str,
-    rgb,
-    colorspace: str = "Non-Color",
+    arr,
+    encoder,
+    colorspace: str,
     *,
     flip_y: bool = False,
     verify: bool = False,
 ) -> bpy.types.Image:
-    """Encode ``rgb`` float array in ``[0, 1]`` as PNG, load into Blender, and pack into GLB."""
-    rgb_u8 = np.clip(np.rint(rgb * 255.0), 0.0, 255.0).astype(np.uint8)
+    arr_u8 = np.clip(np.rint(arr * 255.0), 0.0, 255.0).astype(np.uint8)
     if verify:
-        assert int(rgb_u8.max()) > 0 and float(rgb_u8.std()) > 0.0, f"{name}: zero or flat input pixels"
-    png_bytes = encode_rgb_png(rgb_u8, flip_y=flip_y)
+        assert int(arr_u8.max()) > 0 and float(arr_u8.std()) > 0.0, f"{name}: zero or flat input pixels"
+    png_bytes = encoder(arr_u8, flip_y=flip_y)
     if verify:
         assert png_bytes[:8] == b"\x89PNG\r\n\x1a\n" and len(png_bytes) > 64, f"{name}: invalid PNG bytes"
     fd, tmp_path = tempfile.mkstemp(prefix=f"bg_{name}_", suffix=".png")
@@ -154,3 +163,48 @@ def pack_rgb_png(
     finally:
         if os.path.exists(tmp_path):
             os.unlink(tmp_path)
+
+
+def pack_rgb_png(
+    name: str,
+    rgb,
+    colorspace: str = "Non-Color",
+    *,
+    flip_y: bool = False,
+    verify: bool = False,
+) -> bpy.types.Image:
+    """Encode ``rgb`` float array in ``[0, 1]`` as PNG, load into Blender, and pack into GLB."""
+    return _pack_png_bytes(name, rgb, encode_rgb_png, colorspace, flip_y=flip_y, verify=verify)
+
+
+def pack_rgba_png(
+    name: str,
+    rgba,
+    colorspace: str = "sRGB",
+    *,
+    flip_y: bool = False,
+    verify: bool = False,
+) -> bpy.types.Image:
+    """Encode ``rgba`` float array in ``[0, 1]`` as 32-bit RGBA PNG, load into Blender, and pack."""
+    return _pack_png_bytes(name, rgba, encode_rgba_png, colorspace, flip_y=flip_y, verify=verify)
+
+
+def load_image_np(
+    path: str,
+    colorspace: str = "sRGB",
+    scale_dim: int | None = None,
+    channels: int = 3,
+) -> "np.ndarray":
+    """Load an image via Blender into a float32 ``(H, W, channels)`` numpy array and release it."""
+    img = bpy.data.images.load(path, check_existing=False)
+    try:
+        img.colorspace_settings.name = colorspace
+        if scale_dim is not None:
+            img.scale(scale_dim, scale_dim)
+        w, h = img.size[0], img.size[1]
+        buf = np.empty(w * h * 4, dtype=np.float32)
+        img.pixels.foreach_get(buf)
+        rgba = buf.reshape((h, w, 4))
+        return rgba[:, :, : max(1, min(4, channels))].copy()
+    finally:
+        bpy.data.images.remove(img)

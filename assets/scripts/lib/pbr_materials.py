@@ -299,7 +299,9 @@ def make_stucco_material(
     bsdf.inputs["Metallic"].default_value = 0.0
 
     arm_p = os.path.join(TEX_DIR, tex_set, f"{tex_set}_arm_1k.jpg")
-    nor_p = os.path.join(TEX_DIR, tex_set, f"{tex_set}_nor_gl_1k.jpg")
+    nor_p = os.path.join(TEX_DIR, tex_set, f"{tex_set}_nor_gl_1k.png")
+    if not os.path.exists(nor_p):
+        nor_p = os.path.join(TEX_DIR, tex_set, f"{tex_set}_nor_gl_1k.jpg")
     if os.path.exists(nor_p) and os.path.exists(arm_p):
         tc = nt.nodes.new("ShaderNodeTexCoord")
         arm_i = bpy.data.images.load(arm_p, check_existing=True)

@@ -20,7 +20,7 @@ export async function loadPbrSet(
 ): Promise<PbrTextureSet> {
   const res = options?.resolution ?? '1k'
   const diffExt = options?.diffuseExt ?? 'jpg'
-  const normExt = options?.normalExt ?? 'jpg'
+  const normExt = options?.normalExt ?? 'png'
   const armExt = options?.armExt ?? 'jpg'
   const base = `${dir}/${id}`
   const [map, normalMap, armMap] = await Promise.all([

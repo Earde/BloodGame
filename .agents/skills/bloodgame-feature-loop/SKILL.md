@@ -1,9 +1,9 @@
 ---
 name: bloodgame-feature-loop
-description: End-to-end Loop v5.0 First-Pass 8.5+ Feature Factory loop for BloodGame (vehicles, characters/NPCs, weapons/combat, interiors, world props/env, HUD/menus/audio, P2P modes). Stages 1 -> 1.2 (Concept Keyframes + Palette Contract + Vista Closure) -> 1.3 (CC0 Sourcing Scout) -> 1.5 (Blender 5.3 + Leaf Self-Turntable Micro-Loop + 8-Tile Turntable Critic) -> 2A -> 2B -> 2.2 (Dual Pre-Critics >= 8.0) -> 2.5 -> 3 -> 4 -> 5 (L0->L1->L2->L3 Polish).
+description: End-to-end Loop v5.1 First-Pass 8.5+ Feature Factory loop for BloodGame (vehicles, characters/NPCs, weapons/combat, interiors, world props/env, HUD/menus/audio, P2P modes). Stages 1 -> 1.2 (Concept Keyframes + Palette Contract + Vista Closure) -> 1.3 (CC0 Sourcing Scout) -> 1.5 (Blender 5.3 + hard ARM occlusion + Leaf Self-Turntable Micro-Loop + 8-Tile Turntable Critic) -> 2A -> 2B -> 2.2 (Dual Pre-Critics >= 8.0) -> 2.5 (assertBoxInFrame + two-phase P2P) -> 3 -> 4 -> 5 (L0->L1->L2->L3 Polish).
 ---
 
-# BloodGame — Loop v5.0: First-Pass 8.5+ Feature Factory
+# BloodGame — Loop v5.1: First-Pass 8.5+ Feature Factory
 
 Follow these stages in exact order: **`1 -> 1.2 -> 1.3 -> 1.5 -> 2A -> 2B -> 2.2 -> 2.5 -> 3 -> 4 -> 5`** (scoped via the **Feature Classification & Stage Applicability Matrix** in `docs/RECURSIVE_AGENTS.md` §1.1), using the **`D0 -> D1 -> D2 -> D3` recursive delegation protocol** (max depth `3`; **Never-Fill-Context Rule:** any node owning `>= 2` independent assets, `>= 2` independent slices/files, or `> ~200` SLOC across distinct concerns spawns parallel `TypeName: "self"` children with disjoint `OWNED_PATHS`/`FORBIDDEN_PATHS` and compact `<= 25`-line handoffs).
 
@@ -40,7 +40,7 @@ Record a **CC0 Sourcing Table** inside `docs/features/<NN>-<slug>.md` listing ev
 1. Read `.agents/skills/bloodgame-art-asset/SKILL.md` and `docs/ART_BIBLE.md` §5.1.
 2. Declare selected CC0/CC-BY models, HDRIs, and PBR textures from the Stage 1.3 table in `assets/manifest.json` and fetch via `node assets/scripts/fetch_cc0_assets.mjs`.
 3. Delegate modular Blender 5.3 slice builders **recursively** (`D0 -> D1 Asset Domain Leads -> D2/D3 single-asset micro-specialists`, `TypeName: "self"`):
-   - Require `make_beveled_box`, `apply_bevel_and_weighted_normals` (`WEIGHTED_NORMAL` `FACE_AREA`, Blender 5.3 safe — NO `use_auto_smooth`), `bake_ao_cavity_height_vcol` (`COLOR_0`: `R=AO`, `G=curvature`, `B=height`), `transfer_dome_normals` (foliage), `downscale_scene_images(max_dim=1024)`, `export_lod1_glb`, `wire_gltf_occlusion` (`glTF Material Output` `Occlusion` socket), `make_clearcoat_paint_mat(coat_weight=1.0)`, dielectric Fresnel glass, and `assets/material-palette.json`.
+   - Require `make_beveled_box`, `make_bmesh_beveled_box`, `rounded_rect_pts`, `apply_bevel_and_weighted_normals` (`WEIGHTED_NORMAL` `FACE_AREA`, Blender 5.3 safe — NO `use_auto_smooth`), `bake_ao_cavity_height_vcol` (`COLOR_0`: `R=AO`, `G=curvature`, `B=height`), `transfer_dome_normals` (foliage), `downscale_scene_images(max_dim=1024)`, `export_lod1_glb`, `wire_gltf_occlusion` (**hard-required** by `verify-assets.mjs` on all ARM/ORM materials), `make_clearcoat_paint_mat(coat_weight=1.0)`, `pack_rgba_png`/`load_image_np` (`texture_utils.py`), dielectric Fresnel glass, `assets/material-palette.json`, and L0 signage glyph legibility checks.
    - Enforce material-merging draw-call discipline (`<= 4–6` material groups per architectural GLB; static hardware baked/joined into existing slots for `0` extra draw calls), separate tintable wall submeshes from untinted trim/pilasters/awnings, and recessed dark reflective glazing over real interior depth.
    - **Leaf Self-Turntable Micro-Loop (`D2/D3`):** Each asset leaf runs `--only <file.glb>`, `verify-assets.mjs --asset <file.glb>`, **AND** 8-tile `verify-turntable.mjs --asset <file.glb>` (`front34, side + 1.8m scale bar, rear34, closeup, night, top34, clay, roughness`), visually inspects its own 8 tiles via `read_file` against both `docs/references/` and `docs/features/<NN>-<slug>/refs/`, and performs **up to 2 micro-refinements** *before* bubbling up to `D1`.
    - `D1` Leads verify all domain assets pass occupancy/clip/crush checks and inspect the domain's 8-tile sheets; `D0` Integrator registers 1-line entries in `assets/scripts/build_all_assets.py` `BUILDERS` dict once after all child agents return.
@@ -51,7 +51,7 @@ Record a **CC0 Sourcing Table** inside `docs/features/<NN>-<slug>.md` listing ev
 Read `.agents/skills/bloodgame-lookdev/SKILL.md`, `docs/SHADER_COOKBOOK.md`, and `docs/RECURSIVE_AGENTS.md`. **Composition roots (`sim/game/world/world.blood`, `web/src/app/bootstrap.ts`, `assets/scripts/build_all_assets.py`) are locked until all leaf agents return.** Every `D1` Lead fans out to `D2`/`D3` micro-specialists (`<= 250` SLOC, 1–2 files each) whenever holding `>= 2` independent slices/files or `> ~200` SLOC across distinct concerns.
 
 1. **Stage 2A — Blood Sim (Wave A) + Atmosphere/Lighting/Calibration & Clay Spatial Lock (FIRST):**
-   - **`D1 Blood Sim & P2P Lead`** (`sim/game/slices/<name>/*`, `sim/game/world/*`, `sim/game/ffi/wasm_exports.blood`, `web/src/engine/{wasm,net}.ts`, `web/src/slices/<name>/audio.ts`): reuse `sim.core` (`deps: []`, `caps: []`), update both sides of Tier 2 ABI, enforce `@budget(max_heap_allocs: 0)`, write sibling `*_tests.blood`.
+   - **`D1 Blood Sim & P2P Lead`** (`sim/game/slices/<name>/*`, `sim/game/world/*`, `sim/game/ffi/wasm_exports.blood`, `web/src/engine/{wasm,net}.ts`, `web/src/slices/<name>/audio.ts`): reuse `sim.core` (`deps: []`, `caps: []`), update both sides of Tier 2 ABI (incl. `BASE_TELEMETRY_FLOATS` & `wasm_exports.blood` smoke-test array sizes), step transient client particles inside `world.apply_snapshot`, enforce `@budget(max_heap_allocs: 0)`, write sibling `*_tests.blood`.
    - **`D1 Atmosphere / Lighting / Grade Lead`** locks `06-calibration.png`, **`clay` AOV** (`aov-modes.ts`), `heroLighting.heroShadowBuried === false`, sun azimuth/elevation, `AgX` + cobalt `N8AO` + sRGB `SMAA` + unclamped PMREM (+ `createInteriorEnvTexture`), `atmosphere.ts` height fog/Mie, `csm.maxFar` (`120m` medium / `160m` high), `createLocalLightManager` `setMaxActive` (`6` medium / `10` high), `Bloom` (`DEFAULT_BLOOM_THRESHOLD = 2.10`, floor `>= 1.50`), `LUT3D`, and **distinct hero/action cameras**. Freeze this baseline before Stage 2B!
 2. **Stage 2B — Parallel Material, Env, Arch/Props, Hero Subject, Water, VFX & HUD Leads (against FROZEN lighting/exposure/LUT):**
    - Spawn **only the applicable subset** of disjoint `D1` Leads — **do NOT tweak frozen lighting/exposure/LUT knobs in Stage 2B** (stop changing 10 knobs at once!):
@@ -73,8 +73,8 @@ Read `.agents/skills/bloodgame-lookdev/SKILL.md`, `docs/SHADER_COOKBOOK.md`, and
 
 ## Stage 2.5 — Scenario & P2P Verification Lead
 Spawn **`D1: Scenario & P2P Verification Lead`** (`web/tests/scenarios/<NN>-<slug>.mjs` & `web/tests/verify-p2p.mjs`):
-- Produce `01-hero-3quarter.png`, `02-closeup-detail.png`, `03-overview.png`, `04-filmstrip.png` (6 labeled frames), and `05-baseline-compare.png`.
-- Assert real relative deltas (`assertDeltaGreater`), **`assertInFrame(...)` framing checks**, audio telemetry, preset budgets, and `0` console/WebGL/request/glTF errors.
+- Produce `01-hero-3quarter.png`, `02-closeup-detail.png`, `03-overview.png`, `04-filmstrip.png` (6 labeled frames with dedicated `48px` footer bar), and `05-baseline-compare.png`.
+- Assert real relative deltas (`assertDeltaGreater`), **8-corner `assertBoxInFrame(...)` framing checks**, two-phase P2P checks (`zeroAccidentalDriftBreaks` + live interactions + audio parity + client particle decay `activeSparks === 0`), audio telemetry, preset budgets (incl. `lowTwoCar` & `mediumTwoCar`), and `0` console/WebGL/request/glTF errors.
 
 ## Stage 3 — Technical Gate (14 Steps)
 Run the single fail-fast verification pipeline from the repo root:

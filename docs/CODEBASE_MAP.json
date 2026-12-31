@@ -43,6 +43,7 @@
       "cafe": [],
       "nature": [],
       "props": [],
+      "station": [],
       "vehicle": [
         "assets/scripts/slices/vehicle/sports_car.py",
         "assets/scripts/slices/vehicle/sports_car_details.py",
@@ -253,6 +254,7 @@
     "assets/scripts/slices/cafe": "asset-slice:cafe",
     "assets/scripts/slices/nature": "asset-slice:nature",
     "assets/scripts/slices/props": "asset-slice:props",
+    "assets/scripts/slices/station": "asset-slice:station",
     "assets/scripts/slices/vehicle": "asset-slice:vehicle",
     "sim/core": "core-primitive",
     "sim/game/ffi": "engine",
@@ -494,6 +496,7 @@
       },
       {
         "exports": [
+          "BASE_TELEMETRY_FLOATS",
           "SimBridge",
           "type:PlayerState",
           "type:SimTelemetry",

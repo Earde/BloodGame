@@ -44,10 +44,12 @@ export async function createFilmstrip(browser, frames, outPath, opts = {}) {
         const pad = 16
         const gap = 12
         const headerH = title ? 48 : 0
+        const footerH = 48
+        const cellH = tileHeight + footerH
 
         const canvas = document.createElement('canvas')
         canvas.width = pad * 2 + cols * tileWidth + (cols - 1) * gap
-        canvas.height = headerH + pad * 2 + rows * tileHeight + (rows - 1) * gap
+        canvas.height = headerH + pad * 2 + rows * cellH + (rows - 1) * gap
         const g = canvas.getContext('2d')
 
         g.fillStyle = '#11151d'
@@ -64,21 +66,11 @@ export async function createFilmstrip(browser, frames, outPath, opts = {}) {
           g.fillText(title, pad, headerH / 2)
         }
 
-        const drawRoundedRect = (x, y, w, h, r) => {
-          g.beginPath()
-          g.moveTo(x + r, y)
-          g.arcTo(x + w, y, x + w, y + h, r)
-          g.arcTo(x + w, y + h, x, y + h, r)
-          g.arcTo(x, y + h, x, y, r)
-          g.arcTo(x, y, x + w, y, r)
-          g.closePath()
-        }
-
         items.forEach((item, i) => {
           const col = i % cols
           const row = Math.floor(i / cols)
           const x = pad + col * (tileWidth + gap)
-          const y = headerH + pad + row * (tileHeight + gap)
+          const y = headerH + pad + row * (cellH + gap)
           const img = images[i]
 
           g.fillStyle = '#0b0e14'
@@ -88,37 +80,28 @@ export async function createFilmstrip(browser, frames, outPath, opts = {}) {
           const dh = img.height * scale
           g.drawImage(img, x + (tileWidth - dw) / 2, y + (tileHeight - dh) / 2, dw, dh)
 
+          // Dedicated dark footer strip below the frame so bottom-left HUD stays unobstructed.
+          const fy = y + tileHeight
+          g.fillStyle = '#151b26'
+          g.fillRect(x, fy, tileWidth, footerH)
+          g.fillStyle = 'rgba(255, 210, 157, 0.25)'
+          g.fillRect(x, fy, tileWidth, 1)
+
           g.strokeStyle = '#333d52'
           g.lineWidth = 2
-          g.strokeRect(x + 1, y + 1, tileWidth - 2, tileHeight - 2)
+          g.strokeRect(x + 1, y + 1, tileWidth - 2, cellH - 2)
 
           const labelFont = '600 14px ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif'
           const subFont = '500 12px ui-monospace, SFMono-Regular, Consolas, monospace'
-          g.font = labelFont
-          const lw = g.measureText(item.label).width
-          g.font = subFont
-          const sw = item.sublabel ? g.measureText(item.sublabel).width : 0
-          const pillW = Math.min(tileWidth - 20, Math.max(lw, sw) + 20)
-          const pillH = item.sublabel ? 44 : 28
-          const px = x + 10
-          const py = y + tileHeight - pillH - 10
-
-          drawRoundedRect(px, py, pillW, pillH, 6)
-          g.fillStyle = 'rgba(11, 14, 20, 0.80)'
-          g.fill()
-          g.strokeStyle = 'rgba(255, 210, 157, 0.35)'
-          g.lineWidth = 1
-          g.stroke()
-
           g.textBaseline = 'top'
           g.font = labelFont
           g.fillStyle = '#ffd29d'
-          g.fillText(item.label, px + 10, py + 7, tileWidth - 40)
+          g.fillText(item.label, x + 12, fy + 7, tileWidth - 24)
 
           if (item.sublabel) {
             g.font = subFont
             g.fillStyle = '#dbe4f0'
-            g.fillText(item.sublabel, px + 10, py + 25, tileWidth - 40)
+            g.fillText(item.sublabel, x + 12, fy + 26, tileWidth - 24)
           }
         })
 

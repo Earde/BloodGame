@@ -63,6 +63,36 @@ def make_box(
     return faces
 
 
+def rounded_rect_pts(hx: float, hy: float, r: float, corner_segs: int = 8) -> list[tuple[float, float]]:
+    """Generate CCW 2D rounded-rectangle perimeter points centered at origin."""
+    rr = max(0.0, min(r, hx * 0.95, hy * 0.95))
+    segs = max(1, corner_segs)
+    corners = ((hx - rr, hy - rr, 0.0), (-hx + rr, hy - rr, math.pi * 0.5),
+               (-hx + rr, -hy + rr, math.pi), (hx - rr, -hy + rr, math.pi * 1.5))
+    return [(cx + math.cos(a + math.pi * 0.5 * i / segs) * rr,
+             cy + math.sin(a + math.pi * 0.5 * i / segs) * rr)
+            for cx, cy, a in corners for i in range(segs + 1)]
+
+
+def make_bmesh_beveled_box(
+    bm: bmesh.types.BMesh, center: tuple[float, float, float], size: tuple[float, float, float],
+    bevel_width: float = 0.02, segments: int = 1, mat_idx: int = 0,
+    rot: mathutils.Matrix | None = None,
+) -> list[bmesh.types.BMFace]:
+    """Append a beveled box directly into an existing BMesh and return its faces."""
+    xf = mathutils.Matrix.Translation(center) @ (rot if rot is not None else mathutils.Matrix.Identity(4))
+    res = bmesh.ops.create_cube(bm, size=1.0, matrix=xf @ mathutils.Matrix.Diagonal((*size, 1.0)))
+    vset = set(res["verts"])
+    edges = [e for e in {e for v in vset for e in v.link_edges} if all(v in vset for v in e.verts)]
+    if bevel_width > 0.0 and edges:
+        bev = bmesh.ops.bevel(bm, geom=edges, offset=min(bevel_width, min(size) * 0.45),
+                              segments=max(1, segments), profile=0.5, affect="EDGES", clamp_overlap=True)
+        vset.update(bev.get("verts", ()))
+    faces = [f for f in {f for v in vset for f in v.link_faces} if all(v in vset for v in f.verts)]
+    paint_obj(faces, mat_idx=mat_idx, smooth=True)
+    return faces
+
+
 def apply_box_uv(
     bm: bmesh.types.BMesh,
     scale: float = 0.44,

@@ -62,6 +62,44 @@ export async function assertInFrame(page, point, label, margin = 0.94) {
   return res
 }
 
+export async function assertBoxInFrame(page, center, halfExtents, label, margin = 0.96, yaw = 0) {
+  assert(Array.isArray(center) && center.length === 3, `${label}: assertBoxInFrame requires center [x, y, z]`)
+  assert(Array.isArray(halfExtents) && halfExtents.length === 3, `${label}: assertBoxInFrame requires halfExtents [hx, hy, hz]`)
+  const [cx, cy, cz] = center
+  const [hx, hy, hz] = halfExtents
+  const cosY = Math.cos(yaw)
+  const sinY = Math.sin(yaw)
+  const pts = []
+  for (const sx of [-hx, hx]) {
+    for (const sy of [-hy, hy]) {
+      for (const sz of [-hz, hz]) {
+        pts.push([cx + sx * cosY + sz * sinY, cy + sy, cz - sx * sinY + sz * cosY])
+      }
+    }
+  }
+  const corners = await page.evaluate(
+    (worldPts) => worldPts.map(([x, y, z]) => window.__GAME_DEBUG__.projectWorldPoint(x, y, z)),
+    pts,
+  )
+  let minNdcX = Infinity, maxNdcX = -Infinity, minNdcY = Infinity, maxNdcY = -Infinity
+  const clipped = []
+  for (let i = 0; i < corners.length; i++) {
+    const c = corners[i]
+    if (c.ndcX < minNdcX) minNdcX = c.ndcX
+    if (c.ndcX > maxNdcX) maxNdcX = c.ndcX
+    if (c.ndcY < minNdcY) minNdcY = c.ndcY
+    if (c.ndcY > maxNdcY) maxNdcY = c.ndcY
+    if (!c.inFront || Math.abs(c.ndcX) > margin || Math.abs(c.ndcY) > margin) {
+      clipped.push(`#${i} ndc=(${c.ndcX}, ${c.ndcY}) inFront=${c.inFront}`)
+    }
+  }
+  assert(
+    clipped.length === 0,
+    `${label}: bounding box clipped/out of frame (margin=${margin}, ndcX=[${minNdcX.toFixed(3)}, ${maxNdcX.toFixed(3)}], ndcY=[${minNdcY.toFixed(3)}, ${maxNdcY.toFixed(3)}]) — ${clipped.join('; ')}`,
+  )
+  return { inFront: true, minNdcX: Number(minNdcX.toFixed(4)), maxNdcX: Number(maxNdcX.toFixed(4)), minNdcY: Number(minNdcY.toFixed(4)), maxNdcY: Number(maxNdcY.toFixed(4)), corners }
+}
+
 export function loadPerfBudgets() {
   const budgetPath = path.join(TESTS_DIR, 'perf-budgets.json')
   assert(fs.existsSync(budgetPath), `Missing perf budgets config at ${budgetPath}`)

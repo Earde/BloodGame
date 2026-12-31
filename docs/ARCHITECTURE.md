@@ -1,4 +1,4 @@
-# BloodGame — Agent-First Architecture Contract (Loop v5.0)
+# BloodGame — Agent-First Architecture Contract (Loop v5.1)
 
 > **Core Principle:** Every system is organized as thin, reusable primitives + isolated vertical slices + minimal composition roots. AI agents read `docs/ARCHITECTURE.md` and `docs/CODEBASE_MAP.json` **first**, reuse existing primitives, and edit only the disjoint slice files they own.
 
@@ -87,7 +87,7 @@ assets/                              # Canonical palette + Blender 5.3 modular a
 | TS Engine | `web/src/engine/abi.ts` | Exact 1:1 mirror of `sim/core/abi.blood` |
 | TS Engine | `web/src/engine/slice.ts` | `AtmosphereState`, `SliceContext`, `InstanceHandler`, `RenderSlice`, `buildDispatchTable`, `dispatchInstances` |
 | TS Engine | `web/src/engine/pool.ts` | `createMeshPool`, `extractGltfPools`, `collectMaterialTextures`, `composeInstanceMatrix`, `SingleMeshPoolResult`, `extractSingleMeshPool`, `disposeGltfScene`, `flushMeshPools`, `estimateTextureVramMB` |
-| TS Engine | `web/src/engine/wasm.ts` | `SimBridge`, `WorldAbiConfig`, `PlayerState`, `SimTelemetry` |
+| TS Engine | `web/src/engine/wasm.ts` | `BASE_TELEMETRY_FLOATS`, `SimBridge`, `WorldAbiConfig`, `PlayerState`, `SimTelemetry` |
 | TS Engine | `web/src/engine/renderer-core.ts` | `createRenderPipeline`, `createInteriorEnvTexture`, `QualityTier`, `RenderMode`, `RenderPipelineOptions`, `RenderPipelineHandle` (`AgX` tone mapping, cobalt-tinted `N8AO`, sRGB-space `SMAA`, unclamped PMREM) |
 | TS Engine | `web/src/engine/shader-utils.ts` | `chainOnBeforeCompile`, `ValueModeEffect`, `clamp01`, `smoothstep`, `createViceCoastLut3D`, `createRoughnessAovMaterialCache`, `createCalibrationRig` |
 | TS Engine | `web/src/engine/aov-modes.ts` | AOV diagnostic mode caches & switcher (`beauty`, `clay`, `value`, `roughness`, `normal`, `albedo`, `ao`) |
@@ -95,7 +95,7 @@ assets/                              # Canonical palette + Blender 5.3 modular a
 | TS Engine | `web/src/engine/sky.ts` | `SKY_VERT`, `SKY_FRAG`, `createPinpointStars`, `createSkySystem` |
 | TS Engine | `web/src/engine/materials.ts` | `PbrTextureSet`, `loadPbrSet` (optional resolution/ext options), `applyMacroVariationPatch`, `FoliageWindHandle`, `applyFoliageWindPatch` |
 | TS Engine | `web/src/engine/surface-patches.ts` | `applyVertexAoWearPatch`, `applyWorldWeatheringPatch`, `applyWetAsphaltPatch`, `applyStylizedFoliagePatch`, `applyParallaxWindowPatch`, `applyWrapDiffusePatch` |
-| TS Engine | `web/src/engine/water.ts` | `createStylizedWater` |
+| TS Engine | `web/src/engine/water.ts` | `createStylizedWater` (6-swell + 6-cross-chop domain-warped ocean, scalloped surf pockets, sunset glitter, horizon haze) |
 | TS Engine | `web/src/engine/decals.ts` | `createDecalPool`, `createContactShadowPool` |
 | TS Engine | `web/src/engine/local-lights.ts` | `createLocalLightManager` (`setMaxActive`: `6` medium / `10` high), `createGroundLightPool` |
 | TS Engine | `web/src/engine/vfx-atlas.ts` | `createVfxAtlas`, `VfxAtlasHandle` |
@@ -103,9 +103,10 @@ assets/                              # Canonical palette + Blender 5.3 modular a
 | TS Engine | `web/src/engine/audio-synth.ts` | `AudioSynthBase`, `EngineSkidLoop` |
 | TS Engine | `web/src/engine/canvas-stats.ts` | `sampleCanvasStats`, `CanvasStats` |
 | Asset Spec | `assets/material-palette.json` | Canonical per-feature material slices (dielectric sRGB **`[38, 230]`**, roughness bands, bevel radii, texel density `256 px/m`) |
-| Py Asset Lib | `assets/scripts/lib/blender_utils.py` | `REPO_ROOT`, `SOURCES_DIR`, `TEX_DIR`, `RGBA`, `srgb_to_linear`, `hex_to_linear`, `paint_obj`, `make_box`, `make_beveled_box`, `apply_bevel_and_weighted_normals` (`WEIGHTED_NORMAL` `FACE_AREA`, Blender 5.3 safe — no `use_auto_smooth`), `bake_ao_cavity_height_vcol` (`COLOR_0`: `R=AO, G=curvature, B=height`), `transfer_dome_normals`, `apply_box_uv`, `clear_scene`, `mesh_objs`, `tri_count`, `box_matrix`, `world_bounds`, `apply_transform_and_unparent`, `decimate_object`, `join_and_assign`, `downscale_scene_images(max_dim=1024)`, `export_lod1_glb` |
+| Py Asset Lib | `assets/scripts/lib/blender_utils.py` | `REPO_ROOT`, `SOURCES_DIR`, `TEX_DIR`, `RGBA`, `srgb_to_linear`, `hex_to_linear`, `paint_obj`, `make_box`, `rounded_rect_pts`, `make_bmesh_beveled_box`, `make_beveled_box`, `apply_bevel_and_weighted_normals` (`WEIGHTED_NORMAL` `FACE_AREA`, Blender 5.3 safe — no `use_auto_smooth`), `bake_ao_cavity_height_vcol` (`COLOR_0`: `R=AO, G=curvature, B=height`), `transfer_dome_normals`, `apply_box_uv`, `clear_scene`, `mesh_objs`, `tri_count`, `box_matrix`, `world_bounds`, `apply_transform_and_unparent`, `decimate_object`, `join_and_assign`, `downscale_scene_images(max_dim=1024)`, `export_lod1_glb` |
 | Py Asset Lib | `assets/scripts/lib/pbr_materials.py` | `ensure_node_tree`, `wire_gltf_occlusion` (`glTF Material Output` `Occlusion` socket), `make_pbr_mat`, `make_matte_dielectric_mat`, `make_satin_alloy_mat`, `make_clearcoat_paint_mat(coat_weight=1.0)`, `make_emissive_mat`, `make_tinted_glass_mat` (dielectric Fresnel glass), `make_textured_pbr_mat`, `make_stucco_material` |
-| Test Lib | `web/tests/lib/harness.mjs`, `web/tests/lib/image-tools.mjs` | Shared Playwright launch/capture harness, `assertInFrame`, `computeImageMetrics`, `computeRegionLightingMetrics`, & image diff/contact-sheet helpers |
+| Py Asset Lib | `assets/scripts/lib/texture_utils.py` | `hex_rgb_srgb`, `tile_noise`, `tileable_fbm`, `fbm_tile`, `voronoi_edge_tile`, `height_to_normal`, `encode_rgb_png`, `encode_rgba_png`, `pack_rgb_png`, `pack_rgba_png`, `load_image_np` |
+| Test Lib | `web/tests/lib/harness.mjs`, `web/tests/lib/image-tools.mjs` | Shared Playwright launch/capture harness, `assertInFrame`, `assertBoxInFrame` (8-corner AABB), `computeImageMetrics`, `computeRegionLightingMetrics`, & image diff/contact-sheet helpers (`48px` dedicated filmstrip footer) |
 
 ## 3. Two-Tier Wire ABI & Flags Contract
 
@@ -116,6 +117,7 @@ assets/                              # Canonical palette + Blender 5.3 modular a
   - Particle/decal mesh kinds (`MESH_SMOKE`, `MESH_SKID`) treat slot 13 as a normalized opacity fade scalar in `[0.0, 1.0]`.
   - `input_bits` bits `0..3` are engine driving flags (`W/S/A/D`); bits `4..7` are `INPUT_INTERACT = 16`, `INPUT_FIRE = 32`, `INPUT_ACTION_ALT = 64`.
 - **`MAX_INSTANCES` invariant:** Both `sim/game/world/world.blood` (`Vec.with_capacity(MAX_INSTANCES * INSTANCE_STRIDE)`) and Three.js `InstancedMesh` pools pre-allocate once at startup — zero per-frame heap allocation.
+- **Tier 2 ABI & Client State Sync Invariants (Loop v5.1):** Whenever Tier 2 ABI constants expand (`TELEMETRY_FLOATS` / `SNAPSHOT_FLOATS`), sync `sim/game/ffi/wasm_exports.blood` smoke-test array sizes in the same change (`web/src/engine/wasm.ts` reads extra floats via `BASE_TELEMETRY_FLOATS`). Step client-side transient VFX/particle lifetimes inside `world.apply_snapshot` so client bursts decay cleanly to `0`. Drive dynamic world lights and ground light pools directly from Blood-emitted state — never duplicate static lamp/prop anchor coordinates or terrain curves across Blood and TypeScript.
 - Both ABI pairs are **machine-verified 1:1** by `web/tests/verify-architecture.mjs`.
 
 ## 4. 1-Page Blueprint: Anatomy of a New Slice

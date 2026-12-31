@@ -167,10 +167,10 @@ export async function auditGlbBuffer(bytes, spec, palette = null) {
     const isArmTex = /\b(arm|orm)\b|_(arm|orm)([^a-z0-9]|$)/i.test(mrName)
     if (isArmTex && !mat.getOcclusionTexture()) {
       const msg = `${fileName}: material '${matName}' uses ARM/ORM texture '${mrName.trim()}' without occlusionTexture`
-      if (spec.requireOcclusion === true) {
-        assert(false, msg)
-      } else {
+      if (spec.requireOcclusion === false) {
         warnings.push(msg)
+      } else {
+        assert(false, msg)
       }
     }
 

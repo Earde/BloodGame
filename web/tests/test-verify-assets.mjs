@@ -61,6 +61,9 @@ async function buildGlb({
   uvs = [0, 0, 1, 0, 0, 1],
   colors = null,
   normalPng = null,
+  armPng = null,
+  armName = 'wood_arm_1k',
+  attachOcclusion = false,
   materialCount = 1,
 } = {}) {
   const doc = new Document()
@@ -76,6 +79,11 @@ async function buildGlb({
     if (normalPng) {
       const tex = doc.createTexture(`norm_${m}`).setImage(normalPng).setMimeType('image/png')
       mat.setNormalTexture(tex)
+    }
+    if (armPng) {
+      const tex = doc.createTexture(`${armName}_${m}`).setImage(armPng).setMimeType('image/png')
+      mat.setMetallicRoughnessTexture(tex)
+      if (attachOcclusion) mat.setOcclusionTexture(tex)
     }
 
     const pos = doc.createAccessor(`pos_${m}`).setBuffer(buf).setType('VEC3').setArray(
@@ -171,6 +179,20 @@ let passed = 0
     () => auditGlbBuffer(twelveMatGlb, { ...baseSpec, archetype: 'prop' }),
     /exceeds maxMaterials=6/,
   )
+  passed++
+}
+
+// (g) ARM/ORM metallicRoughnessTexture requires occlusionTexture by default
+{
+  const armPng = encodeRgbPng(4, 4, () => [220, 180, 0])
+  const missingOccGlb = await buildGlb({ armPng, armName: 'wood_arm_1k', attachOcclusion: false })
+  await assert.rejects(
+    () => auditGlbBuffer(missingOccGlb, baseSpec),
+    /without occlusionTexture/,
+  )
+  const validOccGlb = await buildGlb({ armPng, armName: 'wood_arm_1k', attachOcclusion: true })
+  const res = await auditGlbBuffer(validOccGlb, baseSpec)
+  assert.equal(res.qaWarnings.length, 0)
   passed++
 }
 

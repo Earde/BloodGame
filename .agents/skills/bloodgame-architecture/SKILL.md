@@ -1,9 +1,9 @@
 ---
 name: bloodgame-architecture
-description: Operational architecture workflow for BloodGame (Loop v4.0): Reuse-First Audit via docs/ARCHITECTURE.md + docs/CODEBASE_MAP.json, recursive disjoint vertical slices across Blood/TS/Blender (incl. Loop v4.0 engine modules and assets/material-palette.json), keeping composition roots thin, regenerating CODEBASE_MAP.json, running the 7-gate verify-architecture.mjs check, and splitting hotspots before hitting SLOC/CC limits.
+description: Operational architecture workflow for BloodGame (Loop v5.1): Reuse-First Audit via docs/ARCHITECTURE.md + docs/CODEBASE_MAP.json, recursive disjoint vertical slices across Blood/TS/Blender (incl. BASE_TELEMETRY_FLOATS, shared Py helpers, and assets/material-palette.json), keeping composition roots thin, regenerating CODEBASE_MAP.json, running the 7-gate verify-architecture.mjs check, and splitting hotspots before hitting SLOC/CC limits.
 ---
 
-# BloodGame — Architecture & Slice Workflow (Loop v4.0)
+# BloodGame — Architecture & Slice Workflow (Loop v5.1)
 
 Use this skill whenever designing, adding, refactoring, or reviewing modules in BloodGame.
 
@@ -13,8 +13,8 @@ Before writing any new struct, helper, shader patch, pool, or Blender utility:
 2. Read `docs/CODEBASE_MAP.json` (structural map of every public Blood symbol, TS export, Python script, ownership tag, and ABI constant).
 3. Reuse existing primitives instead of re-implementing:
    - Blood: `sim.core.{math, clock, collision, destructible, interactable, identity, cursor, abi}`.
-   - Web TS: `web/src/engine/{pool, materials, surface-patches, atmosphere, water, decals, local-lights, aov-modes, shader-utils, renderer-core, sky, vfx-atlas, net, audio-synth, slice, wasm, canvas-stats, abi}`.
-   - Assets & Blender Python: `assets/material-palette.json`, `assets/scripts/lib/{blender_utils, pbr_materials}.py` (`make_beveled_box`, `apply_bevel_and_weighted_normals`, `bake_ao_cavity_height_vcol`, `transfer_dome_normals`, `wire_gltf_occlusion`).
+   - Web TS: `web/src/engine/{pool, materials, surface-patches, atmosphere, water, decals, local-lights, aov-modes, shader-utils, renderer-core, sky, vfx-atlas, net, audio-synth, slice, wasm, canvas-stats, abi}` (`BASE_TELEMETRY_FLOATS`, domain-warped organic `water.ts`).
+   - Assets & Blender Python: `assets/material-palette.json`, `assets/scripts/lib/{blender_utils, pbr_materials, texture_utils}.py` (`make_beveled_box`, `make_bmesh_beveled_box`, `rounded_rect_pts`, `apply_bevel_and_weighted_normals`, `bake_ao_cavity_height_vcol`, `transfer_dome_normals`, `wire_gltf_occlusion`, `encode_rgba_png`, `pack_rgba_png`, `load_image_np`).
 4. If a genuinely missing cross-slice primitive is needed, add it to the shared layer (`sim/core/`, `web/src/engine/`, or `assets/scripts/lib/`) with unit tests — never duplicate it inside a slice.
 
 ## 2. Layer & Ownership Rules (Enforced Automatically)
@@ -26,7 +26,8 @@ Before writing any new struct, helper, shader patch, pool, or Blender utility:
 ## 3. Two-Tier ABI Discipline
 - Protocol constants live in `sim/core/abi.blood` ↔ `web/src/engine/abi.ts`.
 - World constants live in `sim/game/world/abi.blood` ↔ `web/src/slices/world-abi.ts`.
-- Always update BOTH sides of the pair in the same change.
+- Always update BOTH sides of the pair in the same change (including `sim/game/ffi/wasm_exports.blood` smoke-test array sizes when `TELEMETRY_FLOATS`/`SNAPSHOT_FLOATS` change).
+- Drive dynamic world lights/ground pools directly from Blood-emitted state (zero duplicated static anchor tables in `environment.ts`), and step transient client VFX/particle systems inside `world.apply_snapshot`.
 - Reserve `flags` bits `0..3` and `input_bits` bits `0..3` for the engine; slice-local bits use `4..7`.
 
 ## 4. Hotspot Refactoring Triggers (Before Hitting Caps)

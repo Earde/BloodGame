@@ -1,9 +1,9 @@
 ---
 name: bloodgame-lookdev
-description: BloodGame's Loop v5.0 Two-Phase Locked LookDev workflow (Stage 2A Atmosphere/Lighting/Calibration & Clay Spatial Lock -> Stage 2B Parallel Craft vs FROZEN baseline), extended aov-modes.ts, ref-triptych-compare.png, night/closeup/calibration captures, hard-passing metrics.json diagnostics (heroShadowBuried: false, roughnessAov.stdDev >= 0.12, zoneHistogram, cameraDistinctness, calibration), DEFAULT_BLOOM_THRESHOLD 2.10, csm.maxFar 120m/160m, localLights 6/10, and Mandatory Stage 2.2 Dual Pre-Critics (>= 8.0/10).
+description: BloodGame's Loop v5.1 Two-Phase Locked LookDev workflow (Stage 2A Atmosphere/Lighting/Calibration & Clay Spatial Lock -> Stage 2B Parallel Craft vs FROZEN baseline), lowTwoCar + mediumTwoCar + 8-corner assertBoxInFrame gates, extended aov-modes.ts, ref-triptych-compare.png, night/closeup/calibration captures, hard-passing metrics.json diagnostics (heroShadowBuried: false, roughnessAov.stdDev >= 0.12, zoneHistogram, cameraDistinctness, calibration), DEFAULT_BLOOM_THRESHOLD 2.10, csm.maxFar 120m/160m, localLights 6/10, and Mandatory Stage 2.2 Dual Pre-Critics (>= 8.0/10).
 ---
 
-# BloodGame — Two-Phase Locked LookDev Workflow (Loop v5.0)
+# BloodGame — Two-Phase Locked LookDev Workflow (Loop v5.1)
 
 Stop guessing why a scene feels flat by tweaking ten knobs at once. Work in **two locked phases (`Stage 2A` -> `Stage 2B`)** bottom-up through Layers A → D using `npm --prefix web run lookdev` (`~8s` fast capture), inspecting outputs side-by-side against `docs/references/*.jpg` via `read_file`:
 - **Stage 2A (Lock First):** Blood Sim (Wave A) + **Atmosphere, Lighting, Calibration & Clay Spatial Lock** (`06-calibration.png`, `clay` AOV, `heroLighting.heroShadowBuried === false`, sun azimuth, distinct hero/action cameras).
@@ -33,7 +33,7 @@ Isolate geometry and camera framing with lighting/color stripped:
 - **Silhouettes:** Can you instantly identify the hero car, palms, lamps, curbs, and open doorways purely from silhouette?
 - **Organic variation:** Zero copy-paste rows of identical palms/props; vary yaw, slight scale, tilt, and spacing deterministically from Blood.
 - **Ground contact:** Every tire, foot, prop base, lamp, bench, rock, and building threshold sits flush at its declared support surface (`y = 0.0` or floor elevation — no hovering air gaps, no sunken bases).
-- **Framing & negative space:** Match focal axis, horizon line, and screen occupancy against the `3×2` `ref-triptych-compare.png`; HUD never covers the car or road ahead.
+- **Framing & negative space:** Match focal axis, horizon line, and screen occupancy against the `3×2` `ref-triptych-compare.png`; `capture-lookdev.mjs` enforces 8-corner **`assertBoxInFrame`** on hero, chase, and overview shots plus **`lowTwoCar`** & **`mediumTwoCar`** budgets; HUD never covers the car or road ahead.
 
 > **Exit rule:** Do NOT tune bloom, LUT, or specular until the `clay` pass looks strong and grounded.
 
@@ -61,7 +61,7 @@ Build depth, mood, and golden-hour + night color separation:
   - Chrome sphere shows crisp sky horizon + sun reflection (no black void, no blown halo).
   - Mid-gray matte sphere separates lit side, core shadow, and ambient sky bounce cleanly.
   - Clearcoat sphere shows razor-tight specular highlight over softer base coat.
-- **Shadows, Fog, Local Lights & AO:** `CSM` cascades (`medium`: `2×1024`, `csm.maxFar = 120m`; `high`: `3×2048`, `csm.maxFar = 160m`) anchor vehicles and buildings with **zero** shadow acne or peter-panning; `createLocalLightManager` uses `setMaxActive` (`6` medium / `10` high); **cobalt-tinted `N8AOPostPass`** (`halfRes: true`, `gammaCorrection: false`) grounds curbs, tires, and interior corners without dirty halos; `atmosphere.ts` adds analytical exponential height fog + Mie sun-inscatter.
+- **Shadows, Fog, Local Lights & AO:** `CSM` cascades (`medium`: `2×1024`, `csm.maxFar = 120m`; `high`: `3×2048`, `csm.maxFar = 160m`) anchor vehicles and buildings with **zero** shadow acne or peter-panning; `createLocalLightManager` uses `setMaxActive` (`6` medium / `10` high) and dynamic world lights/ground pools are driven strictly from Blood-emitted state (broken lamps zero both `PointLight` and ground pool same-frame — no hardcoded static lamp arrays in `environment.ts`); **cobalt-tinted `N8AOPostPass`** (`halfRes: true`, `gammaCorrection: false`) grounds curbs, tires, and interior corners without dirty halos; `atmosphere.ts` adds analytical exponential height fog + Mie sun-inscatter.
 - **`value` AOV readability:** Squint test — hero car, road lane, and focal architecture pop immediately in luminance value against midground/background fog.
 - **Grade (`AgX` + `LUT3D` + sRGB `SMAA` + unclamped PMREM):** Balanced highlights, lifted cool shadows, disciplined saturation matching `docs/references/`. Use `createInteriorEnvTexture` inside enterable buildings.
 

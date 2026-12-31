@@ -1,4 +1,4 @@
-# BloodGame — Independent Fresh-Context Quad-Critic Rubric (Loop v5.0)
+# BloodGame — Independent Fresh-Context Quad-Critic Rubric (Loop v5.1)
 
 > **HARD RULE — ZERO SELF-GRADING:** The agent that implemented a feature may **NEVER** approve its own work or declare a feature "done." After `pwsh -File verify.ps1` exits `0`, it MUST invoke **four fresh-context read-only subagents** (`TypeName: "research"`) in parallel with zero-overlap charters:
 > 1. **Visual Director Critic**
@@ -79,9 +79,9 @@ If **any** Critic returns `FAIL`, the feature enters the **Polish Loop** (max 3 
 **6 Scoring Dimensions (1–10 each, calibrated strictly against `docs/references/`):**
 1. **Art Direction & Reference Fidelity**
 2. **Lighting, Atmosphere & Material Contrast**
-3. **Asset Silhouette, Proportion & Turntable Craft**
-4. **Motion, VFX & Game Feel (Filmstrip)**
-5. **HUD / UI Polish & Legibility**
+3. **Asset Silhouette, Proportion & Turntable Craft** (incl. L0 signage glyph legibility & hard ARM `occlusionTexture`)
+4. **Motion, VFX & Game Feel (Filmstrip)** (incl. crisp ballistic sparks/smoke & unobstructed `48px` caption footer)
+5. **HUD / UI Polish & Legibility** (incl. 8-corner `assertBoxInFrame` hero clearance — zero cropped corners)
 6. **Visual Regression vs Baseline**
 
 ---
@@ -98,9 +98,9 @@ If **any** Critic returns `FAIL`, the feature enters the **Polish Loop** (max 3 
 
 **6 Scoring Dimensions (1–10 each):**
 1. **Simulation Feel, Determinism & Edge Cases** — Fixed-timestep safety, clean clamps/collisions/reset, zero hidden nondeterminism, `@budget(max_heap_allocs: 0)` intact?
-2. **P2P Sync, Convergence & Audio Parity** — New state serialized cleanly in snapshot ABI, stale/NaN packets rejected, Host/Client converge within `perf-budgets.json`, zero double-SFX on Client?
-3. **FPS, Draw-Call, Triangle & VRAM Preset Compliance** — `sim.wasm < 512 KiB`, draw calls/triangles/VRAM/per-asset caps (`<= 8 MB`) clean across `low`/`medium`/`high`, zero per-frame JS allocs, clean `.dispose()` hygiene?
-4. **Rendering Pipeline & Shader Safety** — `CSM`/`N8AO`/`LUT3D` preset compliance (`low`: raw ACES; `medium`: `2×1024` CSM `maxFar` `120m` + half-res N8AO + Bloom `2.10` + LUT3D + SMAA + `localLights` `6`; `high`: `3×2048` CSM `maxFar` `160m` + half-res N8AO + Bloom `2.10` + Vignette + LUT3D + SMAA + `localLights` `10`), safe `chainOnBeforeCompile`, zero dead uniforms (`verify-resources.mjs`), `test-verify-assets.mjs` pass, manifest-reproducible assets?
+2. **P2P Sync, Convergence & Audio Parity** — New state serialized cleanly in snapshot ABI, stale/NaN packets rejected, Host/Client converge within `perf-budgets.json`, two-phase P2P check (`zeroAccidentalDriftBreaks` + live interactions + client particle decay), zero double-SFX on Client?
+3. **FPS, Draw-Call, Triangle & VRAM Preset Compliance** — `sim.wasm < 512 KiB`, draw calls/triangles/VRAM/per-asset caps (`<= 8 MB`) clean across `low`/`lowTwoCar`/`medium`/`mediumTwoCar`/`high`, zero per-frame JS allocs, clean `.dispose()` hygiene?
+4. **Rendering Pipeline & Shader Safety** — `CSM`/`N8AO`/`LUT3D` preset compliance (`low`: raw ACES; `medium`: `2×1024` CSM `maxFar` `120m` + half-res N8AO + Bloom `2.10` + LUT3D + SMAA + `localLights` `6`; `high`: `3×2048` CSM `maxFar` `160m` + half-res N8AO + Bloom `2.10` + Vignette + LUT3D + SMAA + `localLights` `10`), safe `chainOnBeforeCompile`, zero dead uniforms (`verify-resources.mjs`), hard ARM `occlusionTexture` + `test-verify-assets.mjs` pass, manifest-reproducible assets?
 5. **Game Feel & Web Audio Hook Completeness** — Camera dynamics, transitions/VFX hooks, HUD feedback, and deterministic audio event counters cleanly wired?
 6. **Scenario & Unit Test Rigor** — Do unit tests, turntables, and Playwright scenarios (`assertDeltaGreater`, error checks) genuinely catch regressions without rubber-stamping?
 
@@ -117,7 +117,7 @@ If **any** Critic returns `FAIL`, the feature enters the **Polish Loop** (max 3 
 **6 Scoring Dimensions (1–10 each — evaluate systemic depth appropriate to the feature archetype):**
 1. **Systemic Depth & Micro-Details** (e.g. vehicles: physics/lights/wear; weapons: recoil/impacts/ammo/reload; NPCs: schedules/reactions/roles; interiors: containers/switches/lighting; UI: live state reactivity)
 2. **Environmental Reactivity (`WorldClock`/Context)**
-3. **Destruction, Interaction & Recovery Lifecycle** (or action/feedback/state-reset lifecycle for HUD/system features)
+3. **Destruction, Interaction & Recovery Lifecycle** (or action/feedback/state-reset lifecycle for HUD/system features, incl. live Blood-emitted light/pool shutoff & client transient particle decay inside `world.apply_snapshot`)
 4. **Unique Identity & Zero Fake Placeholders** (zero fake buildings, zero clone NPCs, zero dead decorative stubs)
 5. **Playfulness, Feedback & Tactile Fun**
 6. **State-Transition Verification Proof**
@@ -138,10 +138,10 @@ If **any** Critic returns `FAIL`, the feature enters the **Polish Loop** (max 3 
 
 **6 Scoring Dimensions (1–10 each):**
 1. **Vertical Slice Cohesion & Discoverability** — Does new work live in cohesive, self-contained slice directories matching `docs/ARCHITECTURE.md` §4 without scattering logic?
-2. **Primitive Reuse & Zero Copy-Paste** — Did the change reuse `sim/core/*`, `web/src/engine/*`, and `assets/scripts/lib/*` instead of duplicating math, collision, state machines, pools, or Blender helpers?
+2. **Primitive Reuse & Zero Copy-Paste** — Did the change reuse `sim/core/*`, `web/src/engine/*`, and `assets/scripts/lib/*` (incl. `texture_utils.{pack_rgba_png,load_image_np}`, `blender_utils.{rounded_rect_pts,make_bmesh_beveled_box}`) instead of duplicating math, collision, state machines, pools, light anchors/curves, or Blender helpers?
 3. **File SLOC, Blood CC & Low Blast Radius** — Are all files cleanly below `arch-budgets.json` caps (`450` prod, `300` roots, `800` tests, `cc <= 30`, `exprs <= 1000`) with minimal changes to composition roots?
 4. **Layer Isolation & Zero Dead Code** — Strict Blood/TS/Python layer boundaries intact, zero TS gameplay logic, zero `@ts-ignore`, zero dead `.ts`/`.py` files, `blood lint --dead --entry=sim.root sim` at `0`?
-5. **Two-Tier ABI & Registry Hygiene** — Protocol vs World ABI cleanly separated and mirrored 1:1, `flags`/`input_bits` reserved ranges respected, instance/slice registries minimal?
+5. **Two-Tier ABI & Registry Hygiene** — Protocol vs World ABI cleanly separated and mirrored 1:1 (incl. `BASE_TELEMETRY_FLOATS` & `wasm_exports.blood` smoke-test array sizes), `flags`/`input_bits` reserved ranges respected, instance/slice registries minimal?
 6. **Parallel-Safe Ownership & `CODEBASE_MAP.json` Accuracy** — Disjoint file ownership respected across specialists, `docs/CODEBASE_MAP.json` fresh and structural-only (no volatile counts)?
 
 ---

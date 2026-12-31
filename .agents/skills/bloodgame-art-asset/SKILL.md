@@ -1,9 +1,9 @@
 ---
 name: bloodgame-art-asset
-description: Reproducible Loop v5.0 Stylized PBR 3D asset, CC0 sourcing scout, palette contract (`assets/material-palette.json`), PBR/HDRI pipeline & Blender 5.3 builders (`make_beveled_box`, `apply_bevel_and_weighted_normals`, `bake_ao_cavity_height_vcol`, `transfer_dome_normals`, `downscale_scene_images(max_dim=1024)`, `export_lod1_glb`, `wire_gltf_occlusion`, `make_clearcoat_paint_mat(coat_weight=1.0)`), leaf self-turntable micro-loop, `test-verify-assets.mjs`, and hard Stage 1.5 8-tile Turntable Critic gate.
+description: Reproducible Loop v5.1 Stylized PBR 3D asset, CC0 sourcing scout, palette contract (`assets/material-palette.json`), PBR/HDRI pipeline & Blender 5.3 builders (`make_beveled_box`, `make_bmesh_beveled_box`, `rounded_rect_pts`, `apply_bevel_and_weighted_normals`, `bake_ao_cavity_height_vcol`, `transfer_dome_normals`, `downscale_scene_images(max_dim=1024)`, `export_lod1_glb`, `wire_gltf_occlusion` [hard gate], `encode_rgba_png`, `pack_rgba_png`, `load_image_np`, `make_clearcoat_paint_mat(coat_weight=1.0)`), leaf self-turntable micro-loop, `test-verify-assets.mjs`, and hard Stage 1.5 8-tile Turntable Critic gate.
 ---
 
-# BloodGame — Loop v5.0 Stylized PBR Asset & HDRI Pipeline
+# BloodGame — Loop v5.1 Stylized PBR Asset & HDRI Pipeline
 
 Read `docs/ART_BIBLE.md`, `docs/SHADER_COOKBOOK.md`, `docs/LIVING_WORLD.md`, `docs/references/`, and `docs/PERFORMANCE_BUDGETS.md` **before** sourcing or building any asset.
 
@@ -22,8 +22,9 @@ Read `docs/ART_BIBLE.md`, `docs/SHADER_COOKBOOK.md`, `docs/LIVING_WORLD.md`, `do
 Keep builders split by domain and follow **`docs/RECURSIVE_AGENTS.md`** (`D0 -> D1 Asset Domain Lead -> D2/D3 single-asset micro-specialist`, max depth 3) so parallel agents never collide or fill one context window:
 - **Never-Fill-Context Rule:** Any `D1` Asset Domain Lead (Architecture, Street Furniture, Coastal Nature) covering `>= 2` independent `.glb` assets **must** spawn one `TypeName: "self"` micro-specialist per asset with disjoint `OWNED_PATHS` / `FORBIDDEN_PATHS`.
 - `assets/material-palette.json` — canonical per-feature material slices (dielectric sRGB **`[38, 230]`**, roughness bands, bevel radii, texel density `256 px/m`).
-- `assets/scripts/lib/blender_utils.py` — shared scene/bounds/decimation/export helpers plus required Loop v5.0 geometry/bake helpers: `make_beveled_box`, `apply_bevel_and_weighted_normals` (`WEIGHTED_NORMAL` `FACE_AREA`, Blender 5.3 safe — **NO `use_auto_smooth`**), `bake_ao_cavity_height_vcol` (`COLOR_0`: `R=AO`, `G=curvature`, `B=height`), `transfer_dome_normals` (foliage), `downscale_scene_images(max_dim=1024)`, `export_lod1_glb`.
-- `assets/scripts/lib/pbr_materials.py` — reusable Principled BSDF & glTF helpers incl. `wire_gltf_occlusion` (`glTF Material Output` `Occlusion` socket), `make_clearcoat_paint_mat(coat_weight=1.0)`, and dielectric Fresnel glass (`make_tinted_glass_mat`).
+- `assets/scripts/lib/blender_utils.py` — shared scene/bounds/decimation/export helpers plus required Loop v5.1 geometry/bake helpers: `make_beveled_box`, `make_bmesh_beveled_box`, `rounded_rect_pts`, `apply_bevel_and_weighted_normals` (`WEIGHTED_NORMAL` `FACE_AREA`, Blender 5.3 safe — **NO `use_auto_smooth`**), `bake_ao_cavity_height_vcol` (`COLOR_0`: `R=AO`, `G=curvature`, `B=height`), `transfer_dome_normals` (foliage), `downscale_scene_images(max_dim=1024)`, `export_lod1_glb`.
+- `assets/scripts/lib/texture_utils.py` — shared procedural noise, normal, PNG-packing & image-loading helpers: `encode_rgb_png`, `encode_rgba_png`, `pack_rgb_png`, `pack_rgba_png`, `load_image_np`.
+- `assets/scripts/lib/pbr_materials.py` — reusable Principled BSDF & glTF helpers incl. `wire_gltf_occlusion` (`glTF Material Output` `Occlusion` socket — **hard-enforced** by `verify-assets.mjs` for every ARM/ORM texture), `make_clearcoat_paint_mat(coat_weight=1.0)`, and dielectric Fresnel glass (`make_tinted_glass_mat`).
 - `assets/scripts/slices/vehicle/sports_car.py` — hero vehicle slice (`sports_car.glb`).
 - `assets/scripts/slices/<name>/` — future isolated asset slices (e.g., foliage, architecture, street props; never import sibling slices).
 - `assets/scripts/build_all_assets.py` — thin orchestrator (locked during parallel fan-out; wired once by `D0` Integrator) supporting `--only <file1.glb,file2.glb>`.
@@ -103,7 +104,7 @@ This renders an **8-tile sheet** — **`front34`, `side + 1.8m scale bar`, `rear
   - *Vehicles:* recessed light cavities, brake discs/calipers (merged into shared metal slot), dielectric Fresnel glass, panel/UV seams.
   - *Characters / NPCs:* face/hand silhouette readability, clothing fabric roughness vs skin/leather/metal, clean joints & neck/hair seams.
   - *Weapons / Equipment:* receiver bevels, sights/optic depth, grip ergonomics/texture, metal wear contrast, clean rail/barrel merges.
-  - *Architecture & Interiors:* wall-vs-trim multi-material tint split, recessed dark reflective/parallax glazing over interior depth, doorway thickness & hinges.
+  - *Architecture & Interiors:* wall-vs-trim multi-material tint split, recessed dark reflective/parallax glazing over interior depth, doorway thickness & hinges, and **L0 signage glyph legibility** (crisp stroke weight, aspect-matched UVs, zero clipped/overlapping letters).
   - *Props & Foliage:* chamfered bevels, packed ORM scalar hygiene, spherical/dome crown normals, clean UV edges & `minY` contact.
 - **`night` tile:**
   - Selective HDR emissive glow (headlights, brake lights, neon signs, lamp bulbs, weapon optics, window backlighting) without blowing out trim; unlit glass stays dark with crisp Fresnel reflection; clearcoat/metal/wet surfaces catch sharp specular contrast against dark sky/ground.

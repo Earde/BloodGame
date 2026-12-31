@@ -5,6 +5,7 @@ import {
   DIST_DIR,
   WEB_ROOT,
   assert,
+  assertBoxInFrame,
   assertInFrame,
   attachErrorListeners,
   computeImageMetrics,
@@ -79,7 +80,7 @@ async function main() {
     await page.goto(`${url}?mode=solo`, { waitUntil: 'networkidle' })
     await page.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), undefined, { timeout: 20000 })
 
-    // 0. Sample & assert low, medium, high, and mediumTwoCar budgets.
+    // 0. Sample & assert low, medium, high, lowTwoCar, and mediumTwoCar budgets.
     const presetBudgets = {}
     for (const tier of ['low', 'medium', 'high']) {
       const tel = await page.evaluate((q) => {
@@ -94,6 +95,16 @@ async function main() {
       assertBudget(tier, tel, getActiveBudget(budgets, tier))
       presetBudgets[tier] = { drawCalls: tel.drawCalls, triangles: tel.triangles, textureVramMB: tel.textureVramMB }
     }
+    const lowTwoCarTel = await page.evaluate(() => {
+      const dbg = window.__GAME_DEBUG__
+      dbg.setQuality('low')
+      dbg.addPlayer(1)
+      const tel = dbg.getTelemetry()
+      dbg.removePlayer(1)
+      return tel
+    })
+    assertBudget('lowTwoCar', lowTwoCarTel, getActiveBudget(budgets, 'low'))
+    presetBudgets.lowTwoCar = { drawCalls: lowTwoCarTel.drawCalls, triangles: lowTwoCarTel.triangles, textureVramMB: lowTwoCarTel.textureVramMB }
     const twoCarTel = await page.evaluate(() => {
       const dbg = window.__GAME_DEBUG__
       dbg.setQuality('medium')
@@ -110,7 +121,7 @@ async function main() {
       page, 'hero', 17.6, [[1, 20, 16]],
       'return { pos: [v.x + fwdX*4.8 + rightX*3.1, 1.42, v.z + fwdZ*4.8 + rightZ*3.1], target: [v.x + fwdX*1.1 + rightX*0.25, 0.85, v.z + fwdZ*1.1 + rightZ*0.25] }',
     )
-    const heroFrame = await assertInFrame(page, [heroState.car.x, 0.7, heroState.car.z], '01-golden-hero')
+    const heroFrame = await assertBoxInFrame(page, [heroState.car.x, 0.72, heroState.car.z], [0.95, 0.65, 2.25], '01-golden-hero', 0.98, heroState.car.yaw)
     const heroLightingRects = await page.evaluate((car) => {
       const dbg = window.__GAME_DEBUG__
       const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v)
@@ -173,7 +184,7 @@ async function main() {
       page, 'chase', 17.6, [[1, 35, 16], [1 | 4, 28, 16], [1 | 4, 12, 16]],
       'return { pos: [v.x - fwdX*6.2 + rightX*2.1, 1.85, v.z - fwdZ*6.2 + rightZ*2.1], target: [v.x + fwdX*2.5, 0.85, v.z + fwdZ*2.5] }',
     )
-    const chaseFrame = await assertInFrame(page, [chaseState.tel.vehicle.x, 0.7, chaseState.tel.vehicle.z], '02-chase-action')
+    const chaseFrame = await assertBoxInFrame(page, [chaseState.tel.vehicle.x, 0.72, chaseState.tel.vehicle.z], [0.95, 0.65, 2.25], '02-chase-action', 0.98, chaseState.tel.vehicle.yaw)
     const chasePath = path.join(OUT_DIR, '02-chase-action.png')
     const chaseBuf = await page.screenshot({ path: chasePath })
 
@@ -181,7 +192,7 @@ async function main() {
       page, 'overview', 17.6, [[1, 18, 16]],
       'return { pos: [v.x + 12.0, 10.5, v.z + 20.0], target: [v.x, 0.9, v.z - 6.0] }',
     )
-    const overviewFrame = await assertInFrame(page, [overviewState.tel.vehicle.x, 0.7, overviewState.tel.vehicle.z], '03-street-overview')
+    const overviewFrame = await assertBoxInFrame(page, [overviewState.tel.vehicle.x, 0.72, overviewState.tel.vehicle.z], [0.95, 0.65, 2.25], '03-street-overview', 0.98, overviewState.tel.vehicle.yaw)
     const overviewPath = path.join(OUT_DIR, '03-street-overview.png')
     const overviewBuf = await page.screenshot({ path: overviewPath })
 

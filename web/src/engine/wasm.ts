@@ -4,6 +4,8 @@ import {
   PLAYER_TELEMETRY_FLOATS,
 } from './abi'
 
+export const BASE_TELEMETRY_FLOATS = 24
+
 export interface WorldAbiConfig {
   telemetryFloats: number
   snapshotFloats: number
@@ -95,7 +97,7 @@ export class SimBridge {
     this.ex = ex
     this.handle = handle
     this.telemetryFloats = abi.telemetryFloats
-    this.extraCount = Math.max(0, this.telemetryFloats - 24)
+    this.extraCount = Math.max(0, this.telemetryFloats - BASE_TELEMETRY_FLOATS)
     this.snapFloats = ex.sim_snapshot_floats() >>> 0
     if (this.snapFloats !== abi.snapshotFloats) {
       throw new Error(`Snapshot ABI mismatch: WASM=${this.snapFloats}, TS=${abi.snapshotFloats}`)
@@ -298,7 +300,7 @@ export class SimBridge {
       if (!target.worldTelemetry || target.worldTelemetry.length !== this.extraCount) {
         target.worldTelemetry = new Float32Array(this.extraCount)
       }
-      target.worldTelemetry.set(buf.subarray(24, this.telemetryFloats))
+      target.worldTelemetry.set(buf.subarray(BASE_TELEMETRY_FLOATS, this.telemetryFloats))
     }
     target.memoryBytes = this.ex.memory.buffer.byteLength
     return target
