@@ -110,6 +110,9 @@ export async function createBoulevardFurniture(
   const tmpPos = new THREE.Vector3(), tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ'), tmpQuat = new THREE.Quaternion()
   const tmpScale = new THREE.Vector3(), tmpMat = new THREE.Matrix4(), tmpColor = new THREE.Color()
   const lanternOnColor = new THREE.Color().setRGB(3.4, 2.05, 0.96)
+  tmpColor.setRGB(1, 1, 1)
+  pavLanternLitPool.setColorAt(0, tmpColor)
+  pavLanternLitLod1Pool.setColorAt(0, tmpColor)
 
   let pavCount = 0, pavLitCount = 0, pavOffCount = 0, benchCount = 0, bollardCount = 0, allowGroundPools = true, currentNightFade = 1.0, useLod1 = false
 

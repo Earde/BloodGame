@@ -185,6 +185,7 @@ export function createVfxSlice(
   const tmpScale = new THREE.Vector3()
   const tmpMat = new THREE.Matrix4()
   const tmpColor = new THREE.Color()
+  smokePool.setColorAt(0, tmpColor.setRGB(1, 1, 1))
 
   let sm = 0
   let sk = 0

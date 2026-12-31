@@ -254,6 +254,9 @@ export async function createFuelSlice(
 
   const tmpPos = new THREE.Vector3(), tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ'), tmpQuat = new THREE.Quaternion()
   const tmpScale = new THREE.Vector3(), tmpMat = new THREE.Matrix4(), tmpColor = new THREE.Color(), focusPos = new THREE.Vector3()
+  tmpColor.setRGB(1, 1, 1)
+  fbPool.setColorAt(0, tmpColor)
+  pumpDisplayOffPool.setColorAt(0, tmpColor)
 
   let storeCount = 0, canopyCount = 0, pumpCount = 0, pumpDispLitCount = 0, pumpDispOffCount = 0, doorCount = 0, fbCount = 0
   let storeLit = false, alarmOn = false, canopyLit = false, anyIgniting = false

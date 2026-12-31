@@ -4,8 +4,29 @@ export interface EngineSkidLoop {
   dispose: () => void
 }
 
+let sharedCtx: AudioContext | null = null
+let sharedCtxUsers = 0
+let sharedNoiseBuf: AudioBuffer | null = null
+let sharedNoiseSeed = 0x51a7c3d9
+
+function nextSharedNoiseSample(): number {
+  sharedNoiseSeed = (Math.imul(sharedNoiseSeed, 1664525) + 1013904223) >>> 0
+  return (sharedNoiseSeed / 0x80000000) - 1.0
+}
+
+function getSharedNoiseBuffer(ctx: AudioContext): AudioBuffer {
+  if (sharedNoiseBuf && sharedNoiseBuf.sampleRate === ctx.sampleRate) return sharedNoiseBuf
+  const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * 2.0))
+  const buf = ctx.createBuffer(1, sampleCount, ctx.sampleRate)
+  const data = buf.getChannelData(0)
+  for (let i = 0; i < sampleCount; i++) data[i] = nextSharedNoiseSample()
+  sharedNoiseBuf = buf
+  return buf
+}
+
 export class AudioSynthBase {
   protected ctx: AudioContext | null = null
+  private ownsSharedUser = false
   private muted = false
   private loops: EngineSkidLoop[] = []
   private noiseSeed = 0x51a7c3d9
@@ -25,12 +46,11 @@ export class AudioSynthBase {
     q = 1.6,
   ): void {
     if (!this.ctx || this.muted || this.ctx.state !== 'running') return
-    const sampleCount = Math.max(1, Math.floor(this.ctx.sampleRate * duration))
-    const buffer = this.ctx.createBuffer(1, sampleCount, this.ctx.sampleRate)
-    const data = buffer.getChannelData(0)
-    for (let i = 0; i < sampleCount; i++) data[i] = this.nextNoiseSample()
+    const buf = getSharedNoiseBuffer(this.ctx)
+    const offset = ((this.nextNoiseSample() * 0.5 + 0.5) * buf.duration) % buf.duration
     const src = this.ctx.createBufferSource()
-    src.buffer = buffer
+    src.buffer = buf
+    src.loop = true
     const filter = this.ctx.createBiquadFilter()
     filter.type = filterType
     filter.frequency.value = filterFreq
@@ -40,7 +60,7 @@ export class AudioSynthBase {
     g.gain.setValueAtTime(gainPeak, start)
     g.gain.exponentialRampToValueAtTime(0.0001, start + duration)
     src.connect(filter); filter.connect(g); g.connect(this.ctx.destination)
-    src.start(start); src.stop(start + duration + 0.02)
+    src.start(start, offset, duration + 0.02); src.stop(start + duration + 0.02)
   }
 
   protected scheduleTone(
@@ -87,16 +107,26 @@ export class AudioSynthBase {
       if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {})
       return
     }
-    const Ctor =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-    if (!Ctor) return
-    try {
-      this.ctx = new Ctor()
-      this.onContextCreated(this.ctx)
-    } catch {
-      this.ctx = null
+    if (!sharedCtx) {
+      const Ctor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!Ctor) return
+      try {
+        sharedCtx = new Ctor()
+        getSharedNoiseBuffer(sharedCtx)
+      } catch {
+        sharedCtx = null
+        return
+      }
     }
+    this.ctx = sharedCtx
+    if (!this.ownsSharedUser) {
+      this.ownsSharedUser = true
+      sharedCtxUsers++
+    }
+    this.onContextCreated(this.ctx)
+    if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {})
   }
 
   protected onContextCreated(_ctx: AudioContext): void {
@@ -117,11 +147,8 @@ export class AudioSynthBase {
     engineGain.connect(ctx.destination)
     osc.start()
 
-    const skidBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate)
-    const sd = skidBuf.getChannelData(0)
-    for (let i = 0; i < sd.length; i++) sd[i] = this.nextNoiseSample()
     const skidSrc = ctx.createBufferSource()
-    skidSrc.buffer = skidBuf
+    skidSrc.buffer = getSharedNoiseBuffer(ctx)
     skidSrc.loop = true
     const skidFilter = ctx.createBiquadFilter()
     skidFilter.type = 'bandpass'
@@ -200,26 +227,7 @@ export class AudioSynthBase {
     gainPeak: number,
     q = 1.6,
   ): void {
-    if (!this.ctx || this.muted || this.ctx.state !== 'running') return
-    const sampleCount = Math.max(1, Math.floor(this.ctx.sampleRate * duration))
-    const buffer = this.ctx.createBuffer(1, sampleCount, this.ctx.sampleRate)
-    const data = buffer.getChannelData(0)
-    for (let i = 0; i < sampleCount; i++) data[i] = this.nextNoiseSample()
-    const src = this.ctx.createBufferSource()
-    src.buffer = buffer
-    const filter = this.ctx.createBiquadFilter()
-    filter.type = 'bandpass'
-    filter.frequency.value = filterFreq
-    filter.Q.value = q
-    const g = this.ctx.createGain()
-    const now = this.ctx.currentTime
-    g.gain.setValueAtTime(gainPeak, now)
-    g.gain.exponentialRampToValueAtTime(0.0001, now + duration)
-    src.connect(filter)
-    filter.connect(g)
-    g.connect(this.ctx.destination)
-    src.start(now)
-    src.stop(now + duration + 0.02)
+    this.scheduleNoise(0, duration, 'bandpass', filterFreq, gainPeak, q)
   }
 
   protected playChime(baseFreq = 520, midFreq = 780, topFreq = 1040): void {
@@ -230,7 +238,16 @@ export class AudioSynthBase {
   dispose(): void {
     for (const loop of this.loops) loop.dispose()
     this.loops = []
-    void this.ctx?.close().catch(() => {})
     this.ctx = null
+    if (this.ownsSharedUser) {
+      this.ownsSharedUser = false
+      sharedCtxUsers = Math.max(0, sharedCtxUsers - 1)
+      if (sharedCtxUsers === 0 && sharedCtx) {
+        const closing = sharedCtx
+        sharedCtx = null
+        sharedNoiseBuf = null
+        void closing.close().catch(() => {})
+      }
+    }
   }
 }

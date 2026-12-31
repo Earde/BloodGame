@@ -340,8 +340,9 @@ export async function createSkySystem(
   scene: THREE.Scene,
   sunsetUrl: string,
   starCount = 1200,
+  loadingManager?: THREE.LoadingManager,
 ): Promise<SkySystemHandle> {
-  const rgbeLoader = new RGBELoader()
+  const rgbeLoader = new RGBELoader(loadingManager)
   const sunsetHdr = await rgbeLoader.loadAsync(sunsetUrl)
   sunsetHdr.mapping = THREE.EquirectangularReflectionMapping
   sunsetHdr.generateMipmaps = false

@@ -388,8 +388,12 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
       return
     }
     if (activeTier === 'low') {
+      const prevAutoClear = renderer.autoClear
+      renderer.autoClear = true
       renderer.setRenderTarget(null)
+      renderer.clear(true, true, false)
       renderer.render(scene, camera)
+      renderer.autoClear = prevAutoClear
       return
     }
     if (activeMode === 'ao') {

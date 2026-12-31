@@ -132,7 +132,12 @@ export class SignalRoom extends DurableObject<Env> {
   }
 }
 
-async function proxyReleaseAsset(request: Request, env: Env, filename: string): Promise<Response> {
+async function proxyReleaseAsset(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  filename: string,
+): Promise<Response> {
   if (!ASSET_NAME_RE.test(filename) || filename.includes('..')) {
     return new Response('Invalid asset name', { status: 400 })
   }
@@ -162,7 +167,7 @@ async function proxyReleaseAsset(request: Request, env: Env, filename: string): 
   headers.set('Access-Control-Allow-Origin', '*')
   headers.set('X-Asset-Source', 'github-release')
   const response = new Response(upstream.body, { status: 200, headers })
-  await cache.put(cacheKey, response.clone())
+  ctx.waitUntil(cache.put(cacheKey, response.clone()))
   return response
 }
 
@@ -184,7 +189,7 @@ function mapAssetPathToReleaseFile(pathname: string): string | null {
 }
 
 export default {
-  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url)
 
     if (url.pathname === '/health') {
@@ -207,7 +212,7 @@ export default {
 
     const releaseFile = mapAssetPathToReleaseFile(url.pathname)
     if (releaseFile && (request.method === 'GET' || request.method === 'HEAD')) {
-      const res = await proxyReleaseAsset(request, env, releaseFile)
+      const res = await proxyReleaseAsset(request, env, ctx, releaseFile)
       return request.method === 'HEAD'
         ? new Response(null, { status: res.status, headers: res.headers })
         : res

@@ -315,6 +315,7 @@ export async function createInteractionsSlice(
     },
     applyQuality(tier: QualityTier) {
       isLowQuality = tier === 'low'
+      lightManager.setMaxActive(tier === 'low' ? 0 : 1)
       for (let i = 0; i < shadowMeshes.length; i++) {
         const m = shadowMeshes[i]
         m.castShadow = tier === 'high' || (tier === 'medium' && m.name.startsWith('lockup_walls'))

@@ -30,6 +30,7 @@ export async function createEnvironmentSlice(
   ctx: SliceContext,
   host: EnvironmentHost,
   texLoader: THREE.TextureLoader,
+  loadingManager?: THREE.LoadingManager,
 ): Promise<EnvironmentSliceHandle> {
   const { scene, setupMaterial, maxAniso } = ctx
   const { renderer } = host
@@ -64,6 +65,7 @@ export async function createEnvironmentSlice(
       scene,
       './assets/env/qwantani_sunset_puresky_1k.hdr',
       1200,
+      loadingManager,
     ),
     loadPbrSet(texLoader, './assets/textures/asphalt_02', 'asphalt_02', 14, 52, maxAniso),
   ])
@@ -121,6 +123,9 @@ export async function createEnvironmentSlice(
   const tmpScale = new THREE.Vector3()
   const tmpMat = new THREE.Matrix4()
   const tmpColor = new THREE.Color()
+  tmpColor.setRGB(1, 1, 1)
+  boxMattePool.setColorAt(0, tmpColor)
+  boxEmissivePool.setColorAt(0, tmpColor)
 
   let bm = 0
   let be = 0

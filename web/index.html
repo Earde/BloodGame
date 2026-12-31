@@ -181,10 +181,121 @@
       .lobby-btn:hover:not(:disabled) { background: rgba(255, 178, 118, 0.24); border-color: rgba(255, 206, 146, 0.62); }
       .lobby-btn:disabled { opacity: 0.42; cursor: default; }
       .lobby-btn.primary { background: rgba(255, 148, 92, 0.28); border-color: rgba(255, 198, 132, 0.64); color: #fff6ea; }
+      body.loading #hud, body.loading #hud-loadout, body.loading #perf-pill, body.loading #speed-pill, body.loading #controls, body.loading #hud-prompt {
+        opacity: 0; pointer-events: none;
+      }
+      #hud, #hud-loadout, #perf-pill, #speed-pill, #controls { transition: opacity 0.28s ease; }
+      #loading-screen {
+        position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center;
+        overflow: hidden;
+        background: linear-gradient(180deg, #0b1026 0%, #2b1c48 42%, #9c3c54 74%, #f28852 100%);
+        color: #fff6ec;
+      }
+      #loading-screen::before {
+        content: ''; position: absolute; inset: 0; pointer-events: none;
+        background:
+          radial-gradient(ellipse 68% 36% at 50% 82%, rgba(255, 196, 118, 0.34), transparent 72%),
+          repeating-linear-gradient(180deg, rgba(11, 16, 38, 0.08) 0 2px, transparent 2px 6px);
+      }
+      #loading-screen::after {
+        content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 28vh; pointer-events: none;
+        background: linear-gradient(180deg, rgba(18, 12, 34, 0.0), rgba(8, 10, 26, 0.72) 55%, rgba(6, 8, 22, 0.92));
+      }
+      #loading-screen.fade-out { opacity: 0; pointer-events: none; transition: opacity 0.26s ease; }
+      #loading-screen.hidden { display: none; }
+      .loading-card {
+        position: relative; z-index: 2; width: min(440px, calc(100vw - 36px));
+        display: flex; flex-direction: column; align-items: center; gap: 14px;
+        padding: 30px 28px 24px; border-radius: 16px;
+        background: linear-gradient(170deg, rgba(11, 16, 36, 0.74), rgba(24, 18, 42, 0.66));
+        border: 1px solid rgba(255, 206, 146, 0.34);
+        border-top: 2px solid rgba(255, 152, 98, 0.92);
+        box-shadow: 0 26px 70px rgba(6, 8, 24, 0.56), inset 0 1px 0 rgba(255, 224, 182, 0.14);
+        backdrop-filter: blur(14px);
+      }
+      .loading-emblem { width: 78px; height: 78px; filter: drop-shadow(0 0 22px rgba(255, 134, 86, 0.45)); }
+      .loading-title {
+        font-size: clamp(28px, 6vw, 38px); font-weight: 900; letter-spacing: 0.22em; line-height: 1;
+        padding-left: 0.22em;
+        background: linear-gradient(180deg, #fff6e6 0%, #ffc786 58%, #ff7f68 100%);
+        -webkit-background-clip: text; background-clip: text; color: transparent;
+        text-shadow: 0 8px 26px rgba(255, 112, 82, 0.22);
+      }
+      .loading-subtitle {
+        font-size: 9px; font-weight: 700; letter-spacing: 0.28em; color: rgba(255, 218, 176, 0.78);
+        padding-left: 0.28em; margin-top: -6px; text-align: center;
+      }
+      .loading-progress { width: 100%; display: flex; flex-direction: column; gap: 7px; margin-top: 6px; }
+      .loading-track {
+        position: relative; width: 100%; height: 7px; border-radius: 999px; overflow: hidden;
+        background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 208, 154, 0.28);
+      }
+      #loading-bar-fill {
+        height: 100%; width: 4%; border-radius: 999px;
+        background: linear-gradient(90deg, #ff6c72 0%, #ff9d5c 52%, #ffe09a 100%);
+        box-shadow: 0 0 14px rgba(255, 154, 98, 0.72);
+        transition: width 0.18s ease-out;
+      }
+      .loading-meta {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 9.5px; letter-spacing: 0.08em;
+      }
+      #loading-stage { color: #dce7f7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      #loading-pct { color: #ffd49e; font-weight: 700; font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+      #loading-tip {
+        min-height: 28px; width: 100%; text-align: center; font-size: 10.5px; line-height: 1.4;
+        color: rgba(232, 240, 252, 0.80); border-top: 1px solid rgba(255, 208, 154, 0.14); padding-top: 11px;
+        transition: opacity 0.24s ease;
+      }
+      #loading-error {
+        display: none; width: 100%; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 8px;
+        background: rgba(180, 34, 42, 0.28); border: 1px solid rgba(255, 118, 112, 0.56);
+        font-size: 10px; color: #ffe6e2; word-break: break-word;
+      }
+      #loading-error.visible { display: flex; }
+      #loading-reload {
+        align-self: flex-end; appearance: none; border: 1px solid rgba(255, 214, 168, 0.6);
+        background: rgba(255, 146, 94, 0.28); color: #fff6ec; font-size: 9px; font-weight: 800;
+        letter-spacing: 0.12em; padding: 5px 12px; border-radius: 5px; cursor: pointer;
+      }
       @media (max-width: 720px) { #hud { top: 8px; left: 8px; padding: 4px 6px; min-width: 140px; } #controls, #perf-pill { display: none; } }
     </style>
   </head>
-  <body>
+  <body class="loading">
+    <div id="loading-screen" role="status" aria-live="polite" aria-label="Loading Vice Coast">
+      <div class="loading-card">
+        <svg class="loading-emblem" viewBox="0 0 100 100" aria-hidden="true">
+          <defs>
+            <linearGradient id="vc-sun" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#ffe7a8" />
+              <stop offset="55%" stop-color="#ff995c" />
+              <stop offset="100%" stop-color="#e8496c" />
+            </linearGradient>
+            <clipPath id="vc-sun-clip"><circle cx="50" cy="50" r="34" /></clipPath>
+          </defs>
+          <circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,214,158,0.45)" stroke-width="1.5" />
+          <circle cx="50" cy="50" r="39" fill="none" stroke="rgba(255,146,104,0.35)" stroke-width="1" stroke-dasharray="6 4" />
+          <g clip-path="url(#vc-sun-clip)">
+            <rect x="14" y="14" width="72" height="72" fill="url(#vc-sun)" />
+            <rect x="14" y="52" width="72" height="3.2" fill="#2b1c48" opacity="0.65" />
+            <rect x="14" y="60" width="72" height="4.4" fill="#2b1c48" opacity="0.78" />
+            <rect x="14" y="69" width="72" height="5.6" fill="#2b1c48" opacity="0.88" />
+            <rect x="14" y="79" width="72" height="6.8" fill="#16142e" opacity="0.95" />
+          </g>
+        </svg>
+        <div class="loading-title">VICE COAST</div>
+        <div class="loading-subtitle">BLOODGAME · DETERMINISTIC P2P SANDBOX</div>
+        <div class="loading-progress">
+          <div class="loading-track"><div id="loading-bar-fill"></div></div>
+          <div class="loading-meta"><span id="loading-stage">LOADING ENGINE...</span><span id="loading-pct">4%</span></div>
+        </div>
+        <div id="loading-tip">Press E near the Ferrari 458 or a passing cruiser to get behind the wheel.</div>
+        <div id="loading-error">
+          <span id="loading-error-text"></span>
+          <button id="loading-reload" type="button">RELOAD</button>
+        </div>
+      </div>
+    </div>
     <canvas id="scene"></canvas>
     <div id="hud">
       <div class="hud-brand"><span>VICE COAST</span><span class="hud-badge" id="hud-net">SOLO</span></div>

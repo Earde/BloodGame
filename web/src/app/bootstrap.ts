@@ -5,6 +5,7 @@ import { P2PNet, type NetMode, type NetStatus, type SignalKind } from '../engine
 import { estimateTextureVramMB } from '../engine/pool'
 import { createRenderPipeline, DEFAULT_BLOOM_THRESHOLD, type QualityTier } from '../engine/renderer-core'
 import { buildDispatchTable, dispatchInstances, type AtmosphereState, type RenderSlice, type SliceContext } from '../engine/slice'
+import { warmupGpuResources } from '../engine/warmup'
 import { SimBridge, type SimTelemetry } from '../engine/wasm'
 import { BoulevardAudio } from '../slices/boulevard/audio'
 import { createBoulevardSlice } from '../slices/boulevard/boulevard'
@@ -25,57 +26,63 @@ import { createTrafficSlice } from '../slices/traffic/traffic'
 import { SNAPSHOT_FLOATS, TELEMETRY_FLOATS } from '../slices/world-abi'
 import { bindKeyboardControls, createWorkerTicker, installDebugApi, TIME_PRESETS, type DebugTelemetry } from './debug-api'
 import { createHud, isQualityTier } from './hud'
+import { createLoadingScreen } from './loading-screen'
 import { bindLobbyUi } from './lobby'
 import { ALLOWED_WORLD_EVENTS, createWorldEventBridge } from './world-events'
 
 const QUALITY_STORAGE_KEY = 'bloodgame-quality'
 
 export async function bootstrap(): Promise<void> {
-  const params = new URLSearchParams(window.location.search)
-  const rawMode = params.get('mode')
-  const mode: NetMode = rawMode === 'host' || rawMode === 'client' ? rawMode : 'solo'
-  const room = params.get('room') || 'default'
-  const rawSignal = params.get('signal')
-  const isLocalHost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-  const signal: SignalKind = rawSignal === 'http' || rawSignal === 'ws' || rawSignal === 'broadcast'
-    ? rawSignal
-    : isLocalHost ? 'broadcast' : 'ws'
-  const qParam = params.get('quality')
-  const qSaved = (() => { try { return window.localStorage.getItem(QUALITY_STORAGE_KEY) } catch { return null } })()
-  let quality: QualityTier = isQualityTier(qParam) ? qParam : isQualityTier(qSaved) ? qSaved : 'medium'
+  const loading = createLoadingScreen()
+  try {
+    const params = new URLSearchParams(window.location.search)
+    const rawMode = params.get('mode')
+    const mode: NetMode = rawMode === 'host' || rawMode === 'client' ? rawMode : 'solo'
+    const room = params.get('room') || 'default'
+    const rawSignal = params.get('signal')
+    const isLocalHost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+    const signal: SignalKind = rawSignal === 'http' || rawSignal === 'ws' || rawSignal === 'broadcast'
+      ? rawSignal
+      : isLocalHost ? 'broadcast' : 'ws'
+    const qParam = params.get('quality')
+    const qSaved = (() => { try { return window.localStorage.getItem(QUALITY_STORAGE_KEY) } catch { return null } })()
+    let quality: QualityTier = isQualityTier(qParam) ? qParam : isQualityTier(qSaved) ? qSaved : 'medium'
 
-  const canvas = document.getElementById('scene') as HTMLCanvasElement | null
-  if (!canvas) throw new Error('Missing #scene canvas element')
+    const canvas = document.getElementById('scene') as HTMLCanvasElement | null
+    if (!canvas) throw new Error('Missing #scene canvas element')
 
-  // antialias: false because SMAAEffect handles anti-aliasing in renderer-core composer.
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true })
-  renderer.info.autoReset = false
-  renderer.outputColorSpace = THREE.SRGBColorSpace
-  renderer.toneMapping = THREE.AgXToneMapping
-  renderer.toneMappingExposure = 0.96
-  renderer.setSize(window.innerWidth, window.innerHeight, false)
+    // antialias: false because SMAAEffect handles anti-aliasing in renderer-core composer.
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true })
+    renderer.info.autoReset = false
+    renderer.outputColorSpace = THREE.SRGBColorSpace
+    renderer.toneMapping = THREE.AgXToneMapping
+    renderer.toneMappingExposure = 0.96
+    renderer.setSize(window.innerWidth, window.innerHeight, false)
 
-  const scene = new THREE.Scene()
-  const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.2, 800)
-  const pipeline = createRenderPipeline({ renderer, scene, camera, initialSunDir: new THREE.Vector3(0.76, 0.26, -0.58).normalize(), bloomThreshold: DEFAULT_BLOOM_THRESHOLD, bloomIntensity: 0.44 })
+    const scene = new THREE.Scene()
+    const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.2, 800)
+    const pipeline = createRenderPipeline({ renderer, scene, camera, initialSunDir: new THREE.Vector3(0.76, 0.26, -0.58).normalize(), bloomThreshold: DEFAULT_BLOOM_THRESHOLD, bloomIntensity: 0.44 })
 
-  const sliceCtx: SliceContext = { scene, camera, setupMaterial: pipeline.setupMaterial, maxAniso: renderer.capabilities.getMaxAnisotropy() }
-  const texLoader = new THREE.TextureLoader()
-  const gltfLoader = new GLTFLoader()
-  const discGeo = new THREE.PlaneGeometry(1, 1)
-  discGeo.rotateX(-Math.PI / 2)
+    const sliceCtx: SliceContext = { scene, camera, setupMaterial: pipeline.setupMaterial, maxAniso: renderer.capabilities.getMaxAnisotropy() }
+    const loadManager = new THREE.LoadingManager()
+    loadManager.onProgress = (_url, loaded, total) => loading.setAssetProgress(loaded, Math.max(total, 44))
+    const texLoader = new THREE.TextureLoader(loadManager)
+    const gltfLoader = new GLTFLoader(loadManager)
+    const discGeo = new THREE.PlaneGeometry(1, 1)
+    discGeo.rotateX(-Math.PI / 2)
+    loading.setProgress(0.10, 'STREAMING VICE COAST ASSETS...')
 
-  const [sim, envSlice, vehicleSlice, characterSlice, interactionsSlice, boulevardSlice, fuelSlice, skylineSlice, trafficSlice] = await Promise.all([
-    SimBridge.load('./sim.wasm', 42, { telemetryFloats: TELEMETRY_FLOATS, snapshotFloats: SNAPSHOT_FLOATS }),
-    createEnvironmentSlice(sliceCtx, { renderer, updateSunDirection: pipeline.updateSunDirection, setNightMix: pipeline.setNightMix }, texLoader),
-    createVehicleSlice(sliceCtx, texLoader, gltfLoader, discGeo),
-    createCharacterSlice(sliceCtx, gltfLoader),
-    createInteractionsSlice(sliceCtx, gltfLoader),
-    createBoulevardSlice(sliceCtx, texLoader, gltfLoader),
-    createFuelSlice(sliceCtx, gltfLoader),
-    createSkylineSlice(sliceCtx, gltfLoader),
-    createTrafficSlice(sliceCtx, gltfLoader),
-  ])
+    const [sim, envSlice, vehicleSlice, characterSlice, interactionsSlice, boulevardSlice, fuelSlice, skylineSlice, trafficSlice] = await Promise.all([
+      SimBridge.load('./sim.wasm', 42, { telemetryFloats: TELEMETRY_FLOATS, snapshotFloats: SNAPSHOT_FLOATS }),
+      createEnvironmentSlice(sliceCtx, { renderer, updateSunDirection: pipeline.updateSunDirection, setNightMix: pipeline.setNightMix }, texLoader, loadManager),
+      createVehicleSlice(sliceCtx, texLoader, gltfLoader, discGeo),
+      createCharacterSlice(sliceCtx, gltfLoader),
+      createInteractionsSlice(sliceCtx, gltfLoader),
+      createBoulevardSlice(sliceCtx, texLoader, gltfLoader),
+      createFuelSlice(sliceCtx, gltfLoader),
+      createSkylineSlice(sliceCtx, gltfLoader),
+      createTrafficSlice(sliceCtx, gltfLoader),
+    ])
   const vfxSlice = createVfxSlice(sliceCtx, discGeo)
   const slices: RenderSlice[] = [envSlice, vehicleSlice, characterSlice, interactionsSlice, boulevardSlice, fuelSlice, skylineSlice, trafficSlice, vfxSlice]
   const dispatchTable = buildDispatchTable(slices)
@@ -222,6 +229,12 @@ export async function bootstrap(): Promise<void> {
   })
 
   let lastFrameTime = performance.now(), simAccumMs = 0
+  await warmupGpuResources({
+    renderer, scene, camera, render: pipeline.render, textures: trackedTextures,
+    onProgress: (p, label) => loading.setWarmupProgress(p, label),
+  })
+  renderFrame()
+  await loading.dismiss()
   installDebugApi({
     mode, renderer, camera, sim, net, audio, pipeline, tmpTel,
     getCharacterAudioTelemetry: () => charAudio.getTelemetry().firedCounts,
@@ -236,8 +249,6 @@ export async function bootstrap(): Promise<void> {
     setForcedInput: (bits) => { forcedInputBits = bits }, setManualCamera: (manual) => { manualCamera = manual },
     doReset: doHostOrSoloReset, renderFrame, snapshotTelemetry: snapshotDebugTelemetry,
   })
-
-  renderFrame()
   lastFrameTime = performance.now(); lastFpsSampleTime = lastFrameTime; fpsFrames = 0; simAccumMs = 0
   function loop(now: number): void {
     requestAnimationFrame(loop)
@@ -257,4 +268,8 @@ export async function bootstrap(): Promise<void> {
     }
   }
   requestAnimationFrame(loop)
+  } catch (err) {
+    loading.showError(err)
+    throw err
+  }
 }

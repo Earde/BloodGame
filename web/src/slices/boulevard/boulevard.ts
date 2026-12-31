@@ -210,6 +210,10 @@ export async function createBoulevardSlice(
   const tmpPos = new THREE.Vector3(), tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ'), tmpQuat = new THREE.Quaternion()
   const tmpScale = new THREE.Vector3(), tmpMat = new THREE.Matrix4(), tmpColor = new THREE.Color(), focusPos = new THREE.Vector3()
   const globeColorOn = new THREE.Color().setRGB(3.6, 2.2, 1.05)
+  tmpColor.setRGB(1, 1, 1)
+  lampGlobeLitPool.setColorAt(0, tmpColor)
+  lampGlobeLitLod1Pool.setColorAt(0, tmpColor)
+  sprayPool.setColorAt(0, tmpColor)
 
   // Cache static hillside palm matrices once on init (zero per-frame compose/upload).
   for (let i = 0; i < BG_PALM_SLOTS.length; i++) {

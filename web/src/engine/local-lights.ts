@@ -43,9 +43,10 @@ export function createLocalLightManager(
   const bestScore = new Float64Array(count)
 
   for (let i = 0; i < count; i++) {
-    const light = new THREE.PointLight(0xffffff, 0, 1, 2)
+    const light = new THREE.PointLight(0xffffff, 0, 0.001, 2)
     light.castShadow = false
-    light.visible = false
+    light.position.set(0, -1000, 0)
+    light.visible = true
     light.name = `local_pool_light_${i}`
     scene.add(light)
     lights.push(light)
@@ -53,9 +54,14 @@ export function createLocalLightManager(
 
   const setMaxActive = (n: number): void => {
     activeCap = Math.max(0, Math.min(count, Math.floor(n)))
-    for (let k = activeCap; k < count; k++) {
-      lights[k].intensity = 0
-      lights[k].visible = false
+    for (let k = 0; k < count; k++) {
+      const enabled = k < activeCap
+      lights[k].visible = enabled
+      if (!enabled) {
+        lights[k].intensity = 0
+        lights[k].distance = 0.001
+        lights[k].position.set(0, -1000, 0)
+      }
     }
   }
 
@@ -91,12 +97,14 @@ export function createLocalLightManager(
       }
     }
 
-    for (let k = 0; k < count; k++) {
+    // Never toggle light.visible here so NUM_POINT_LIGHTS stays constant and avoids shader recompiles.
+    for (let k = 0; k < activeCap; k++) {
       const light = lights[k]
-      const srcIdx = k < activeCap ? bestIdx[k] : -1
+      const srcIdx = bestIdx[k]
       if (srcIdx < 0) {
         light.intensity = 0
-        light.visible = false
+        light.distance = 0.001
+        light.position.set(0, -1000, 0)
         continue
       }
       const s = sources[srcIdx]
@@ -105,7 +113,6 @@ export function createLocalLightManager(
       light.intensity = s.intensity
       light.distance = s.distance
       light.decay = s.decay ?? 2
-      light.visible = true
     }
   }
 
@@ -167,6 +174,7 @@ export function createGroundLightPool(
 
   const mesh = new THREE.InstancedMesh(geo, mat, maxInstances)
   mesh.count = 0
+  if (maxInstances > 0) mesh.setColorAt(0, _poolColor.setHex(0xffffff))
   mesh.frustumCulled = false
   mesh.renderOrder = 1
   mesh.userData.skipAov = true
