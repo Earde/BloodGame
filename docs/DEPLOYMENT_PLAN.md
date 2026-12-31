@@ -1,7 +1,14 @@
 # BloodGame — €0 / Zero-Git-LFS Deployment & Online P2P Plan
 
-> **Status:** Plan only (geen git remote, geen commit/push/deploy uitgevoerd).
-> **Doel:** BloodGame wereldwijd speelbaar hosten zonder Git LFS en met **€0 extra maandelijkse kosten**, inclusief een praktisch pad naar echte cross-internet P2P multiplayer.
+> **Status:** **LIVE** (`2026-12-31`) — gepubliceerd zonder Git LFS op **€0/maand**.
+> - **Speelbare Live URL:** `https://bloodgame.eardelb.workers.dev`
+> - **Health Check:** `https://bloodgame.eardelb.workers.dev/health`
+> - **GitHub Repo (pure broncode, `19.45 MiB`, 0 LFS):** `https://github.com/Earde/BloodGame`
+> - **Runtime Assets Release (`51` files, `37.37 MB`):** `https://github.com/Earde/BloodGame/releases/tag/assets-latest`
+> - **Her-publiceren assets/bundels:** `pwsh -File scripts/publish-assets.ps1` (na `blood build` + `npm --prefix web run build`; uploadt `sim.wasm`, alle `.glb`, HDRI, runtime PBR maps en `web/dist/assets/*.js`, zonder de 3 Blender-only PNG texture-mappen).
+> - **Worker & Durable Object:** `deploy/worker/src/index.ts` (`SignalRoom` SQLite DO met WebSocket Hibernation + `ping`/`pong` auto-response + edge-cached GitHub Release proxy via `caches.default`). Bestaande `stock-battle-realtime` worker is ongemoeid gelaten.
+> - **Vrienden uitnodigen:** Klik `FRIENDS` in de HUD → `HOST ROOM` → `COPY INVITE LINK` (of deel `https://bloodgame.eardelb.workers.dev/?mode=client&room=<jouw-code>`).
+> **Doel:** BloodGame wereldwijd speelbaar hosten zonder Git LFS en met **€0 extra maandelijkse kosten**, inclusief echte cross-internet P2P multiplayer.
 
 ---
 
