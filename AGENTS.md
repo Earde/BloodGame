@@ -1,9 +1,9 @@
-# BloodGame — Agent Guide (Loop v4.0 — Feature-Agnostic Studio Pipeline)
+# BloodGame — Agent Guide (Loop v5.0 — First-Pass 8.5+ Feature Factory)
 
 ## Architecture: Agent-First Vertical Slices + Blood Brain + Dumb Three.js Projector + P2P Listen-Server
 
 - **Read First Before Editing:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (3-layer topology, Reusable Primitives Catalog, 1-page New Slice Blueprint) and [docs/CODEBASE_MAP.json](docs/CODEBASE_MAP.json) (deterministic structural map of Blood, TS, Python, ownership tags, and ABI).
-- **Top-1% Visual Bar (`docs/references/`):** [ref-01-hero-3quarter.jpg](docs/references/ref-01-hero-3quarter.jpg), [ref-02-chase-action.jpg](docs/references/ref-02-chase-action.jpg), [ref-03-street-overview.jpg](docs/references/ref-03-street-overview.jpg). Every visual change, turntable, and Visual Critic verdict is graded strictly **side-by-side** against these 3 renders.
+- **Top-1% Visual Bar (Two-Tier):** Global Craft, Lighting & Material Bar: [ref-01-hero-3quarter.jpg](docs/references/ref-01-hero-3quarter.jpg), [ref-02-chase-action.jpg](docs/references/ref-02-chase-action.jpg), [ref-03-street-overview.jpg](docs/references/ref-03-street-overview.jpg). Feature Composition & Archetype Bar: `docs/features/<NN>-<slug>/refs/{ref-hero,ref-detail,ref-overview}.jpg` (Stage 1.2 Concept Keyframes). Every visual change, turntable, and Visual Critic verdict is graded strictly **side-by-side** against both tiers.
 - **`sim/` (Blood workspace `["core", "game"]` -> `wasm32-unknown-unknown`):**
   - `sim/core/` (`namespace sim.core`, `deps: []`, `caps: []`): Tier 1 Protocol ABI ([sim/core/abi.blood](sim/core/abi.blood)) + reusable deterministic primitives (`math`, `clock`, `collision`, `destructible`, `interactable`, `identity`, `cursor`) + `*_tests.blood`.
   - `sim/game/`: Tier 2 World ABI ([sim/game/world/abi.blood](sim/game/world/abi.blood)), world composition root ([sim/game/world/world.blood](sim/game/world/world.blood), plus `camera`/`emit`/`snapshot`/`world_tests`), isolated slices (`sim/game/slices/vehicle/`), and thin WASM C ABI facade ([sim/game/ffi/wasm_exports.blood](sim/game/ffi/wasm_exports.blood), `entry: "sim.root"`).
@@ -15,17 +15,17 @@
   - HTML entrypoints: [web/src/main.ts](web/src/main.ts) (`index.html`) and [web/src/turntable.ts](web/src/turntable.ts) (`turntable.html`).
   - Fast ~8s look-dev capture: `npm --prefix web run lookdev` ([web/tests/capture-lookdev.mjs](web/tests/capture-lookdev.mjs)) -> `web/test-artifacts/lookdev/*.png`.
 - **`assets/` (Reproducible CC0 Manifest + HDRIs + PBR Sets + Modular Blender 5.3 Slices):**
-  - Zero blind `bmesh` hero sculpting — hero vehicles, characters, and organic foliage come from artist-made CC0/open 3D models declared in [assets/manifest.json](assets/manifest.json) and fetched via [assets/scripts/fetch_cc0_assets.mjs](assets/scripts/fetch_cc0_assets.mjs).
-  - Canonical surface/material contract lives in `assets/material-palette.json` (dielectric sRGB `50–205`, roughness bands, bevel radii, texel density `256 px/m`).
-  - Reusable Blender 5.3 helpers live in `assets/scripts/lib/{blender_utils,pbr_materials}.py` (`make_beveled_box`, `apply_bevel_and_weighted_normals`, `bake_ao_cavity_height_vcol`, `transfer_dome_normals`, `wire_gltf_occlusion`, `make_clearcoat_paint_mat(coat_weight=1.0)`, dielectric Fresnel glass); asset slices live in `assets/scripts/slices/<name>/`; thin `--only` orchestrator lives in [assets/scripts/build_all_assets.py](assets/scripts/build_all_assets.py).
-  - Budgets live in [assets/asset-budgets.json](assets/asset-budgets.json) and are enforced by [web/tests/verify-assets.mjs](web/tests/verify-assets.mjs) + [web/tests/verify-turntable.mjs](web/tests/verify-turntable.mjs).
+  - Zero blind `bmesh` hero sculpting — scout CC0/open 3D models via `node assets/scripts/search_cc0_assets.mjs` (Stage 1.3), declare them in [assets/manifest.json](assets/manifest.json), and fetch via [assets/scripts/fetch_cc0_assets.mjs](assets/scripts/fetch_cc0_assets.mjs).
+  - Canonical surface/material contract lives in `assets/material-palette.json` (dielectric sRGB **`[38, 230]`**, roughness bands, bevel radii, texel density `256 px/m`).
+  - Reusable Blender 5.3 helpers live in `assets/scripts/lib/{blender_utils,pbr_materials}.py` (`make_beveled_box`, `apply_bevel_and_weighted_normals`, `bake_ao_cavity_height_vcol`, `transfer_dome_normals`, `downscale_scene_images(max_dim=1024)`, `export_lod1_glb`, `wire_gltf_occlusion`, `make_clearcoat_paint_mat(coat_weight=1.0)`, dielectric Fresnel glass); asset slices live in `assets/scripts/slices/<name>/`; thin `--only` orchestrator lives in [assets/scripts/build_all_assets.py](assets/scripts/build_all_assets.py).
+  - Budgets live in [assets/asset-budgets.json](assets/asset-budgets.json) and are enforced by [web/tests/verify-assets.mjs](web/tests/verify-assets.mjs) + `web/tests/test-verify-assets.mjs` + [web/tests/verify-turntable.mjs](web/tests/verify-turntable.mjs) (`turntable.ts` generic emissive detection + `nightEmissives` override).
 - **Deterministic Debug Harness (`window.__GAME_DEBUG__` & `window.__TURNTABLE__`)** drives automated turntable, solo, 2-tab P2P, and feature-scenario browser verification using shared helpers in `web/tests/lib/{harness,image-tools}.mjs`.
 
 ## Core Quality Contracts & Project Skills
 
 Read the relevant contract **before** designing, building, or reviewing any feature:
 - **Agent-First Architecture & Reusable Primitives:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) & [docs/CODEBASE_MAP.json](docs/CODEBASE_MAP.json)
-- **Recursive Multi-Agent Tree (Loop v4.0):** [docs/RECURSIVE_AGENTS.md](docs/RECURSIVE_AGENTS.md)
+- **Recursive Multi-Agent Tree (Loop v5.0):** [docs/RECURSIVE_AGENTS.md](docs/RECURSIVE_AGENTS.md)
 - **Top-1% Visual References:** [docs/references/](docs/references/)
 - **Art Direction:** [docs/ART_BIBLE.md](docs/ART_BIBLE.md)
 - **Shader & Post-Processing Cookbook:** [docs/SHADER_COOKBOOK.md](docs/SHADER_COOKBOOK.md)
@@ -37,24 +37,24 @@ Read the relevant contract **before** designing, building, or reviewing any feat
 - **Feature Spec Template:** [docs/features/_TEMPLATE.md](docs/features/_TEMPLATE.md)
 - **Skills:**
   - Architecture & Slice Workflow: [.agents/skills/bloodgame-architecture/SKILL.md](.agents/skills/bloodgame-architecture/SKILL.md)
-  - Feature Loop (v4.0): [.agents/skills/bloodgame-feature-loop/SKILL.md](.agents/skills/bloodgame-feature-loop/SKILL.md)
-  - Locked LookDev Workflow (v4.0): [.agents/skills/bloodgame-lookdev/SKILL.md](.agents/skills/bloodgame-lookdev/SKILL.md)
+  - Feature Loop (v5.0): [.agents/skills/bloodgame-feature-loop/SKILL.md](.agents/skills/bloodgame-feature-loop/SKILL.md)
+  - Locked LookDev Workflow (v5.0): [.agents/skills/bloodgame-lookdev/SKILL.md](.agents/skills/bloodgame-lookdev/SKILL.md)
   - CC0 / HDRI / PBR Asset Pipeline: [.agents/skills/bloodgame-art-asset/SKILL.md](.agents/skills/bloodgame-art-asset/SKILL.md)
 
 ## Tiered Graphics Budgets (`web/tests/perf-budgets.json`)
 
 | Preset | Draw Calls | Triangles | Texture VRAM | DPR Cap | Shadows | Post-Processing |
 | --- | --- | --- | --- | --- | --- | --- |
-| `low` | `<= 80` | `<= 150,000` | `< 256 MB` | `1.0` | OFF (contact/blob) | OFF (raw AgX/ACES) |
-| `medium` (default) | `<= 120` | `<= 350,000` | `< 384 MB` | `1.5` | `2×1024` `CSM` `PCFShadowMap` | Cobalt `N8AO` (`halfRes`) + `Bloom` + `AgX` + `LUT3D` + sRGB `SMAA` |
-| `high` | `<= 150` | `<= 750,000` | `< 512 MB` | `2.0` | `3×2048` `CSM` `PCFSoftShadowMap` | `HalfFloat` + Cobalt `N8AO` (`halfRes`) + `Bloom` + `Vignette` + `AgX` + `LUT3D` + sRGB `SMAA` |
+| `low` | `<= 120` | `<= 300,000` | `< 256 MB` | `1.0` | OFF (contact/blob) | OFF (raw AgX/ACES) |
+| `medium` (default) | `<= 200` | `<= 750,000` | `< 384 MB` | `1.5` | `2×1024` `CSM` (`maxFar` 120m) `PCFShadowMap` | Cobalt `N8AO` (`halfRes`) + `Bloom` (`2.10`) + `AgX` + `LUT3D` + sRGB `SMAA`; `localLights`: `6` |
+| `high` | `<= 280` | `<= 1,500,000` | `< 512 MB` | `2.0` | `3×2048` `CSM` (`maxFar` 160m) `PCFSoftShadowMap` | `HalfFloat` + Cobalt `N8AO` (`halfRes`) + `Bloom` (`2.10`) + `Vignette` + `AgX` + `LUT3D` + sRGB `SMAA`; `localLights`: `10` |
 
 Universal invariants: `sim.wasm < 512 KiB`, hot loop `0` heap allocs, per-asset sanity cap `<= 8 MB`, P2P error `< 0.75 m` / `< 0.08 rad`, `0` console/WebGL/request/glTF errors, SLOC `<= 450` prod / `<= 300` roots / `<= 800` tests, Blood non-test fn `cc <= 30` / `exprs <= 1000`.
 
 ## Two-Tier Wire ABI (right-handed Y-up, 1 unit = 1m)
 
 - **Tier 1 Protocol (`sim/core/abi.blood` ↔ `web/src/engine/abi.ts`):** `INSTANCE_STRIDE = 14` (`[mesh_kind, px, py, pz, yaw, pitch, roll, sx, sy, sz, r, g, b, flags]`), `MAX_PLAYERS = 8`, `PLAYER_TELEMETRY_FLOATS = 6`, `SNAPSHOT_HEADER_FLOATS = 4`, `SNAPSHOT_PLAYER_FLOATS = 10`, `FLAG_*` (`0..3` engine, `4..7` slice-local), `INPUT_*` (`0..3` driving, `4..7` actions).
-- **Tier 2 World (`sim/game/world/abi.blood` ↔ `web/src/slices/world-abi.ts`):** `TELEMETRY_FLOATS = 24`, `SNAPSHOT_MAGIC = 1341.0`, `SNAPSHOT_CLOCK_OFFSET = 84`, `SNAPSHOT_FX_OFFSET = 86`, `SNAPSHOT_FLOATS = 92` (`368` bytes), `MAX_INSTANCES = 292`, `MESH_*`.
+- **Tier 2 World (`sim/game/world/abi.blood` ↔ `web/src/slices/world-abi.ts`):** `TELEMETRY_FLOATS = 24`, `SNAPSHOT_MAGIC = 1341.0`, `SNAPSHOT_CLOCK_OFFSET = 84`, `SNAPSHOT_FX_OFFSET = 86`, `SNAPSHOT_FLOATS = 92` (`368` bytes), `MAX_INSTANCES = 2048`, `MESH_*`.
 
 ## Single Verification Command (14 Steps)
 
@@ -66,7 +66,7 @@ Fail-fast pipeline:
 1. **Architecture, ABI & Codebase Map gate + self-test** (`node web/tests/verify-architecture.mjs` + `node web/tests/test-verify-architecture.mjs`)
 2. Fetch/verify CC0 HDRIs, PBR textures & models (`node assets/scripts/fetch_cc0_assets.mjs`)
 3. Headless Blender build (`assets/scripts/build_all_assets.py`; supports `--only <file.glb,...>`) -> `web/public/assets/*.glb`
-4. glTF asset gate (`node tests/verify-assets.mjs`; supports `--asset <file.glb,...>`)
+4. glTF asset gate + self-test (`node tests/verify-assets.mjs` + `node tests/test-verify-assets.mjs` — normal-map blue channel, `COLOR_0` non-uniformity, UV span, archetype material caps; supports `--asset <file.glb,...>`)
 5. Dead-Resource & Shader Safety Gate (`node tests/verify-resources.mjs` + `node tests/test-verify-resources.mjs` — `inverted-smoothstep`, `driver-unsafe-cell-hash`, `unsafe-glsl-pow`, `csm-chain-order`, `nondeterministic-slice-clock`)
 6. `blood check` in `sim/`
 7. `blood lint` + `blood lint --dead --entry=sim.root sim` in `sim/`
@@ -86,15 +86,16 @@ Fast architecture commands: `npm --prefix web run map`, `npm --prefix web run ve
 pwsh -File scripts/new-loop-experiment.ps1 -Name vice-coast-slice
 ```
 
-Defaults to `loop-v4.0-core`. Promote baselines only after Quad-Critic approval: `npm --prefix web run baseline:update`.
+Defaults to `loop-v5.0-core`. Promote baselines only after Quad-Critic approval: `npm --prefix web run baseline:update`.
 
-## Mandatory Recursive Multi-Agent Quad-Critic Feature Loop (v4.0) & Zero Self-Grading Rule
+## Mandatory Recursive Multi-Agent Quad-Critic Feature Loop (v5.0) & Zero Self-Grading Rule
 
 Every feature (vehicles, characters/NPCs, weapons/combat, enterable interiors, interactive props/env, HUD/menus/audio, P2P modes) **must** run through [.agents/skills/bloodgame-feature-loop/SKILL.md](.agents/skills/bloodgame-feature-loop/SKILL.md) and the **Feature Classification & Stage Applicability Matrix** in [docs/RECURSIVE_AGENTS.md](docs/RECURSIVE_AGENTS.md) §1.1 (`D0 -> D1 -> D2 -> D3`, max depth 3; **Never-Fill-Context Rule:** fan out whenever owning `>= 2` independent assets, `>= 2` slices/files, or `> ~200` SLOC; compact `<= 25`-line handoffs; root lock on composition roots; fresh-context `research` Critics stay flat under `D0`):
 1. **Spec + Feature Classification + Reuse-First Audit + Living World Matrix** (`docs/features/<NN>-<slug>.md`, reading `docs/ARCHITECTURE.md` + `docs/CODEBASE_MAP.json` first)
-1.2. **Stage 1.2 — Visual & Spatial Blueprint + Palette Contract** *(when visual/spatial/HUD changes)* (write canonical material slice into `assets/material-palette.json`: dielectric sRGB `50–205`, roughness bands, bevel radii, `256 px/m` texel density; **Vista & Density Closure Rule** with curved/terraced ensembles and **100% Zero Fake Buildings**; lock 3-Shot Matrix incl. distinct Shot 2, Hero Subject Illumination, Collider-to-GLB 1:1 anchor table incl. `>= 0.45m` navigable clearance, and draw-call budget)
-1.5. **Stage 1.5 — Blender 5.3 Stylized PBR Asset Pipeline & Hard Flat 8-Tile Live-Pipeline Turntable Critic** *(skip only if zero `.glb` assets added/changed)* (`D1` domain leads -> `D2/D3` single-asset `assets/scripts/slices/<name>/` leaves using `make_beveled_box`, `apply_bevel_and_weighted_normals`, `bake_ao_cavity_height_vcol`, `transfer_dome_normals`, `wire_gltf_occlusion`, `make_clearcoat_paint_mat(coat_weight=1.0)`, dielectric Fresnel glass, `assets/material-palette.json` -> flat `D0` Critic grading **8-tile** live-pipeline `createRenderPipeline` turntables `front34, side + 1.8m scale bar, rear34, closeup, night, top34, clay, roughness` w/ occupancy/clip/crush checks `>= 8.0/10` per asset *before* Stage 2)
-2. **Stage 2 — Two-Phase Locked LookDev (`2A -> 2B`)** (**2A:** Blood Sim Wave A + **Atmosphere/Lighting/Calibration & Clay Spatial Lock** FIRST — `06-calibration.png`, `clay` AOV, `heroLighting.heroShadowBuried === false`, sun azimuth, distinct cameras. **2B:** Parallel Material, Env, Arch/Props, Hero Subject, Water, VFX & HUD leads against the **FROZEN** lighting/exposure/LUT baseline -> single `D0` integrator wiring -> `npm --prefix web run map` -> Scenario w/ `assertDeltaGreater` & `assertInFrame(...)`)
+1.2. **Stage 1.2 — Visual & Spatial Blueprint, Palette Contract & Concept Keyframes** *(when visual/spatial/HUD changes)* (generate 2–3 style-locked Concept Keyframes via `image-generator` into `docs/features/<NN>-<slug>/refs/{ref-hero,ref-detail,ref-overview}.jpg` anchored to `docs/references/`; write canonical material slice into `assets/material-palette.json`: dielectric sRGB `[38, 230]`, roughness bands, bevel radii, `256 px/m` texel density; **Vista & Density Closure Rule** with curved/terraced ensembles and **100% Zero Fake Buildings**; lock 3-Shot Matrix incl. distinct Shot 2, Hero Subject Illumination, Collider-to-GLB 1:1 anchor table incl. `>= 0.45m` navigable clearance, and draw-call budget)
+1.3. **Stage 1.3 — CC0 Sourcing Scout** *(when `.glb` assets added/changed)* (run `node assets/scripts/search_cc0_assets.mjs` **before** writing any Blender `.py` builder and record a **CC0 Sourcing Table** in `docs/features/<NN>-<slug>.md`; zero blind `bmesh` hero props/vehicles/characters/foliage)
+1.5. **Stage 1.5 — Blender 5.3 Stylized PBR Asset Pipeline, Leaf Self-Turntable Micro-Loop & Hard Flat 8-Tile Live-Pipeline Turntable Critic** *(skip only if zero `.glb` assets added/changed)* (`D1` domain leads -> `D2/D3` single-asset `assets/scripts/slices/<name>/` leaves using `make_beveled_box`, `apply_bevel_and_weighted_normals`, `bake_ao_cavity_height_vcol`, `transfer_dome_normals`, `downscale_scene_images(max_dim=1024)`, `export_lod1_glb`, `wire_gltf_occlusion`, `make_clearcoat_paint_mat(coat_weight=1.0)`, dielectric Fresnel glass, `assets/material-palette.json` -> **each leaf runs `--only`, `verify-assets --asset`, AND 8-tile `verify-turntable --asset`, inspects its own 8 tiles via `read_file`, and performs up to 2 micro-refinements** before bubbling up -> flat `D0` Critic grading **8-tile** live-pipeline `createRenderPipeline` turntables `front34, side + 1.8m scale bar, rear34, closeup, night, top34, clay, roughness` w/ occupancy/clip/crush checks `>= 8.0/10` per asset *before* Stage 2)
+2. **Stage 2 — Two-Phase Locked LookDev (`2A -> 2B`)** (**2A:** Blood Sim Wave A + **Atmosphere/Lighting/Calibration & Clay Spatial Lock** FIRST — `06-calibration.png`, `clay` AOV, `heroLighting.heroShadowBuried === false`, sun azimuth, `csm.maxFar` 120m/160m, `localLights` `setMaxActive(6/10)`, `DEFAULT_BLOOM_THRESHOLD = 2.10` (`>= 1.50`), distinct cameras. **2B:** Parallel Material (`loadPbrSet` resolution/ext options), Env, Arch/Props, Hero Subject, Water, VFX & HUD leads against the **FROZEN** lighting/exposure/LUT baseline -> single `D0` integrator wiring -> `npm --prefix web run map` -> Scenario w/ `assertDeltaGreater` & `assertInFrame(...)`)
 2.2. **Stage 2.2 — Mandatory Dual Fresh-Context Visual Pre-Critics** *(when visual/spatial/HUD changes)* (2 independent flat fresh-context Visual Critics inspect `ref-triptych-compare.png`, lookdev AOVs, and `metrics.json` — bar raised to **`>= 8.0/10`** + hard-passing `heroShadowBuried: false`, `roughnessAov.stdDev >= 0.12`, `zoneHistogram`, `cameraDistinctness`, `calibration` spheres)
 2.5. **Stage 2.5 — Pre-Gate Scenario Framing & Polish Pass** (verify `assertInFrame(...)` framing checks, Collider-to-GLB parity, and shader hygiene prior to full 14-step gate)
 3. **Technical Gate** (`pwsh -File verify.ps1` exits `0` across all 14 steps)

@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { INSTANCE_STRIDE } from '../engine/abi'
 import { P2PNet, type NetMode, type NetStatus, type SignalKind } from '../engine/net'
 import { estimateTextureVramMB } from '../engine/pool'
-import { createRenderPipeline, type QualityTier } from '../engine/renderer-core'
+import { createRenderPipeline, DEFAULT_BLOOM_THRESHOLD, type QualityTier } from '../engine/renderer-core'
 import { buildDispatchTable, dispatchInstances, type AtmosphereState, type RenderSlice, type SliceContext } from '../engine/slice'
 import { SimBridge, type SimTelemetry } from '../engine/wasm'
 import { SandboxAudio } from '../slices/sandbox/audio'
@@ -39,7 +39,7 @@ export async function bootstrap(): Promise<void> {
 
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.2, 800)
-  const pipeline = createRenderPipeline({ renderer, scene, camera, initialSunDir: new THREE.Vector3(0.76, 0.26, -0.58).normalize(), bloomThreshold: 2.10, bloomIntensity: 0.44 })
+  const pipeline = createRenderPipeline({ renderer, scene, camera, initialSunDir: new THREE.Vector3(0.76, 0.26, -0.58).normalize(), bloomThreshold: DEFAULT_BLOOM_THRESHOLD, bloomIntensity: 0.44 })
 
   const sliceCtx: SliceContext = { scene, camera, setupMaterial: pipeline.setupMaterial, maxAniso: renderer.capabilities.getMaxAnisotropy() }
   const texLoader = new THREE.TextureLoader()
@@ -142,9 +142,6 @@ export async function bootstrap(): Promise<void> {
       if (camera.fov !== tmpTel.fx.camFov) { camera.fov = tmpTel.fx.camFov; camera.updateProjectionMatrix() }
       camera.position.set(tmpTel.camera.pos[0], tmpTel.camera.pos[1], tmpTel.camera.pos[2])
       camera.lookAt(tmpTel.camera.target[0], tmpTel.camera.target[1], tmpTel.camera.target[2])
-    } else if (camera.fov !== 56) {
-      camera.fov = 56
-      camera.updateProjectionMatrix()
     }
     const { count, data } = sim.readInstances()
     for (let i = 0; i < slices.length; i++) slices[i].beginFrame?.(tmpAtm, tmpTel)

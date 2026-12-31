@@ -391,7 +391,7 @@ def drop_unused_images() -> None:
             bpy.data.images.remove(img)
 
 
-def downscale_scene_images(max_dim: int = 512) -> None:
+def downscale_scene_images(max_dim: int = 1024) -> None:
     """Keep packed GLB textures crisp while staying well below VRAM & 8MB/GLB budgets."""
     for img in bpy.data.images:
         if img.size[0] > max_dim or img.size[1] > max_dim:
@@ -401,6 +401,63 @@ def downscale_scene_images(max_dim: int = 512) -> None:
                 img.pack()
             except RuntimeError:
                 pass
+
+
+def export_lod1_glb(out_path: str, ratio: float = 0.35, min_tris: int = 120) -> str:
+    """Duplicate scene meshes, collapse-decimate > min_tris, export <stem>_lod1.glb, and clean up."""
+    stem, _ = os.path.splitext(out_path)
+    lod1_path = f"{stem}_lod1.glb"
+    os.makedirs(os.path.dirname(lod1_path) or ".", exist_ok=True)
+    src_objs = mesh_objs()
+    if not src_objs:
+        return ""
+    clamped_ratio = max(0.05, min(0.95, float(ratio)))
+    dups: list[bpy.types.Object] = []
+    dup_meshes: list[bpy.types.Mesh] = []
+    try:
+        for obj in src_objs:
+            dup = obj.copy()
+            dup_mesh = obj.data.copy()
+            dup.data = dup_mesh
+            bpy.context.scene.collection.objects.link(dup)
+            dups.append(dup)
+            dup_meshes.append(dup_mesh)
+            if tri_count(dup) > min_tris:
+                bpy.ops.object.select_all(action="DESELECT")
+                dup.select_set(True)
+                bpy.context.view_layer.objects.active = dup
+                mod = dup.modifiers.new(name="Lod1Decimate", type="DECIMATE")
+                mod.decimate_type = "COLLAPSE"
+                mod.ratio = clamped_ratio
+                mod.use_collapse_triangulate = True
+                mod.delimit = {"UV", "SHARP"}
+                bpy.ops.object.modifier_apply(modifier=mod.name)
+        bpy.ops.object.select_all(action="DESELECT")
+        for dup in dups:
+            dup.select_set(True)
+        bpy.context.view_layer.objects.active = dups[0]
+        bpy.ops.export_scene.gltf(
+            filepath=lod1_path,
+            use_selection=True,
+            export_format="GLB",
+            export_yup=True,
+            export_apply=True,
+            export_texcoords=True,
+            export_normals=True,
+            export_vertex_color="ACTIVE",
+            export_materials="EXPORT",
+            export_image_format="AUTO",
+        )
+        size = os.path.getsize(lod1_path)
+        total_t = sum(tri_count(d) for d in dups)
+        print(f"EXPORTED LOD1 {os.path.basename(lod1_path)} | {size:,} bytes | {total_t:,} tris")
+    finally:
+        for dup in dups:
+            bpy.data.objects.remove(dup, do_unlink=True)
+        for me in dup_meshes:
+            if me.users == 0:
+                bpy.data.meshes.remove(me, do_unlink=True)
+    return lod1_path
 
 
 def export_glb(

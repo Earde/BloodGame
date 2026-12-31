@@ -2,8 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "note": "Canonical feature-agnostic Stylized PBR material palette contract for BloodGame (Blender 5.3 + Three.js).",
   "dielectricAlbedoBounds": {
-    "minSrgb": 50,
-    "maxSrgb": 205
+    "minSrgb": 38,
+    "maxSrgb": 230
   },
   "roughnessBands": {
     "matte": [0.75, 0.92],

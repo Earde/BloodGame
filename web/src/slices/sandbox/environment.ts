@@ -102,7 +102,7 @@ export async function createEnvironmentSlice(
   const roadPool = createMeshPool(unitBoxGeo, roadMat, CAP_ROAD, { receiveShadow: true, scene })
   const pools: THREE.InstancedMesh[] = [boxMattePool, boxEmissivePool, roadPool]
 
-  const localLights = createLocalLightManager(scene, 4)
+  const localLights = createLocalLightManager(scene, 10)
   const water = createStylizedWater({
     width: 680,
     depth: 260,
@@ -181,6 +181,7 @@ export async function createEnvironmentSlice(
   let baseEnvIntensity = 0.86
 
   const applyQuality = (tier: QualityTier) => {
+    localLights.setMaxActive(tier === 'low' ? 2 : tier === 'medium' ? 6 : 10)
     baseEnvIntensity = tier === 'low' ? 0.80 : tier === 'medium' ? 0.86 : 0.90
     scene.environmentIntensity = currentEnvMode === 'night'
       ? Math.max(baseEnvIntensity, 0.92)

@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js'
 import { sampleCanvasStats, type CanvasStats } from './engine/canvas-stats'
-import { createRenderPipeline, type RenderMode } from './engine/renderer-core'
+import { createRenderPipeline, DEFAULT_BLOOM_THRESHOLD, type RenderMode } from './engine/renderer-core'
 
 type TurntableView = 'front34' | 'side' | 'rear34' | 'closeup' | 'night' | 'top34' | 'clay' | 'roughness'
 
@@ -114,7 +114,7 @@ async function boot(): Promise<void> {
     scene,
     camera,
     initialSunDir: defaultSunDir,
-    bloomThreshold: 2.2,
+    bloomThreshold: DEFAULT_BLOOM_THRESHOLD,
     bloomIntensity: 0.36,
   })
 
@@ -144,12 +144,18 @@ async function boot(): Promise<void> {
   scene.add(rimFill)
   pipeline.updateSunDirection(defaultSunDir, defaultSunColor, 1.95)
 
-  const NIGHT_EMISSIVE: Record<string, { color: string; intensity: number; base?: string }> = {
-    car_headlights: { color: '#ffe8be', intensity: 6.2, base: '#fff5e0' },
-    car_taillights: { color: '#ff0810', intensity: 14.0, base: '#ff121a' },
-    cafe_neon: { color: '#ff5cb8', intensity: 4.0 },
-    lamp_bulb: { color: '#ffcf86', intensity: 3.6, base: '#fff1d4' },
-    pier_lantern_emissive: { color: '#ffbe6b', intensity: 3.6 },
+  interface NightEmissiveSpec { color?: string; intensity: number; base?: string }
+  let nightEmissives: Record<string, NightEmissiveSpec> = {}
+  const nightEmissivesParam = params.get('nightEmissives')
+  if (nightEmissivesParam) {
+    try {
+      const parsed: unknown = JSON.parse(nightEmissivesParam)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        nightEmissives = parsed as Record<string, NightEmissiveSpec>
+      }
+    } catch (err) {
+      console.warn('Invalid nightEmissives query param:', err)
+    }
   }
   interface EmissiveSlot {
     mat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial | THREE.MeshBasicMaterial
@@ -177,28 +183,34 @@ async function boot(): Promise<void> {
       if (!isStd && !isBasic) return orig
       let mat = orig
       const hasBakeVcol = Boolean(geom.attributes.color)
-      const emSpec = NIGHT_EMISSIVE[obj.name]
+      const emSpec = Object.prototype.hasOwnProperty.call(nightEmissives, obj.name) ? nightEmissives[obj.name] : undefined
+      const autoEmissive = !emSpec && isStd && (
+        orig.emissive.r + orig.emissive.g + orig.emissive.b > 0.05 || orig.emissiveMap !== null
+      )
       if (isStd && tintMesh && tintColor && obj.name === tintMesh) {
         mat = orig.clone(); mat.color.set(tintColor)
-      } else if (isStd && !tintMesh && assetUrl.includes('sports_car') && obj.name === 'car_body') {
-        mat = orig.clone(); mat.color.set('#a8131a'); mat.roughness = 0.28; mat.metalness = 0.12
-        if (mat instanceof THREE.MeshPhysicalMaterial) { mat.clearcoat = 1.0; mat.clearcoatRoughness = 0.06 }
-      } else if (emSpec || (hasBakeVcol && mat.vertexColors)) {
+      } else if (emSpec || autoEmissive || (hasBakeVcol && mat.vertexColors)) {
         mat = orig.clone()
       }
       if (emSpec) {
         const stdMat = mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial ? mat : null
-        const keepOwn = stdMat !== null && (obj.name === 'cafe_neon' || obj.name === 'pier_lantern_emissive')
-          && (stdMat.emissive.r + stdMat.emissive.g + stdMat.emissive.b > 0.05)
+        const nightColor = emSpec.color
+          ? new THREE.Color(emSpec.color)
+          : stdMat && stdMat.emissive.r + stdMat.emissive.g + stdMat.emissive.b > 0.05
+            ? stdMat.emissive.clone() : mat.color.clone()
         emissiveSlots.push({
-          mat,
-          nightColor: keepOwn ? stdMat.emissive.clone() : new THREE.Color(emSpec.color),
-          nightIntensity: emSpec.intensity,
+          mat, nightColor, nightIntensity: emSpec.intensity,
           nightBase: emSpec.base ? new THREE.Color(emSpec.base) : undefined,
           dayEmissive: stdMat ? stdMat.emissive.clone() : undefined,
           dayIntensity: stdMat ? stdMat.emissiveIntensity : 0,
-          dayBase: mat.color.clone(),
-          dayToneMapped: mat.toneMapped,
+          dayBase: mat.color.clone(), dayToneMapped: mat.toneMapped,
+        })
+      } else if (autoEmissive && (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial)) {
+        emissiveSlots.push({
+          mat, nightColor: mat.emissive.clone(),
+          nightIntensity: Math.max(mat.emissiveIntensity, 3.6),
+          dayEmissive: mat.emissive.clone(), dayIntensity: mat.emissiveIntensity,
+          dayBase: mat.color.clone(), dayToneMapped: mat.toneMapped,
         })
       }
       if (hasBakeVcol) {

@@ -1,4 +1,4 @@
-# BloodGame — Agent-First Architecture Contract (Loop v4.0)
+# BloodGame — Agent-First Architecture Contract (Loop v5.0)
 
 > **Core Principle:** Every system is organized as thin, reusable primitives + isolated vertical slices + minimal composition roots. AI agents read `docs/ARCHITECTURE.md` and `docs/CODEBASE_MAP.json` **first**, reuse existing primitives, and edit only the disjoint slice files they own.
 
@@ -58,7 +58,7 @@ web/src/                             # Dumb Three.js projector + WebRTC + Web Au
 └── turntable.ts                     # Standalone HDRI Studio Turntable entrypoint
 
 assets/                              # Canonical palette + Blender 5.3 modular asset builders
-├── material-palette.json            # Canonical dielectric sRGB (50-205), roughness bands, bevel radii, 256 px/m density
+├── material-palette.json            # Canonical dielectric sRGB [38, 230], roughness bands, bevel radii, 256 px/m density
 └── scripts/
     ├── lib/                         # blender_utils.py, pbr_materials.py (zero slice imports!)
     ├── slices/
@@ -93,24 +93,24 @@ assets/                              # Canonical palette + Blender 5.3 modular a
 | TS Engine | `web/src/engine/aov-modes.ts` | AOV diagnostic mode caches & switcher (`beauty`, `clay`, `value`, `roughness`, `normal`, `albedo`, `ao`) |
 | TS Engine | `web/src/engine/atmosphere.ts` | Analytical exponential height fog + Mie sun-inscatter patch/system |
 | TS Engine | `web/src/engine/sky.ts` | `SKY_VERT`, `SKY_FRAG`, `createPinpointStars`, `createSkySystem` |
-| TS Engine | `web/src/engine/materials.ts` | `PbrTextureSet`, `loadPbrSet`, `applyMacroVariationPatch`, `FoliageWindHandle`, `applyFoliageWindPatch` |
+| TS Engine | `web/src/engine/materials.ts` | `PbrTextureSet`, `loadPbrSet` (optional resolution/ext options), `applyMacroVariationPatch`, `FoliageWindHandle`, `applyFoliageWindPatch` |
 | TS Engine | `web/src/engine/surface-patches.ts` | `applyVertexAoWearPatch`, `applyWorldWeatheringPatch`, `applyWetAsphaltPatch`, `applyStylizedFoliagePatch`, `applyParallaxWindowPatch`, `applyWrapDiffusePatch` |
 | TS Engine | `web/src/engine/water.ts` | `createStylizedWater` |
 | TS Engine | `web/src/engine/decals.ts` | `createDecalPool`, `createContactShadowPool` |
-| TS Engine | `web/src/engine/local-lights.ts` | `createLocalLightManager`, `createGroundLightPool` |
+| TS Engine | `web/src/engine/local-lights.ts` | `createLocalLightManager` (`setMaxActive`: `6` medium / `10` high), `createGroundLightPool` |
 | TS Engine | `web/src/engine/vfx-atlas.ts` | `createVfxAtlas`, `VfxAtlasHandle` |
 | TS Engine | `web/src/engine/net.ts` | `P2PNet`, `NetMode`, `SignalKind`, `NetStatus`, `WorldEvent`, `P2PCallbacks` |
 | TS Engine | `web/src/engine/audio-synth.ts` | `AudioSynthBase`, `EngineSkidLoop` |
 | TS Engine | `web/src/engine/canvas-stats.ts` | `sampleCanvasStats`, `CanvasStats` |
-| Asset Spec | `assets/material-palette.json` | Canonical per-feature material slices (dielectric sRGB `50–205`, roughness bands, bevel radii, texel density `256 px/m`) |
-| Py Asset Lib | `assets/scripts/lib/blender_utils.py` | `REPO_ROOT`, `SOURCES_DIR`, `TEX_DIR`, `RGBA`, `srgb_to_linear`, `hex_to_linear`, `paint_obj`, `make_box`, `make_beveled_box`, `apply_bevel_and_weighted_normals` (`WEIGHTED_NORMAL` `FACE_AREA`, Blender 5.3 safe — no `use_auto_smooth`), `bake_ao_cavity_height_vcol` (`COLOR_0`: `R=AO, G=curvature, B=height`), `transfer_dome_normals`, `apply_box_uv`, `clear_scene`, `mesh_objs`, `tri_count`, `box_matrix`, `world_bounds`, `apply_transform_and_unparent`, `decimate_object`, `join_and_assign`, `downscale_scene_images` |
+| Asset Spec | `assets/material-palette.json` | Canonical per-feature material slices (dielectric sRGB **`[38, 230]`**, roughness bands, bevel radii, texel density `256 px/m`) |
+| Py Asset Lib | `assets/scripts/lib/blender_utils.py` | `REPO_ROOT`, `SOURCES_DIR`, `TEX_DIR`, `RGBA`, `srgb_to_linear`, `hex_to_linear`, `paint_obj`, `make_box`, `make_beveled_box`, `apply_bevel_and_weighted_normals` (`WEIGHTED_NORMAL` `FACE_AREA`, Blender 5.3 safe — no `use_auto_smooth`), `bake_ao_cavity_height_vcol` (`COLOR_0`: `R=AO, G=curvature, B=height`), `transfer_dome_normals`, `apply_box_uv`, `clear_scene`, `mesh_objs`, `tri_count`, `box_matrix`, `world_bounds`, `apply_transform_and_unparent`, `decimate_object`, `join_and_assign`, `downscale_scene_images(max_dim=1024)`, `export_lod1_glb` |
 | Py Asset Lib | `assets/scripts/lib/pbr_materials.py` | `ensure_node_tree`, `wire_gltf_occlusion` (`glTF Material Output` `Occlusion` socket), `make_pbr_mat`, `make_matte_dielectric_mat`, `make_satin_alloy_mat`, `make_clearcoat_paint_mat(coat_weight=1.0)`, `make_emissive_mat`, `make_tinted_glass_mat` (dielectric Fresnel glass), `make_textured_pbr_mat`, `make_stucco_material` |
 | Test Lib | `web/tests/lib/harness.mjs`, `web/tests/lib/image-tools.mjs` | Shared Playwright launch/capture harness, `assertInFrame`, `computeImageMetrics`, `computeRegionLightingMetrics`, & image diff/contact-sheet helpers |
 
 ## 3. Two-Tier Wire ABI & Flags Contract
 
 - **Tier 1 — Protocol ABI** (`sim/core/abi.blood` ↔ `web/src/engine/abi.ts`): cross-game fixed contract (`INSTANCE_STRIDE = 14`, `MAX_PLAYERS = 8`, `PLAYER_TELEMETRY_FLOATS = 6`, `SNAPSHOT_HEADER_FLOATS = 4`, `SNAPSHOT_PLAYER_FLOATS = 10`).
-- **Tier 2 — World ABI** (`sim/game/world/abi.blood` ↔ `web/src/slices/world-abi.ts`): game-specific wire tags (`TELEMETRY_FLOATS = 24`, `SNAPSHOT_MAGIC = 1341.0`, `SNAPSHOT_FLOATS = 92`, `MAX_INSTANCES = 292`, `MESH_*`).
+- **Tier 2 — World ABI** (`sim/game/world/abi.blood` ↔ `web/src/slices/world-abi.ts`): game-specific wire tags (`TELEMETRY_FLOATS = 24`, `SNAPSHOT_MAGIC = 1341.0`, `SNAPSHOT_FLOATS = 92`, `MAX_INSTANCES = 2048`, `MESH_*`).
 - **Instance slot 13 (`flags_or_alpha`) & bit reservations:**
   - Solid/vehicle/box/prop mesh kinds treat slot 13 as a bitmask: bits `0..3` are engine protocol flags (`FLAG_EMISSIVE = 1`, `FLAG_SHINY = 2`, `FLAG_BRAKING = 4`); bits `4..7` are reserved for slice-local flags.
   - Particle/decal mesh kinds (`MESH_SMOKE`, `MESH_SKID`) treat slot 13 as a normalized opacity fade scalar in `[0.0, 1.0]`.
@@ -149,7 +149,7 @@ Budgets live in [web/tests/arch-budgets.json](../web/tests/arch-budgets.json) an
 - Non-test Blood functions: `cc <= 30`, `exprs <= 1000`
 - Zero module cycles, zero cross-slice deps, zero core-to-game / slice-to-world / engine-to-slice / lib-to-slice imports, zero `@ts-ignore`, zero dead `.ts`/`.py` files, `blood lint --dead --entry=sim.root sim` exits `0`, 1:1 ABI parity, fresh `docs/CODEBASE_MAP.json`.
 
-For multi-asset or multi-slice builds, apply the **Loop v4.0 Recursive Multi-Agent Tree** ([RECURSIVE_AGENTS.md](RECURSIVE_AGENTS.md)): `D0 Coordinator` -> `D1 Domain Leads` -> `D2 Slice Leads` -> `D3 Micro-Specialists` (max depth 3), with **Stage 1.2 Palette Contract (`assets/material-palette.json`)**, **8-tile live-pipeline turntables**, **Two-Phase Locked LookDev (`2A -> 2B`)**, **Stage 2.2 Dual Pre-Critics (`>= 8.0/10`)**, and **Stage 5 Serialized Bottom-Up Polish (`L0 -> L1 -> L2 -> L3`)** enforcing the No-Band-Aid Rule. Every node owning `>= 2` independent assets, `>= 2` independent slices/files, or `> ~200` SLOC across distinct concerns fans out in parallel with strictly disjoint `OWNED_PATHS` / `FORBIDDEN_PATHS`, locked composition roots, local checks before bubble-up, and `<= 25`-line handoffs. Fresh-context `research` Critics remain flat under `D0`.
+For multi-asset or multi-slice builds, apply the **Loop v5.0 Recursive Multi-Agent Tree** ([RECURSIVE_AGENTS.md](RECURSIVE_AGENTS.md)): `D0 Coordinator` -> `D1 Domain Leads` -> `D2 Slice Leads` -> `D3 Micro-Specialists` (max depth 3), with **Stage 1.2 Concept Keyframes + Palette Contract (`assets/material-palette.json`)**, **Stage 1.3 CC0 Sourcing Scout (`search_cc0_assets.mjs`)**, **Stage 1.5 Leaf Self-Turntable Micro-Loop + 8-tile live-pipeline turntables**, **Two-Phase Locked LookDev (`2A -> 2B`)**, **Stage 2.2 Dual Pre-Critics (`>= 8.0/10`)**, and **Stage 5 Serialized Bottom-Up Polish (`L0 -> L1 -> L2 -> L3`)** enforcing the No-Band-Aid Rule. Every node owning `>= 2` independent assets, `>= 2` independent slices/files, or `> ~200` SLOC across distinct concerns fans out in parallel with strictly disjoint `OWNED_PATHS` / `FORBIDDEN_PATHS`, locked composition roots, local checks before bubble-up, and `<= 25`-line handoffs. Fresh-context `research` Critics remain flat under `D0`.
 
 | Specialist Role | Disjoint Owned Paths | Must NOT Touch |
 | --- | --- | --- |

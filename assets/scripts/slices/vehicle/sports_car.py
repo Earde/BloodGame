@@ -10,6 +10,7 @@ import bpy
 from lib.blender_utils import (
     SOURCES_DIR,
     apply_bevel_and_weighted_normals,
+    apply_box_uv,
     apply_transform_and_unparent,
     bake_ao_cavity_height_vcol,
     clear_scene,
@@ -425,6 +426,15 @@ def build_sports_car(out_dir: str) -> None:
     rim_extras = [rotors_obj, exhaust_obj, hl_bowls, *hl_reflectors]
     joined_map["car_rims"] = _merge_extras_into(joined_map["car_rims"], rim_extras, role_mats["car_rims"], "car_rims")
     joined_map["car_body"] = _merge_extras_into(joined_map["car_body"], [calipers_obj], role_mats["car_body"], "car_body")
+
+    for uv_role in ("car_body", "car_glass", "car_headlights", "car_taillights", "car_tires"):
+        uv_obj = joined_map[uv_role]
+        bm = bmesh.new()
+        bm.from_mesh(uv_obj.data)
+        apply_box_uv(bm, scale=0.5)
+        bm.to_mesh(uv_obj.data)
+        bm.free()
+        uv_obj.data.update()
 
     for bake_role in ("car_body", "car_trim", "car_rims"):
         bake_ao_cavity_height_vcol(joined_map[bake_role], samples=12, attr_name="Col", distance=1.2)

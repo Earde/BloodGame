@@ -12,6 +12,7 @@ export interface LocalLightSource {
 
 export interface LocalLightManager {
   readonly lights: readonly THREE.PointLight[]
+  setMaxActive: (n: number) => void
   update: (focusPos: THREE.Vector3, sources: readonly LocalLightSource[]) => void
   dispose: () => void
 }
@@ -33,9 +34,10 @@ export interface GroundLightPoolHandle {
 
 export function createLocalLightManager(
   scene: THREE.Scene,
-  maxLights = 4,
+  maxLights = 6,
 ): LocalLightManager {
   const count = Math.max(0, maxLights)
+  let activeCap = count
   const lights: THREE.PointLight[] = []
   const bestIdx = new Int32Array(count)
   const bestScore = new Float64Array(count)
@@ -49,11 +51,19 @@ export function createLocalLightManager(
     lights.push(light)
   }
 
+  const setMaxActive = (n: number): void => {
+    activeCap = Math.max(0, Math.min(count, Math.floor(n)))
+    for (let k = activeCap; k < count; k++) {
+      lights[k].intensity = 0
+      lights[k].visible = false
+    }
+  }
+
   const update = (
     focusPos: THREE.Vector3,
     sources: readonly LocalLightSource[],
   ): void => {
-    for (let k = 0; k < count; k++) {
+    for (let k = 0; k < activeCap; k++) {
       bestIdx[k] = -1
       bestScore[k] = 0
     }
@@ -69,13 +79,13 @@ export function createLocalLightManager(
 
       let minSlot = 0
       let minVal = bestScore[0]
-      for (let k = 1; k < count; k++) {
+      for (let k = 1; k < activeCap; k++) {
         if (bestScore[k] < minVal) {
           minVal = bestScore[k]
           minSlot = k
         }
       }
-      if (count > 0 && score > minVal) {
+      if (activeCap > 0 && score > minVal) {
         bestIdx[minSlot] = i
         bestScore[minSlot] = score
       }
@@ -83,7 +93,7 @@ export function createLocalLightManager(
 
     for (let k = 0; k < count; k++) {
       const light = lights[k]
-      const srcIdx = bestIdx[k]
+      const srcIdx = k < activeCap ? bestIdx[k] : -1
       if (srcIdx < 0) {
         light.intensity = 0
         light.visible = false
@@ -105,7 +115,7 @@ export function createLocalLightManager(
     }
   }
 
-  return { lights, update, dispose }
+  return { lights, setMaxActive, update, dispose }
 }
 
 const _poolPos = new THREE.Vector3()

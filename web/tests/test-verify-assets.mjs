@@ -1,0 +1,177 @@
+import assert from 'node:assert/strict'
+import { deflateSync } from 'node:zlib'
+import { Document, NodeIO } from '@gltf-transform/core'
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions'
+import { auditGlbBuffer } from './verify-assets.mjs'
+
+const CRC_TABLE = new Uint32Array(256)
+for (let i = 0; i < 256; i++) {
+  let c = i
+  for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1)
+  CRC_TABLE[i] = c >>> 0
+}
+
+function crc32(buf) {
+  let c = 0xffffffff
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8)
+  return (c ^ 0xffffffff) >>> 0
+}
+
+function pngChunk(type, data) {
+  const typeBuf = Buffer.from(type, 'ascii')
+  const len = Buffer.alloc(4)
+  len.writeUInt32BE(data.length, 0)
+  const crc = Buffer.alloc(4)
+  crc.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0)
+  return Buffer.concat([len, typeBuf, data, crc])
+}
+
+function encodeRgbPng(width, height, pixelFn) {
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(width, 0)
+  ihdr.writeUInt32BE(height, 4)
+  ihdr[8] = 8 // bitDepth
+  ihdr[9] = 2 // RGB
+  ihdr[10] = 0
+  ihdr[11] = 0
+  ihdr[12] = 0
+
+  const rowStride = 1 + width * 3
+  const raw = Buffer.alloc(height * rowStride)
+  for (let y = 0; y < height; y++) {
+    const rowStart = y * rowStride
+    raw[rowStart] = 0 // filter None
+    for (let x = 0; x < width; x++) {
+      const [r, g, b] = pixelFn(x, y)
+      const p = rowStart + 1 + x * 3
+      raw[p] = r
+      raw[p + 1] = g
+      raw[p + 2] = b
+    }
+  }
+  return Buffer.concat([sig, pngChunk('IHDR', ihdr), pngChunk('IDAT', deflateSync(raw)), pngChunk('IEND', Buffer.alloc(0))])
+}
+
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS)
+
+async function buildGlb({
+  baseColorFactor = [0.25, 0.25, 0.25, 1],
+  roughnessFactor = 0.65,
+  uvs = [0, 0, 1, 0, 0, 1],
+  colors = null,
+  normalPng = null,
+  materialCount = 1,
+} = {}) {
+  const doc = new Document()
+  const buf = doc.createBuffer()
+  const scene = doc.createScene('scene')
+  const mesh = doc.createMesh('test_mesh')
+
+  for (let m = 0; m < materialCount; m++) {
+    const mat = doc.createMaterial(`mat_${m}`)
+      .setBaseColorFactor(baseColorFactor)
+      .setMetallicFactor(0.0)
+      .setRoughnessFactor(roughnessFactor)
+    if (normalPng) {
+      const tex = doc.createTexture(`norm_${m}`).setImage(normalPng).setMimeType('image/png')
+      mat.setNormalTexture(tex)
+    }
+
+    const pos = doc.createAccessor(`pos_${m}`).setBuffer(buf).setType('VEC3').setArray(
+      new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+    )
+    const norm = doc.createAccessor(`nrm_${m}`).setBuffer(buf).setType('VEC3').setArray(
+      new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+    )
+    const idx = doc.createAccessor(`idx_${m}`).setBuffer(buf).setType('SCALAR').setArray(
+      new Uint16Array([0, 1, 2]),
+    )
+    const prim = doc.createPrimitive()
+      .setAttribute('POSITION', pos)
+      .setAttribute('NORMAL', norm)
+      .setIndices(idx)
+      .setMaterial(mat)
+
+    if (uvs) {
+      prim.setAttribute('TEXCOORD_0', doc.createAccessor(`uv_${m}`).setBuffer(buf).setType('VEC2').setArray(new Float32Array(uvs)))
+    }
+    if (colors) {
+      prim.setAttribute('COLOR_0', doc.createAccessor(`col_${m}`).setBuffer(buf).setType('VEC4').setArray(new Float32Array(colors)))
+    }
+    mesh.addPrimitive(prim)
+  }
+
+  scene.addChild(doc.createNode('node_0').setMesh(mesh))
+  return io.writeBinary(doc)
+}
+
+const baseSpec = { file: 'fixture.glb', maxBytes: 1024 * 1024, maxTriangles: 100 }
+let passed = 0
+
+// (a) Valid GLB passes
+{
+  const glb = await buildGlb({
+    baseColorFactor: [0.3, 0.25, 0.2, 1],
+    roughnessFactor: 0.72,
+    colors: [0.2, 0.2, 0.2, 1, 0.6, 0.6, 0.6, 1, 0.9, 0.9, 0.9, 1],
+  })
+  const res = await auditGlbBuffer(glb, baseSpec)
+  assert.equal(res.triangles, 1)
+  assert.equal(res.materials, 1)
+  assert.deepEqual(res.roughnessRange, [0.72, 0.72])
+  passed++
+}
+
+// (b) Dielectric albedo outside [38, 230] fails (both too dark and clipped white)
+{
+  const darkGlb = await buildGlb({ baseColorFactor: [0.005, 0.005, 0.005, 1] })
+  await assert.rejects(() => auditGlbBuffer(darkGlb, baseSpec), /outside \[38, 230\]/)
+
+  const whiteGlb = await buildGlb({ baseColorFactor: [0.95, 0.95, 0.95, 1] })
+  await assert.rejects(() => auditGlbBuffer(whiteGlb, baseSpec), /outside \[38, 230\]/)
+  passed++
+}
+
+// (c) Collapsed zero-area TEXCOORD_0 fails
+{
+  const badUvGlb = await buildGlb({ uvs: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5] })
+  await assert.rejects(() => auditGlbBuffer(badUvGlb, baseSpec), /collapsed zero-area TEXCOORD_0/)
+  passed++
+}
+
+// (d) Uniform constant COLOR_0 fails
+{
+  const flatColGlb = await buildGlb({
+    colors: [0.5, 0.5, 0.5, 1, 0.5, 0.5, 0.5, 1, 0.5, 0.5, 0.5, 1],
+  })
+  await assert.rejects(() => auditGlbBuffer(flatColGlb, baseSpec), /uniform constant COLOR_0/)
+  passed++
+}
+
+// (e) Bad normal PNG (meanB < 180) fails while valid tangent-space normal PNG passes
+{
+  const badNormal = encodeRgbPng(4, 4, () => [200, 100, 50])
+  const badGlb = await buildGlb({ normalPng: badNormal })
+  await assert.rejects(() => auditGlbBuffer(badGlb, baseSpec), /meanB=.*< 180/)
+
+  const goodNormal = encodeRgbPng(4, 4, (x, y) => [124 + (x % 3) * 4, 124 + (y % 3) * 4, 255])
+  const goodGlb = await buildGlb({ normalPng: goodNormal })
+  const res = await auditGlbBuffer(goodGlb, baseSpec)
+  assert.equal(res.qaWarnings.length, 0)
+  passed++
+}
+
+// (f) Archetype 'building' allows 12 materials by default while 'prop' caps at 6
+{
+  const twelveMatGlb = await buildGlb({ materialCount: 12 })
+  const res = await auditGlbBuffer(twelveMatGlb, { ...baseSpec, archetype: 'building' })
+  assert.equal(res.materials, 12)
+  await assert.rejects(
+    () => auditGlbBuffer(twelveMatGlb, { ...baseSpec, archetype: 'prop' }),
+    /exceeds maxMaterials=6/,
+  )
+  passed++
+}
+
+console.log(JSON.stringify({ ok: true, passed }))

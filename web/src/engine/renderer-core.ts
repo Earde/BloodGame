@@ -29,6 +29,8 @@ import {
 export type QualityTier = 'low' | 'medium' | 'high'
 export type { RenderMode }
 
+export const DEFAULT_BLOOM_THRESHOLD = 2.10
+
 export interface RenderPipelineOptions {
   renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera
   initialSunDir?: THREE.Vector3; bloomThreshold?: number; bloomIntensity?: number
@@ -90,14 +92,14 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
   renderer.toneMapping = THREE.AgXToneMapping
 
   const csm = new CSM({
-    maxFar: 120, cascades: csmCascades, mode: 'custom',
+    maxFar: 160, cascades: csmCascades, mode: 'custom',
     customSplitsCallback: (_c: number, _n: number, _f: number, breaks: number[]) => {
       if (activeTier === 'medium') breaks.push(0.24, 1.0, 1.0)
       else breaks.push(0.14, 0.44, 1.0)
     },
     parent: scene, shadowMapSize: 2048, shadowBias: -0.00018,
     lightDirection: initialSunTowardSky.clone().negate(),
-    lightIntensity: 3.0, lightNear: 1, lightFar: 220, lightMargin: 80, camera,
+    lightIntensity: 3.0, lightNear: 1, lightFar: 260, lightMargin: 80, camera,
   })
   csm.fade = true
   patchCsmLastActiveCascade()
@@ -151,7 +153,7 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
 
   const lutTex = createViceCoastLut3D(32)
   const bloomEffect = new BloomEffect({
-    mipmapBlur: true, luminanceThreshold: options.bloomThreshold ?? 2.10,
+    mipmapBlur: true, luminanceThreshold: options.bloomThreshold ?? DEFAULT_BLOOM_THRESHOLD,
     luminanceSmoothing: 0.18, intensity: options.bloomIntensity ?? 0.36,
     blendFunction: BlendFunction.ADD,
   })
@@ -321,7 +323,7 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
 
     const targetMapSize = tier === 'high' ? 2048 : 1024
     activeShadowMapSize = useComposer ? targetMapSize : 0
-    csm.maxFar = tier === 'high' ? 120 : 90
+    csm.maxFar = tier === 'high' ? 160 : 120
     csm.shadowMapSize = targetMapSize
 
     for (let i = 0; i < csm.lights.length; i++) {

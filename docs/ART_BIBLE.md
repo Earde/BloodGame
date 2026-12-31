@@ -30,7 +30,7 @@ These 3 user-approved renders are the **non-negotiable visual benchmark** every 
 | **Coastal Sky Gradient** | Zenith `#3b82d6` → Mid `#6faae0` → Horizon `#ff9a76` | Baked into sky dome shader and fed through unclamped `PMREMGenerator` for authentic golden-to-cobalt reflections on cars and windows (pair with `createInteriorEnvTexture` for interior bays). |
 | **Atmospheric Fog** | Analytical exponential height fog + Mie sun-inscatter (`web/src/engine/atmosphere.ts`), haze `#f0b99e`–`#c7d4e6` | Keeps foreground hero contrast crisp while bathing distant silhouettes in aerial perspective and warm directional sun glow. |
 | **Tone Mapping** | **`AgX` tone mapping**, exposure `~1.0–1.15` | Clean filmic highlight rolloff and pastel desaturation; warm sun glints never clip harshly (plus cobalt-tinted `N8AO` and sRGB-space `SMAA`). |
-| **Selective HDR Bloom** | `luminanceThreshold > 1.0` (`1.05–1.25`), `mipmapBlur: true`, `intensity: 0.35–0.65` | Strictly hits true HDR emissives (taillights, headlights, streetlamp bulbs, neon signs) and strong sun specular glints — **never** the whole road, sky, or HUD. |
+| **Selective HDR Bloom** | **`DEFAULT_BLOOM_THRESHOLD = 2.10`** (floor `>= 1.50`), `mipmapBlur: true`, `intensity: 0.35–0.65` | Strictly hits true HDR emissives (taillights, brake lights, streetlamp bulbs, neon signs) and strong sun specular glints — **never** the whole road, sky, or HUD. |
 
 ### 2.1 Dynamic Time-of-Day Lighting Palette (`WorldClock`)
 
@@ -69,10 +69,10 @@ These 3 user-approved renders are the **non-negotiable visual benchmark** every 
 - **Readable visual hierarchy:** High-contrast vehicles and interactable props pop against lower-frequency, slightly warmer/desaturated road and building backgrounds.
 - **Chamfered edges:** Hero meshes and prominent props use beveled/chamfered edges (`0.02–0.08m`) so golden sunlight catches crisp edge highlights.
 
-### 4.1 Playable Architectural Ensemble & LookDev Rules (Loop v4.0)
+### 4.1 Playable Architectural Ensemble & LookDev Rules (Loop v5.0)
 
 Achieve `ref-01..03` Stylized PBR richness across **any** playable space (streets, interiors, piers, roofs, plazas) with **zero fake buildings**:
-- **Canonical Palette Contract (`assets/material-palette.json`):** Every visual feature records its canonical material slice (dielectric sRGB `50–205`, roughness bands, bevel radii, texel density `256 px/m`) in Stage 1.2 before asset creation or LookDev.
+- **Canonical Palette Contract (`assets/material-palette.json`):** Every visual feature records its canonical material slice (dielectric sRGB **`[38, 230]`**, roughness bands, bevel radii, texel density `256 px/m`) in Stage 1.2 alongside style-locked Concept Keyframes (`docs/features/<NN>-<slug>/refs/`).
 - **Anchor structures:** 100% enterable Hero buildings (real interiors, working/breakable doors, `WorldClock` lights) paired with **100% open-air walkable/drivable Art Deco colonnades, covered patio pavilions, pergolas, boardwalks/piers, and coastal kiosks/lifeguard towers**.
 - **Foreground & edge density:** Stepped planters (with 1:1 matching collision), benches, streetlamps, bollards, and layered multi-tier palm groves breaking sightlines at low, mid, and high heights.
 - **Vista & Density Closure Rule:** Zero dead-straight road cutoffs, zero bald end-mounds, and zero barren terrain slabs; enclose exterior sightlines with curved/terraced civic & natural ensembles (layered headlands, rocky outcrops, boardwalks, open-air pavilions, and multi-tier groves sweeping past fog) and seal interiors with real walls, ceilings, floors, and framed windows — always keeping **100% Zero Fake Buildings** (every building genuinely enterable/interactive).
@@ -88,7 +88,7 @@ Achieve `ref-01..03` Stylized PBR richness across **any** playable space (street
 | **Characters & NPCs** | Expressive stylized proportions, distinct silhouette/hair/outfit per NPC (zero clones), clean face/hand topology | Matte skin & fabric (`roughness 0.72–0.92`) vs satin leather/denim vs metallic accessories/buckles | Grounded feet (`minY=0`), zero foot-sliding, idle/walk/run/react animations, unique archetype behavior |
 | **Weapons & Combat** | Crisp receiver, barrel, optic/sights, grip, magazine & mechanical rails (merged static hardware) | Blued/anodized metal vs brushed steel vs matte polymer/wood stock vs glowing optics/sights | Clean grip/hand alignment, muzzle flash + shell/spark/impact decals, recoil/reload animation, audio punch |
 | **Architecture & Interiors** | 3-layer exteriors + real open interior shells (walls, floor, ceiling, thickness, framed windows, furniture) | Separate tintable wall stucco vs untinted trim/pilasters vs recessed reflective glass vs wood/tile floors | Working/breakable hinged doors, `>= 0.45 m` navigable clearance, `WorldClock` interior/exterior lighting |
-| **Props, Foliage & Environment** | Chamfered functional street/room props (`make_beveled_box` / `apply_bevel_and_weighted_normals`); spherical/dome-normal foliage crowns (`transfer_dome_normals`); `COLOR_0` AO/cavity/height bake; organic terrain/water variation | Non-metallic albedo inside `sRGB 50–205` (`assets/material-palette.json`), `256 px/m` texel density, packed ORM scalar guard (`rough=1, metal=1, color='#fff'`), soft macro break-up | Destructible/interactable/repairable lifecycles, wind sway driven by deterministic Blood tick, feathered VFX |
+| **Props, Foliage & Environment** | Chamfered functional street/room props (`make_beveled_box` / `apply_bevel_and_weighted_normals`); spherical/dome-normal foliage crowns (`transfer_dome_normals`); `COLOR_0` AO/cavity/height bake; organic terrain/water variation | Non-metallic albedo inside `sRGB [38, 230]` (`assets/material-palette.json`), `256 px/m` texel density, packed ORM scalar guard (`rough=1, metal=1, color='#fff'`), soft macro break-up | Destructible/interactable/repairable lifecycles, wind sway driven by deterministic Blood tick, feathered VFX |
 | **HUD, Menus & Diegetic UI** | Cohesive frosted-glass Vice Coast styling, crisp typography, compact collapsed defaults | High contrast legibility over both bright sky and dark night scenes | Zero overlap with hero subject/playfield, smooth live reactivity to P2P/sim state, mute & tier controls |
 
 ## 5. "Anti-Slop" Visual Red Flags (Auto-Fail / Heavy Penalty)
@@ -106,14 +106,14 @@ Any of the following is unacceptable and must be rejected by the Visual Director
 9. **Heading / camera / control mismatch** (headlights on the wrong end, car sliding sideways unnaturally, camera clipping through walls or blocking the action).
 10. **Zero programmer-art / zero blind `bmesh` hero sculpting** (hero vehicles, characters, or organic foliage built by stacking raw boxes/cylinders in Python instead of using artist-made CC0 3D models + PBR textures & HDRIs).
 
-### 5.1 Mandatory Visual Craft & Look-Dev Standards (Loop v4.0)
+### 5.1 Mandatory Visual Craft & Look-Dev Standards (Loop v5.0)
 
 Core asset and LookDev rules enforced across every feature archetype:
 
 1. **8-Tile Live-Pipeline Turntable Gate (Stage 1.5):** Every hero vehicle, character, weapon, architecture, foliage, prop, and landmark `.glb` MUST pass `verify-assets.mjs` **and** be visually inspected on the **8-tile live-pipeline `createRenderPipeline` Turntable** (`front34`, `side + 1.8m scale bar`, `rear34`, `closeup`, `night`, `top34`, `clay`, `roughness` in `web/test-artifacts/turntables/*.png`) with quantitative occupancy/clip/crush checks and a flat fresh-context Turntable Critic score **`>= 8.0/10`** *before* Stage 2. Immediately reject smooth plastic noodle trunks, untextured foliage, or bland hero assets lacking cavities/bevels/seams.
 2. **Silky Shadows & Ground Contact AO:** Directional shadow camera frustums MUST stay tightly fitted and texel-snapped around the local player (`±22–26m`, `bias=-0.00025`, `normalBias=0.015`, `2048` `PCFSoftShadowMap` on `high` / `1024` `PCFShadowMap` on `medium`) — zero staircase shadow aliasing beside vehicles. Render baked/radial ground contact AO under every vehicle on **all** presets (`low`, `medium`, `high`).
 3. **Real Cloudy Sky, Pinpoint Stars & Seamless Horizon:** Golden Hour/Day skies use real cloudy pure-sky HDRI backgrounds (`scene.background`) paired with PMREM IBL — never flat gradient bands. Night skies use crisp `1–2px` `THREE.Points` pinpoint stars (`sizeAttenuation: false`) — never `floor()` block grids or oversized blurry circles. Ocean/park planes extend far past fog and blend seamlessly to the horizon with zero hard rectangular corners.
-4. **Specular & Selective Bloom Discipline:** Keep `BloomEffect` `luminanceThreshold >= 1.50` so sunlight on clearcoat paint or alloy rims **never** clips into blown-out white-pink patches. Drive only intentional HDR emissives (taillights, brake lights, headlights, amber streetlamp bulbs, neon) above threshold.
+4. **Specular & Selective Bloom Discipline:** Keep `BloomEffect` at **`DEFAULT_BLOOM_THRESHOLD = 2.10`** (hard floor `>= 1.50`) so sunlight on clearcoat paint or alloy rims **never** clips into blown-out white-pink patches. Drive only intentional HDR emissives (taillights, brake lights, headlights, amber streetlamp bulbs, neon) above threshold.
 5. **Zero Programmer-Art VFX:**
    - **Puddles & Light Pools:** Organic feathered radial alpha textures clamped cleanly to the supporting surface (never hard-edged rectangular quads overhanging curbs).
    - **Water Geysers:** Elongated translucent spray streaks + soft radial mist plumes anchored directly at the sheared nozzle (never opaque solid spheres).

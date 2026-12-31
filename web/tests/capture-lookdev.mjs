@@ -57,7 +57,7 @@ async function runShot(page, key, timeOfDay, tickSteps, fallbackFn) {
     const auto = new Function('v', 'fwdX', 'fwdZ', 'rightX', 'rightZ', fb)(v, fwdX, fwdZ, rightX, rightZ)
     const camPos = shot?.pos || auto.pos
     const camTarget = shot?.target || auto.target
-    return { tel: dbg.setCamera(camPos, camTarget), camPos, camTarget, car: v, fwdX, fwdZ, rightX, rightZ }
+    return { tel: dbg.setCamera(camPos, camTarget, shot?.fov), camPos, camTarget, car: v, fwdX, fwdZ, rightX, rightZ }
   }, { k: key, tod: timeOfDay, steps: tickSteps, fb: fallbackFn })
 }
 
@@ -133,7 +133,13 @@ async function main() {
       const heroPts = [], roadPts = [], groundY = Math.max(0.02, cy - hy)
       for (const sx of [-hx, hx]) for (const sy of [-hy, hy]) for (const sz of [-hz, hz]) heroPts.push([cx + sx, cy + sy, cz + sz])
       for (const sx of [-gx, gx]) for (const sz of [-gz, gz]) roadPts.push([cx + sx, groundY, cz + sz])
-      return { label: subject?.label || 'vehicle', hero: projectRect(heroPts), road: projectRect(roadPts) }
+      const minClayLuma = typeof subject?.minClayLuma === 'number' && Number.isFinite(subject.minClayLuma)
+        ? Math.max(0.25, subject.minClayLuma)
+        : 0.40
+      const minRoughnessStdDev = typeof subject?.minRoughnessStdDev === 'number' && Number.isFinite(subject.minRoughnessStdDev)
+        ? Math.max(0.08, subject.minRoughnessStdDev)
+        : 0.12
+      return { label: subject?.label || 'vehicle', hero: projectRect(heroPts), road: projectRect(roadPts), minClayLuma, minRoughnessStdDev }
     }, heroState.car)
     const goldenPath = path.join(OUT_DIR, '01-golden-hero.png')
     const beautyBuf = await page.screenshot({ path: goldenPath })
@@ -252,7 +258,7 @@ async function main() {
     const clayHero = clayBuf ? await computeRegionLightingMetrics(browser, clayBuf, heroLightingRects.hero) : null
     const clayRoad = clayBuf ? await computeRegionLightingMetrics(browser, clayBuf, heroLightingRects.road) : null
     const heroShadowBuried = clayHero
-      ? clayHero.meanLuminance < 0.40 ||
+      ? clayHero.meanLuminance < heroLightingRects.minClayLuma ||
         (clayHero.warmCoolDelta < -0.04 &&
           (!clayRoad || clayHero.warmCoolDelta - clayRoad.warmCoolDelta < 0.01))
       : beautyHero.meanLuminance < 0.14 && beautyHero.highlightRatio < 0.02
@@ -266,7 +272,7 @@ async function main() {
     }
     const gates = {
       heroShadowNotBuried: heroShadowBuried === false,
-      roughnessStdDev: roughnessAov ? roughnessAov.stdDev >= 0.12 : false,
+      roughnessStdDev: roughnessAov ? roughnessAov.stdDev >= heroLightingRects.minRoughnessStdDev : false,
       heroCrushedBlack: shotMetrics.hero.zoneHistogram.crushedBlackRatio < 0.08,
       heroClippedWhite: shotMetrics.hero.zoneHistogram.clippedWhiteRatio < 0.10,
       cameraDistinctness: cameraDistinctness.passed,

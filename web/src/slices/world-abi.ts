@@ -5,7 +5,7 @@ export const SNAPSHOT_MAGIC = 1341.0
 export const SNAPSHOT_CLOCK_OFFSET = 84
 export const SNAPSHOT_FX_OFFSET = 86
 export const SNAPSHOT_FLOATS = 92
-export const MAX_INSTANCES = 292
+export const MAX_INSTANCES = 2048
 
 export const MESH_BOX = 0
 export const MESH_CAR = 2

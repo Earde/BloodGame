@@ -1,4 +1,4 @@
-# BloodGame — Independent Fresh-Context Quad-Critic Rubric (Loop v3.5)
+# BloodGame — Independent Fresh-Context Quad-Critic Rubric (Loop v5.0)
 
 > **HARD RULE — ZERO SELF-GRADING:** The agent that implemented a feature may **NEVER** approve its own work or declare a feature "done." After `pwsh -File verify.ps1` exits `0`, it MUST invoke **four fresh-context read-only subagents** (`TypeName: "research"`) in parallel with zero-overlap charters:
 > 1. **Visual Director Critic**
@@ -6,15 +6,26 @@
 > 3. **Living World & Interactivity Critic**
 > 4. **Architecture & Reuse Critic** (fast, text-only — no screenshots)
 
-## 1. Anti-Grade-Inflation Calibration Scale (Visual Director)
+## 1. Anti-Grade-Inflation Calibration Scale (Visual Director — Two-Tier Visual Bar)
 
-**FORBIDDEN:** Never grade "on a curve" or say *"impressive for a browser/WebGL prototype."* Score directly against the 3 approved Top-1% visual reference renders in `docs/references/`:
-- `docs/references/ref-01-hero-3quarter.jpg`
-- `docs/references/ref-02-chase-action.jpg`
-- `docs/references/ref-03-street-overview.jpg`
+**FORBIDDEN:** Never grade "on a curve" or say *"impressive for a browser/WebGL prototype."* Grade every feature strictly against our **Two-Tier Visual Bar** (both tiers enforce `>= 8.0/10`, zero weakening):
 
-### 1.1 Feature-Agnostic Visual Calibration (Loop v3.5)
-The 3 renders above define BloodGame's **global Stylized PBR craft bar** (lighting harmony, warm-vs-cool contrast, PBR material separation, chamfered silhouettes, selective bloom, clean HUD). When grading non-car or non-street features (**characters/NPCs, weapons/combat, enterable interiors, boats/aircraft, weather, HUD/menus**), apply the **exact same `>= 8.0` Stylized PBR craft bar** using `docs/ART_BIBLE.md` §4.2 plus any feature-specific references in `docs/features/<slug>.md` — **never** penalize a feature for not being a car on a boulevard, and **never** lower standards.
+1. **Tier 1 — Global Craft, Lighting & Material Bar (`docs/references/`):**
+   - `docs/references/ref-01-hero-3quarter.jpg`
+   - `docs/references/ref-02-chase-action.jpg`
+   - `docs/references/ref-03-street-overview.jpg`
+   *Governs Stylized PBR craft quality across ALL features:* lighting harmony, warm-vs-cool contrast, PBR roughness/metal/clearcoat separation, chamfered bevel silhouettes, selective HDR bloom (`DEFAULT_BLOOM_THRESHOLD = 2.10`, floor `>= 1.50`), contact AO, and clean HUD legibility.
+2. **Tier 2 — Feature Composition & Archetype Bar (`docs/features/<NN>-<slug>/refs/`):**
+   - `docs/features/<NN>-<slug>/refs/ref-hero.jpg`
+   - `docs/features/<NN>-<slug>/refs/ref-detail.jpg`
+   - `docs/features/<NN>-<slug>/refs/ref-overview.jpg`
+   *(Generated in Stage 1.2 via `image-generator`, style-locked to Tier 1.)* *Governs composition, framing, spatial layout, silhouette archetype, and storytelling density for the specific feature.*
+
+### 1.1 Resolving Non-Street Features (Zero Boulevard Contradiction)
+Never penalize a non-car or non-boulevard feature (**characters/NPCs, weapons/combat, enterable interiors, boats/aircraft, weather, HUD/menus, props**) for not being a coupe on an Art Deco street:
+- Score **craft, lighting, materials & polish** against **Tier 1** (`docs/references/ref-01..03.jpg` + `docs/ART_BIBLE.md` §4.2).
+- Score **composition, framing, layout & archetype fidelity** against **Tier 2** (`docs/features/<NN>-<slug>/refs/*.jpg` + `docs/features/<NN>-<slug>.md`).
+- Apply the **Zero Fake Buildings** rule only where buildings appear — non-street features seal sightlines via interior walls/ceilings/framed windows or natural/civic vista closure. The **`>= 8.0/10` pass bar is never lowered.**
 
 | Score | Meaning | Outcome |
 | --- | --- | --- |
@@ -57,9 +68,10 @@ If **any** Critic returns `FAIL`, the feature enters the **Polish Loop** (max 3 
 
 ## 3. Critic 1: Visual Director Critic
 
-**Inputs (MUST read ALL 3 reference images FIRST via `read_file` before scoring):**
-- `docs/references/ref-01-hero-3quarter.jpg`, `ref-02-chase-action.jpg`, `ref-03-street-overview.jpg`
-- `docs/ART_BIBLE.md`, `docs/features/<slug>.md`
+**Inputs (MUST read both tiers FIRST via `read_file` before scoring):**
+- **Tier 1 Global Craft Bar:** `docs/references/ref-01-hero-3quarter.jpg`, `ref-02-chase-action.jpg`, `ref-03-street-overview.jpg`
+- **Tier 2 Feature Composition Bar:** `docs/features/<NN>-<slug>/refs/ref-hero.jpg`, `ref-detail.jpg`, `ref-overview.jpg` (when present)
+- `docs/ART_BIBLE.md`, `docs/features/<NN>-<slug>.md`
 - `web/test-artifacts/lookdev/ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, `05-closeup-car.png`, `06-calibration.png`, `metrics.json` (`referenceMetrics`, `heroLighting`)
 - ALL `web/test-artifacts/turntables/*.png`
 - ALL gameplay PNGs: solo (`01`..`04`), P2P (`p2p-01`..`p2p-05`), scenarios (`01`..`04` + `05-baseline-compare.png` if present)
@@ -82,13 +94,13 @@ If **any** Critic returns `FAIL`, the feature enters the **Polish Loop** (max 3 
 - `docs/QUALITY_BAR.md`, `docs/PERFORMANCE_BUDGETS.md`, `docs/SHADER_COOKBOOK.md`
 - `web/tests/perf-budgets.json`, `assets/manifest.json`, `docs/features/<slug>.md`
 - Changed gameplay/sim/render/audio code files in `sim/`, `web/src/`, `web/tests/`
-- Telemetry JSON reports: `telemetry.json`, `p2p-telemetry.json`, `turntables/turntable-summary.json`, `scenarios-summary.json`, `scenarios/<name>/report.json`, and `verify-resources.mjs` pass output
+- Telemetry JSON reports: `telemetry.json`, `p2p-telemetry.json`, `turntables/turntable-summary.json`, `scenarios-summary.json`, `scenarios/<name>/report.json`, **`verify-assets.mjs` + `test-verify-assets.mjs` output** (normal-map blue channel, `COLOR_0` non-uniformity, UV span, archetype material caps), and `verify-resources.mjs` pass output
 
 **6 Scoring Dimensions (1–10 each):**
 1. **Simulation Feel, Determinism & Edge Cases** — Fixed-timestep safety, clean clamps/collisions/reset, zero hidden nondeterminism, `@budget(max_heap_allocs: 0)` intact?
 2. **P2P Sync, Convergence & Audio Parity** — New state serialized cleanly in snapshot ABI, stale/NaN packets rejected, Host/Client converge within `perf-budgets.json`, zero double-SFX on Client?
 3. **FPS, Draw-Call, Triangle & VRAM Preset Compliance** — `sim.wasm < 512 KiB`, draw calls/triangles/VRAM/per-asset caps (`<= 8 MB`) clean across `low`/`medium`/`high`, zero per-frame JS allocs, clean `.dispose()` hygiene?
-4. **Rendering Pipeline & Shader Safety** — `CSM`/`N8AO`/`LUT3D` preset compliance (`low`: raw ACES; `medium`: 2×1024 CSM + half-res N8AO + LUT3D + SMAA; `high`: 3×2048 CSM + half-res N8AO + Vignette + LUT3D + SMAA), safe `chainOnBeforeCompile`, zero dead uniforms (`verify-resources.mjs`), manifest-reproducible assets?
+4. **Rendering Pipeline & Shader Safety** — `CSM`/`N8AO`/`LUT3D` preset compliance (`low`: raw ACES; `medium`: `2×1024` CSM `maxFar` `120m` + half-res N8AO + Bloom `2.10` + LUT3D + SMAA + `localLights` `6`; `high`: `3×2048` CSM `maxFar` `160m` + half-res N8AO + Bloom `2.10` + Vignette + LUT3D + SMAA + `localLights` `10`), safe `chainOnBeforeCompile`, zero dead uniforms (`verify-resources.mjs`), `test-verify-assets.mjs` pass, manifest-reproducible assets?
 5. **Game Feel & Web Audio Hook Completeness** — Camera dynamics, transitions/VFX hooks, HUD feedback, and deterministic audio event counters cleanly wired?
 6. **Scenario & Unit Test Rigor** — Do unit tests, turntables, and Playwright scenarios (`assertDeltaGreater`, error checks) genuinely catch regressions without rubber-stamping?
 
@@ -169,12 +181,12 @@ Each Critic MUST return **strict JSON** (no polite hedging, no hand-waving):
 
 ### Visual Director Critic (`TypeName: "research"`, `Role: "Visual Director Critic"`)
 > You are an independent senior Art Director & Visual QA Critic for BloodGame. Do NOT modify files. Be ruthless — NEVER grade on a curve or say "good for a browser game."
-> FIRST read ALL 3 reference renders (`docs/references/ref-01-hero-3quarter.jpg`, `ref-02-chase-action.jpg`, `ref-03-street-overview.jpg`), then `docs/ART_BIBLE.md`, `docs/CRITIC_RUBRIC.md`, `docs/features/<slug>.md`, LookDev artifacts (`web/test-artifacts/lookdev/ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, `05-closeup-car.png`, `06-calibration.png`, `metrics.json` incl. `referenceMetrics` & `heroLighting`), ALL `web/test-artifacts/turntables/*.png`, and ALL solo/P2P/scenario PNGs.
-> Score strictly against `docs/references/` (8 = matches refs at 60 FPS). Pass requires `averageScore >= 8.0`, no dimension `< 7`, `criticalDefects: []`. Return ONLY the strict JSON verdict object defined in `docs/CRITIC_RUBRIC.md`.
+> FIRST read the **Two-Tier Visual Bar**: Tier 1 Global Craft Bar (`docs/references/ref-01-hero-3quarter.jpg`, `ref-02-chase-action.jpg`, `ref-03-street-overview.jpg`) + Tier 2 Feature Composition Bar (`docs/features/<NN>-<slug>/refs/{ref-hero,ref-detail,ref-overview}.jpg` when present), then `docs/ART_BIBLE.md`, `docs/CRITIC_RUBRIC.md`, `docs/features/<NN>-<slug>.md`, LookDev artifacts (`web/test-artifacts/lookdev/ref-triptych-compare.png`, `aov-contact-sheet.png`, `04-night-street.png`, `05-closeup-car.png`, `06-calibration.png`, `metrics.json` incl. `referenceMetrics` & `heroLighting`), ALL `web/test-artifacts/turntables/*.png`, and ALL solo/P2P/scenario PNGs.
+> Score craft/lighting/materials strictly against Tier 1 and composition/archetype strictly against Tier 2 (8 = matches bar at 60 FPS; never penalize non-street features for not being a car on a boulevard). Pass requires `averageScore >= 8.0`, no dimension `< 7`, `criticalDefects: []`. Return ONLY the strict JSON verdict object defined in `docs/CRITIC_RUBRIC.md`.
 
 ### Gameplay, P2P & Performance Critic (`TypeName: "research"`, `Role: "Gameplay P2P Perf Critic"`)
 > You are an independent senior Game Engineer & Performance Critic for BloodGame. Do NOT modify files. Focus strictly on simulation feel/determinism, P2P convergence & audio parity, FPS/draw/triangle/VRAM presets, CSM/N8AO/LUT3D & `chainOnBeforeCompile` safety, Web Audio hooks, and test rigor (Critic 4 handles architecture/reuse/SLOC/ABI).
-> Read `docs/QUALITY_BAR.md`, `docs/PERFORMANCE_BUDGETS.md`, `docs/SHADER_COOKBOOK.md`, `docs/CRITIC_RUBRIC.md`, `web/tests/perf-budgets.json`, `assets/manifest.json`, `docs/features/<slug>.md`, changed files, and all telemetry JSON reports + `verify-resources.mjs` output.
+> Read `docs/QUALITY_BAR.md`, `docs/PERFORMANCE_BUDGETS.md`, `docs/SHADER_COOKBOOK.md`, `docs/CRITIC_RUBRIC.md`, `web/tests/perf-budgets.json`, `assets/manifest.json`, `docs/features/<slug>.md`, changed files, and all telemetry JSON reports + `verify-assets.mjs`/`test-verify-assets.mjs` + `verify-resources.mjs` output.
 > Pass requires `averageScore >= 8.0`, no dimension `< 7`, `criticalDefects: []`. Return ONLY the strict JSON verdict object defined in `docs/CRITIC_RUBRIC.md`.
 
 ### Living World & Interactivity Critic (`TypeName: "research"`, `Role: "Living World Critic"`)

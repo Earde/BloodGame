@@ -19,7 +19,7 @@
       "SNAPSHOT_PLAYER_FLOATS": 10
     },
     "world": {
-      "MAX_INSTANCES": 292,
+      "MAX_INSTANCES": 2048,
       "MESH_BOX": 0,
       "MESH_CAR": 2,
       "MESH_ROAD": 10,
@@ -422,6 +422,7 @@
       },
       {
         "exports": [
+          "DEFAULT_BLOOM_THRESHOLD",
           "RenderMode",
           "createRenderPipeline",
           "type:QualityTier",

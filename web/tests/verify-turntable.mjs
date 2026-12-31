@@ -69,10 +69,14 @@ async function main() {
 
       try {
         const tt = asset.turntable || {}
-        const qs = new URLSearchParams({ asset: assetRel, env: DEFAULT_ENV })
+        const envPath = tt.env || DEFAULT_ENV
+        const envName = path.basename(envPath)
+        const qs = new URLSearchParams({ asset: assetRel, env: envPath })
         if (tt.closeup) qs.set('closeup', tt.closeup)
         if (tt.tintMesh) qs.set('tintMesh', tt.tintMesh)
         if (tt.tint) qs.set('tint', tt.tint)
+        if (tt.frontYaw !== undefined) qs.set('frontYaw', String(tt.frontYaw))
+        if (tt.nightEmissives) qs.set('nightEmissives', JSON.stringify(tt.nightEmissives))
         const targetUrl = `${url}turntable.html?${qs.toString()}`
         await page.goto(targetUrl, { waitUntil: 'networkidle' })
         await page.waitForFunction(() => Boolean(window.__TURNTABLE__?.ready), undefined, { timeout: 20000 })
@@ -128,7 +132,7 @@ async function main() {
           cols: 4,
           tileWidth: 480,
           tileHeight: 270,
-          title: `AgX Studio Turntable (8-Tile) · ${asset.file} (${stats.triangles} tris, env: qwantani_sunset_puresky_1k.hdr)`,
+          title: `AgX Studio Turntable (8-Tile) · ${asset.file} (${stats.triangles} tris, env: ${envName})`,
         })
 
         results.push({

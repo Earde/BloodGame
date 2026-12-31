@@ -24,12 +24,15 @@ export interface LookDevSubject {
   center: [number, number, number]
   halfExtents: [number, number, number]
   groundExtent: number
+  minClayLuma?: number
+  minRoughnessStdDev?: number
 }
 
 export interface LookDevShotDescriptor {
   pos: [number, number, number]
   target: [number, number, number]
   timeOfDay: number
+  fov?: number
 }
 
 export interface LookDevShots {
@@ -53,7 +56,7 @@ export interface GameDebugApi {
   removePlayer: (playerId: number) => DebugTelemetry
   reset: (seed?: number) => DebugTelemetry
   stepTicks: (inputBits: number, count: number, dtMs?: number) => DebugTelemetry
-  setCamera: (pos: [number, number, number], target: [number, number, number]) => DebugTelemetry
+  setCamera: (pos: [number, number, number], target: [number, number, number], fov?: number) => DebugTelemetry
   useChaseCamera: () => DebugTelemetry
   getTelemetry: () => DebugTelemetry
   getAudioTelemetry: () => AudioTelemetry
@@ -190,9 +193,13 @@ export function installDebugApi(opts: InstallDebugApiOptions): void {
       renderFrame()
       return snapshotTelemetry()
     },
-    setCamera(pos, target) {
+    setCamera(pos, target, fov) {
       opts.setManualCamera(true)
       camera.position.set(pos[0], pos[1], pos[2])
+      if (typeof fov === 'number' && Number.isFinite(fov) && fov > 10 && fov < 140) {
+        camera.fov = fov
+        camera.updateProjectionMatrix()
+      }
       camera.lookAt(target[0], target[1], target[2])
       renderFrame()
       return snapshotTelemetry()

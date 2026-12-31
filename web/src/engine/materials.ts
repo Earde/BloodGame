@@ -16,12 +16,17 @@ export async function loadPbrSet(
   repeatX: number,
   repeatY: number,
   maxAniso: number,
+  options?: { resolution?: string; diffuseExt?: string; normalExt?: string; armExt?: string },
 ): Promise<PbrTextureSet> {
+  const res = options?.resolution ?? '1k'
+  const diffExt = options?.diffuseExt ?? 'jpg'
+  const normExt = options?.normalExt ?? 'jpg'
+  const armExt = options?.armExt ?? 'jpg'
   const base = `${dir}/${id}`
   const [map, normalMap, armMap] = await Promise.all([
-    loader.loadAsync(`${base}_diffuse_1k.jpg`),
-    loader.loadAsync(`${base}_nor_gl_1k.jpg`),
-    loader.loadAsync(`${base}_arm_1k.jpg`),
+    loader.loadAsync(`${base}_diffuse_${res}.${diffExt}`),
+    loader.loadAsync(`${base}_nor_gl_${res}.${normExt}`),
+    loader.loadAsync(`${base}_arm_${res}.${armExt}`),
   ])
   map.colorSpace = THREE.SRGBColorSpace
   for (const t of [map, normalMap, armMap]) {

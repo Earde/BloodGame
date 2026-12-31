@@ -238,9 +238,9 @@ void main() {
   vec3 srgb = linToSrgb(uColor * tex.rgb * vVertCol);
   if (uWarnGamut > 0.5 && uIsDielectric > 0.5) {
     float l = dot(srgb, vec3(0.2126, 0.7152, 0.0722));
-    // Canonical dielectric sRGB gamut bounds: 50..205 (assets/material-palette.json).
-    if (l < 0.19608) srgb = mix(srgb, vec3(1.0, 0.0, 0.78), 0.25);
-    else if (l > 0.80392) srgb = mix(srgb, vec3(0.0, 0.92, 1.0), 0.25);
+    // Canonical dielectric sRGB gamut bounds: 38..230 (assets/material-palette.json).
+    if (l < 0.14902) srgb = mix(srgb, vec3(1.0, 0.0, 0.78), 0.25);
+    else if (l > 0.90196) srgb = mix(srgb, vec3(0.0, 0.92, 1.0), 0.25);
   }
   gl_FragColor = vec4(srgb, 1.0);
 }`

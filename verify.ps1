@@ -56,8 +56,10 @@ Invoke-Step "3/14 Headless Blender build (all assets -> GLB)" {
 
 Push-Location $webDir
 try {
-    Invoke-Step "4/14 glTF asset gate (validator + budgets)" {
+    Invoke-Step "4/14 glTF asset gate (validator + budgets) + self-test" {
         node tests/verify-assets.mjs
+        if ($LASTEXITCODE -ne 0) { return }
+        node tests/test-verify-assets.mjs
     }
     Invoke-Step "5/14 Dead-resource & shader uniform gate + self-test" {
         node tests/verify-resources.mjs

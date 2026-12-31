@@ -19,7 +19,7 @@ pub const SNAPSHOT_FX_OFFSET: u64 = 86u64
 pub const SNAPSHOT_FLOATS: u64 = 92u64
 
 /// Pre-allocated upper bound on emitted render instances per frame.
-pub const MAX_INSTANCES: u64 = 292u64
+pub const MAX_INSTANCES: u64 = 2048u64
 
 /// Render mesh kind tags consumed by the Three.js projector.
 pub const MESH_BOX: f32 = 0.0f32

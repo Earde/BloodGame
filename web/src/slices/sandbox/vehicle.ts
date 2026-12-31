@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { FLAG_BRAKING, MAX_PLAYERS } from '../../engine/abi'
+import { FLAG_BRAKING } from '../../engine/abi'
 import { createContactShadowPool } from '../../engine/decals'
 import { collectMaterialTextures, composeInstanceMatrix, createMeshPool, disposeGltfScene, extractGltfPools, flushMeshPools } from '../../engine/pool'
 import type { QualityTier } from '../../engine/renderer-core'
@@ -73,11 +73,9 @@ function createContactShadowTextureFromAo(aoTex: THREE.Texture): THREE.CanvasTex
 
 const HEADLIGHT_CONE_VERT = /* glsl */ `
 varying vec2 vUv;
-varying vec3 vWp;
 void main() {
   vUv = uv;
   vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
-  vWp = wp.xyz;
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `
@@ -85,9 +83,7 @@ void main() {
 const HEADLIGHT_CONE_FRAG = /* glsl */ `
 uniform float uOpacity;
 varying vec2 vUv;
-varying vec3 vWp;
 void main() {
-  float trackMask = (1.0 - smoothstep(23.0, 24.2, abs(vWp.x))) * (1.0 - smoothstep(88.5, 90.5, abs(vWp.z)));
   float fwd = smoothstep(0.0, 0.08, vUv.y) * pow(max(0.0001, 1.0 - vUv.y), 1.45) * (1.0 - smoothstep(0.62, 0.98, vUv.y));
   float sideFade = smoothstep(0.0, 0.18, vUv.x) * (1.0 - smoothstep(0.82, 1.0, vUv.x));
   float cL = mix(0.37, 0.22, vUv.y);
@@ -102,7 +98,7 @@ void main() {
   float beam = 1.0 - exp(-(bL * 0.85 + bR * 0.85 + centerFill));
   float centerWarm = smoothstep(0.0, 0.50, beam);
   vec3 col = mix(vec3(1.0, 0.85, 0.62), vec3(1.0, 0.95, 0.84), centerWarm);
-  float alpha = beam * fwd * sideFade * trackMask * uOpacity * 0.36;
+  float alpha = beam * fwd * sideFade * uOpacity * 0.36;
   gl_FragColor = vec4(col * alpha, alpha);
 }
 `
@@ -229,7 +225,7 @@ export async function createVehicleSlice(
     polygonOffsetFactor: -1,
   })
   const carBlobPool = createMeshPool(sharedDiscGeo, carBlobMat, CAP_CAR, { scene })
-  const contactShadowPool = createContactShadowPool(MAX_PLAYERS, scene)
+  const contactShadowPool = createContactShadowPool(CAP_CAR, scene)
 
   const hlOpacityUniform = { value: 0.0 }
   const hlConeGeo = new THREE.PlaneGeometry(4.8, 14.0)
@@ -319,7 +315,7 @@ export async function createVehicleSlice(
       tmpMat.compose(tmpPos, tmpQuat, tmpScale)
       carBlobPool.setMatrixAt(cb++, tmpMat)
     }
-    if (cs < MAX_PLAYERS) {
+    if (cs < CAP_CAR) {
       contactShadowPool.setShadow(cs++, px, Math.max(0.025, py + 0.025), pz, yaw, 2.35, 4.75, 0.72)
     }
     if (hlOn && hc < CAP_CAR) {

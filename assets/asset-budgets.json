@@ -2,6 +2,7 @@
   "assets": [
     {
       "file": "sports_car.glb",
+      "archetype": "vehicle",
       "maxBytes": 8388608,
       "maxTriangles": 55000,
       "requiredMeshes": ["car_body", "car_glass", "car_tires", "car_rims", "car_trim", "car_headlights", "car_taillights"],
@@ -14,7 +15,11 @@
       "turntable": {
         "closeup": "rear",
         "tintMesh": "car_body",
-        "tint": "#b8181f"
+        "tint": "#b8181f",
+        "nightEmissives": {
+          "car_headlights": { "color": "#ffe8be", "intensity": 6.2, "base": "#fff5e0" },
+          "car_taillights": { "color": "#ff0810", "intensity": 14.0, "base": "#ff121a" }
+        }
       }
     }
   ]
