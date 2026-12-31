@@ -258,20 +258,22 @@ export async function createFuelSlice(
   fbPool.setColorAt(0, tmpColor)
   pumpDisplayOffPool.setColorAt(0, tmpColor)
 
-  let storeCount = 0, canopyCount = 0, pumpCount = 0, pumpDispLitCount = 0, pumpDispOffCount = 0, doorCount = 0, fbCount = 0
+  let storeHi = 0, storeLo = 0, canopyCount = 0, pumpCount = 0, pumpDispLitCount = 0, pumpDispOffCount = 0, doorCount = 0, fbCount = 0
   let storeLit = false, alarmOn = false, canopyLit = false, anyIgniting = false
   let storeX = 0, storeZ = 0, canopyX = 0, canopyZ = 0, fbSumX = 0, fbSumZ = 0
-  let curTick = 0, allowLights = true, curNight = 0, useLod1 = false
+  let curTick = 0, curNight = 0, lodDistSq = 65 * 65
 
   const handleStore: InstanceHandler = (buf, o) => {
-    if (storeCount >= CAP_STORE) return
-    composeInstanceMatrix(buf, o, tmpPos, tmpEuler, tmpQuat, tmpScale, tmpMat)
     storeX = buf[o + 1]; storeZ = buf[o + 3]
+    const dx = storeX - camera.position.x, dz = storeZ - camera.position.z
+    const far = dx * dx + dz * dz > lodDistSq, idx = far ? storeLo : storeHi
+    if (idx >= CAP_STORE) return
+    composeInstanceMatrix(buf, o, tmpPos, tmpEuler, tmpQuat, tmpScale, tmpMat)
     const fl = Math.round(buf[o + 13])
     storeLit = (fl & FLAG_EMISSIVE) !== 0
     alarmOn = (fl & FLAG_SHINY) !== 0
-    for (const p of useLod1 ? storeLod1Pools : storePools) p.setMatrixAt(storeCount, tmpMat)
-    storeCount++
+    for (const p of far ? storeLod1Pools : storePools) p.setMatrixAt(idx, tmpMat)
+    if (far) storeLo++; else storeHi++
   }
 
   const handleCanopy: InstanceHandler = (buf, o) => {
@@ -338,15 +340,16 @@ export async function createFuelSlice(
     ],
     trackedTextures,
     beginFrame(atmosphere: AtmosphereState, telemetry: SimTelemetry) {
-      storeCount = 0; canopyCount = 0; pumpCount = 0; pumpDispLitCount = 0; pumpDispOffCount = 0; doorCount = 0; fbCount = 0
+      storeHi = 0; storeLo = 0; canopyCount = 0; pumpCount = 0; pumpDispLitCount = 0; pumpDispOffCount = 0; doorCount = 0; fbCount = 0
       storeLit = false; alarmOn = false; canopyLit = false; anyIgniting = false
       fbSumX = 0; fbSumZ = 0
       curTick = telemetry.tick
       curNight = Math.max(0, Math.min(1, atmosphere.headlightIntensity))
     },
     endFrame() {
-      for (const p of storePools) p.count = useLod1 ? 0 : storeCount
-      for (const p of storeLod1Pools) p.count = useLod1 ? storeCount : 0
+      const storeTotal = storeHi + storeLo
+      for (const p of storePools) p.count = storeHi
+      for (const p of storeLod1Pools) p.count = storeLo
       for (const p of canopyPools) p.count = canopyCount
       for (const p of pumpBodyPools) p.count = pumpCount
       pumpDisplayLitPool.count = pumpDispLitCount
@@ -374,8 +377,8 @@ export async function createFuelSlice(
       for (const m of canopyLightMats) m.emissiveIntensity = canopyLit ? 3.4 * curNight : 0.0
       for (const m of pumpDisplayMats) m.emissiveIntensity = pumpDispLitCount > 0 ? (anyIgniting ? 3.4 : (canopyLit ? 2.2 * Math.max(0.45, curNight) : 0.0)) : 0.0
 
-      const canopyI = allowLights && canopyCount > 0 && (canopyLit || fbCount > 0) ? (fbCount > 0 ? 38 : 34 * curNight) : 0
-      const storeI = allowLights && storeCount > 0 && (storeLit || alarmOn) ? 26 : 0
+      const canopyI = canopyCount > 0 && (canopyLit || fbCount > 0) ? (fbCount > 0 ? 38 : 34 * curNight) : 0
+      const storeI = storeTotal > 0 && (storeLit || alarmOn) ? 26 : 0
       lightSources[0].x = fbCount > 0 ? fbSumX / fbCount : canopyX
       lightSources[0].z = fbCount > 0 ? fbSumZ / fbCount : canopyZ
       lightSources[0].color = fbCount > 0 ? 0xff7b28 : 0xffd28e
@@ -388,18 +391,17 @@ export async function createFuelSlice(
       lightManager.update(focusPos, lightSources)
 
       let gIdx = 0
-      if (allowLights && canopyCount > 0 && (canopyLit || fbCount > 0)) {
+      if (canopyCount > 0 && (canopyLit || fbCount > 0)) {
         groundPools.setLightPool(gIdx++, lightSources[0].x, 0.03, lightSources[0].z, 8.4, fbCount > 0 ? 0xff8030 : 0xffcf86, fbCount > 0 ? 0.82 : 0.84 * curNight)
       }
-      if (allowLights && storeCount > 0 && (storeLit || alarmOn)) {
+      if (storeTotal > 0 && (storeLit || alarmOn)) {
         groundPools.setLightPool(gIdx++, storeX + 0.4, 0.04, storeZ, 5.2, blink ? 0xff382c : 0xffe2b0, 0.68)
       }
       groundPools.setCount(gIdx)
     },
     applyQuality(tier: QualityTier) {
-      useLod1 = tier === 'low'
-      allowLights = tier !== 'low'
-      lightManager.setMaxActive(tier === 'low' ? 0 : 2)
+      lodDistSq = tier === 'medium' ? 185 * 185 : 220 * 220
+      lightManager.setMaxActive(tier === 'medium' ? 1 : 2)
       for (const p of storePools) p.castShadow = tier === 'high' && p.name.startsWith('fuel_store_walls')
       for (const p of canopyPools) p.castShadow = tier === 'high' && p.name.startsWith('fuel_canopy_body')
       for (const p of pumpPools) p.castShadow = false

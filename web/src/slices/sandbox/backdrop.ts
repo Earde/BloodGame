@@ -424,7 +424,7 @@ export function createCoastalBackdrop(
 
   return {
     ridge: outer.mesh, beachMesh, westLandMesh, trackedTextures: [shrubTex],
-    applyQuality(tier: QualityTier) { shrubPool.count = tier === 'low' ? 24 : shrubCount; boulderPool.visible = tier !== 'low' },
+    applyQuality(tier: QualityTier) { shrubPool.count = tier === 'medium' ? Math.min(48, shrubCount) : shrubCount; boulderPool.visible = true },
     setNightMix(night01: number) {
       const n = Math.max(0, Math.min(1, night01))
       outer.material.color.copy(cOuterDay).lerp(cOuterNight, n); inner.material.color.copy(cInnerDay).lerp(cInnerNight, n)

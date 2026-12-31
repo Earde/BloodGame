@@ -61,9 +61,9 @@ export default {
   async run({ page, browser, outDir, budgets }) {
     const budget = getActiveBudget(budgets, budgets.currentBaselineTier)
 
-    // 1. Check low, medium, and high presets within budgets.
+    // 1. Check medium and high presets within budgets.
     const presetStats = {}
-    for (const tier of ['low', 'medium', 'high']) {
+    for (const tier of ['medium', 'high']) {
       const b = getActiveBudget(budgets, tier)
       const t = await page.evaluate((q) => {
         const dbg = window.__GAME_DEBUG__

@@ -14,6 +14,7 @@
     "test:assets": "node tests/test-verify-assets.mjs",
     "verify:arch": "node tests/verify-architecture.mjs",
     "test:arch": "node tests/test-verify-architecture.mjs",
+    "verify:graph": "node ../scripts/feature-graph.mjs validate && node tests/test-feature-graph.mjs",
     "verify:res": "node tests/verify-resources.mjs",
     "test:res": "node tests/test-verify-resources.mjs",
     "map": "node tests/generate-codebase-map.mjs",

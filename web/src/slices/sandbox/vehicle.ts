@@ -294,8 +294,10 @@ export async function createVehicleSlice(
   const tmpMat = new THREE.Matrix4()
   const tmpColor = new THREE.Color()
 
-  let cc = 0, cb = 0, cs = 0, hc = 0
-  let hlOn = false, useProxyShadow = true, useLod1 = false
+  let ccHi = 0, ccLo = 0, cb = 0, cs = 0, hc = 0
+  let hlOn = false, useProxyShadow = true, lodDistSq = 45 * 45
+  tmpColor.setRGB(1, 1, 1)
+  for (const p of [carBodyPool, carTaillightPool, lod1Body, lod1Tl]) p.setColorAt(0, tmpColor)
 
   const handleCar: InstanceHandler = (buf, o) => {
     const px = buf[o + 1]
@@ -307,19 +309,22 @@ export async function createVehicleSlice(
     const b = buf[o + 12]
     const flags = Math.round(buf[o + 13])
 
-    if (cc < CAP_CAR) {
+    const dx = px - ctx.camera.position.x, dz = pz - ctx.camera.position.z
+    const far = dx * dx + dz * dz > lodDistSq
+    const idx = far ? ccLo : ccHi
+    if (idx < CAP_CAR) {
       composeInstanceMatrix(buf, o, tmpPos, tmpEuler, tmpQuat, tmpScale, tmpMat)
-      const bodyP = useLod1 ? lod1Body : carBodyPool
-      const tailP = useLod1 ? lod1Tl : carTaillightPool
-      const setList = useLod1 ? carLod1Pools : carPools
-      for (const p of setList) p.setMatrixAt(cc, tmpMat)
+      const bodyP = far ? lod1Body : carBodyPool
+      const tailP = far ? lod1Tl : carTaillightPool
+      const setList = far ? carLod1Pools : carPools
+      for (const p of setList) p.setMatrixAt(idx, tmpMat)
       tmpColor.setRGB(r, g, b, THREE.SRGBColorSpace)
-      bodyP.setColorAt(cc, tmpColor)
+      bodyP.setColorAt(idx, tmpColor)
       const isBraking = (flags & FLAG_BRAKING) !== 0
       tmpColor.setRGB(isBraking ? 2.45 : 1.15, isBraking ? 0.04 : 0.02, isBraking ? 0.05 : 0.03)
-      tailP.setColorAt(cc, tmpColor)
-      if (useProxyShadow) carShadowProxyPool.setMatrixAt(cc, tmpMat)
-      cc++
+      tailP.setColorAt(idx, tmpColor)
+      if (useProxyShadow) carShadowProxyPool.setMatrixAt(ccHi + ccLo, tmpMat)
+      if (far) ccLo++; else ccHi++
     }
     if (cb < CAP_CAR) {
       tmpPos.set(px, Math.max(0.022, py + 0.020), pz)
@@ -349,7 +354,8 @@ export async function createVehicleSlice(
     handlers: [[MESH_CAR, handleCar]],
     trackedTextures: [ferrariAoTex, carContactAoTex, ...carPlateTextures],
     beginFrame(atmosphere: AtmosphereState) {
-      cc = 0
+      ccHi = 0
+      ccLo = 0
       cb = 0
       cs = 0
       hc = 0
@@ -364,31 +370,26 @@ export async function createVehicleSlice(
       carHeadlightMat.emissiveIntensity = hlOn ? hlb : goldenDrl
     },
     endFrame() {
-      for (const p of carPools) p.count = useLod1 ? 0 : cc
-      for (const p of carLod1Pools) p.count = useLod1 ? cc : 0
-      carShadowProxyPool.count = useProxyShadow ? cc : 0
+      for (const p of carPools) p.count = ccHi
+      for (const p of carLod1Pools) p.count = ccLo
+      carShadowProxyPool.count = useProxyShadow ? ccHi + ccLo : 0
       carBlobPool.count = cb
       contactShadowPool.setCount(cs)
       carHeadlightConePool.count = hc
       flushMeshPools(allPools)
     },
     applyQuality(tier: QualityTier) {
-      useLod1 = tier === 'low'
+      lodDistSq = tier === 'medium' ? 160 * 160 : 200 * 200
       useProxyShadow = tier === 'medium'
       carBodyPool.castShadow = tier === 'high'
       carGlassPool.castShadow = tier === 'high'
       carTiresPool.castShadow = tier === 'high'
       for (const p of carLod1Pools) p.castShadow = false
       carShadowProxyPool.castShadow = useProxyShadow
-      if (tier === 'low') {
-        carBodyMat.clearcoat = 0.0
-        carGlassMat.clearcoat = 0.0
-      } else {
-        carBodyMat.clearcoat = 1.0
-        carBodyMat.clearcoatRoughness = 0.17
-        carGlassMat.clearcoat = 1.0
-        carGlassMat.clearcoatRoughness = 0.02
-      }
+      carBodyMat.clearcoat = 1.0
+      carBodyMat.clearcoatRoughness = 0.17
+      carGlassMat.clearcoat = 1.0
+      carGlassMat.clearcoatRoughness = 0.02
     },
     dispose() {
       for (const p of allPools) scene.remove(p)

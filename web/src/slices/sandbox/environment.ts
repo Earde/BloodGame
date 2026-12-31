@@ -185,7 +185,7 @@ export async function createEnvironmentSlice(
   let baseEnvIntensity = 0.86
 
   const applyQuality = (tier: QualityTier) => {
-    baseEnvIntensity = tier === 'low' ? 0.80 : tier === 'medium' ? 0.86 : 0.90
+    baseEnvIntensity = tier === 'medium' ? 0.86 : 0.90
     scene.environmentIntensity = currentEnvMode === 'night'
       ? Math.max(baseEnvIntensity, 0.92)
       : baseEnvIntensity

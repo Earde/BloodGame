@@ -10,14 +10,14 @@ import {
 export default {
   name: '00-core-sandbox',
   description:
-    'Core Sandbox v3.0: hero 3/4, wheel/contact close-up, night overview, low/medium/high budgets, and 6-frame Day→Golden→Drift→Brake→Night→Reset filmstrip',
+    'Core Sandbox v3.0: hero 3/4, wheel/contact close-up, night overview, medium/high budgets, and 6-frame Day→Golden→Drift→Brake→Night→Reset filmstrip',
 
   async run({ page, browser, outDir, baselinesDir, budgets }) {
     const budget = getActiveBudget(budgets, budgets.currentBaselineTier)
 
-    // Check low, medium, and high presets stay within their draw/tri/VRAM budgets.
+    // Check medium and high presets stay within their draw/tri/VRAM budgets.
     const presetStats = {}
-    for (const tier of ['low', 'medium', 'high']) {
+    for (const tier of ['medium', 'high']) {
       const b = getActiveBudget(budgets, tier)
       const t = await page.evaluate((q) => {
         const dbg = window.__GAME_DEBUG__

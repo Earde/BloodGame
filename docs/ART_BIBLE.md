@@ -72,4 +72,11 @@ Every render and Critic verdict is graded strictly side-by-side against:
 9. Heading/camera mismatch or cameras clipping walls.
 10. Blind `bmesh` hero sculpting (no CC0 models + PBR textures + HDRIs).
 
-*Pipeline rules:* 8-tile live-pipeline turntables ([bloodgame-art-asset](../.agents/skills/bloodgame-art-asset/SKILL.md)), tight texel-snapped `CSM` shadows + contact AO on all presets, cloudy HDRI day sky + `1–2px` pinpoint night stars, `Bloom 2.10` (`>= 1.50`), and noise-eroded/streaked VFX (zero circular blobs; see [bloodgame-lookdev](../.agents/skills/bloodgame-lookdev/SKILL.md)).
+*Pipeline rules:* 8-tile live-pipeline turntables ([bloodgame-art-asset](../.agents/skills/bloodgame-art-asset/SKILL.md)), tight texel-snapped `CSM` shadows (`2` cascades) + contact AO on both `medium` & `high` presets, cloudy HDRI day sky + `1–2px` pinpoint night stars, `Bloom 2.10` (`>= 1.50`), and noise-eroded/streaked VFX (zero circular blobs; see [bloodgame-lookdev](../.agents/skills/bloodgame-lookdev/SKILL.md)).
+
+## 6. Loop v6.0 Realism, Variety, Animation & VFX Standards
+1. **Ban Canvas-2D Cross-Card Foliage & Dodecahedron Rocks:** Every shrub, fern, hedgerow, and coastal boulder must be a sculpted CC0/Blender 3D asset with curved geometry, dome normals, `COLOR_0` AO/cavity, hard ARM occlusion, wind sway, and `*_lod1.glb`.
+2. **Minimum Architectural Variety (`>= 3` Distinct Variants per District):** Never clone one boxy building GLB with tint swaps. Mix varied footprints, heights, rooflines, balconies, awnings, signage, and weathered trim (`>= 3` distinct silhouettes, all 100% enterable).
+3. **Rounded Bevels & Grounded Contact:** Eliminate razor-sharp boxy corners — chamfer all foreground edges (`0.02–0.08m`) and anchor props flush on aprons/curbs/terrain.
+4. **Weight-Shifted Animation Craft:** Blend locomotion smoothly with hip/shoulder counter-rotation, foot grounding (zero sliding), upper-body aim/recoil layering, melee follow-through/hitstop, and hinged car door enter/exit transitions.
+5. **Layered Multi-Stage VFX:** Replace single-cone muzzle flashes and flat smoke puffs with layered emissive core + brief light pulse + brass casings + directional tracers + material-specific impact sparks/dust/glass/decals + noise-eroded volumetric smoke plumes.

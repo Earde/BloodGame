@@ -130,7 +130,7 @@ export function evalTierCap(node, tier, fallback) {
 }
 
 export function checkLocalLightCaps(rootDir, issues) {
-  const MAX_MED = 6, MAX_HIGH = 10, entries = []
+  const MAX_MED = 4, MAX_HIGH = 6, entries = []
   for (const abs of walkFiles(path.join(rootDir, 'web/src/slices'), ['.ts'])) {
     const rel = toPosix(path.relative(rootDir, abs)), managers = new Map()
     const sf = ts.createSourceFile(abs, fs.readFileSync(abs, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)

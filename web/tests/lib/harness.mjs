@@ -107,7 +107,7 @@ export function loadPerfBudgets() {
 }
 
 export function getActiveBudget(budgets, tier) {
-  const key = tier || budgets.currentBaselineTier || 'low'
+  const key = tier || budgets.currentBaselineTier || 'medium'
   const preset = budgets.presets?.[key]
   assert(Boolean(preset), `Unknown perf budget tier: ${key}`)
   return { tier: key, ...preset }

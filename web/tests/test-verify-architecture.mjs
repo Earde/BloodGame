@@ -160,8 +160,8 @@ runCase('local-light-cap-at-cap-passes', (root) => {
   writeFixtureFile(root, 'web/src/slices/a/mod.ts', [
     "import { TELEMETRY_FLOATS } from '../world-abi'",
     'export function setupA(createLocalLightManager: any, scene: any, tier: string) {',
-    '  const shared = createLocalLightManager(scene, 7)',
-    "  shared.setMaxActive(tier === 'low' ? 0 : tier === 'medium' ? 3 : 7)",
+    '  const shared = createLocalLightManager(scene, 3)',
+    "  shared.setMaxActive(tier === 'medium' ? 2 : 3)",
     '  return TELEMETRY_FLOATS',
     '}',
     'export const A_VAL = 1',
@@ -179,7 +179,7 @@ runCase('local-light-cap-at-cap-passes', (root) => {
   writeFixtureFile(root, 'web/src/slices/c/mod.ts', [
     'export function setupC(createLocalLightManager: any, scene: any, tier: string) {',
     '  const lm = createLocalLightManager(scene, 2)',
-    "  lm.setMaxActive(tier === 'low' ? 0 : 2)",
+    "  lm.setMaxActive(tier === 'medium' ? 1 : 2)",
     '  return 1',
     '}',
     '',
@@ -188,23 +188,23 @@ runCase('local-light-cap-at-cap-passes', (root) => {
     "import { A_VAL } from '../slices/a/mod'",
     "import { B_VAL } from '../slices/b/mod'",
     "import { setupC } from '../slices/c/mod'",
-    'export function boot() { return A_VAL + B_VAL + setupC(null, null, "low") }',
+    'export function boot() { return A_VAL + B_VAL + setupC(null, null, "medium") }',
     '',
   ].join('\n'))
   writeFixtureFile(root, 'docs/CODEBASE_MAP.json', canonicalJson(buildCodebaseMap(root, null)))
 }, (status, report) => {
   assert.equal(status, 0)
   assert.equal(report.ok, true)
-  assert.equal(report.localLights.medium, 6)
-  assert.equal(report.localLights.high, 10)
+  assert.equal(report.localLights.medium, 4)
+  assert.equal(report.localLights.high, 6)
 })
 
 runCase('local-light-cap-over-cap-fails', (root) => {
   writeFixtureFile(root, 'web/src/slices/a/mod.ts', [
     "import { TELEMETRY_FLOATS } from '../world-abi'",
     'export function setupA(createLocalLightManager: any, scene: any, tier: string) {',
-    '  const shared = createLocalLightManager(scene, 8)',
-    "  shared.setMaxActive(tier === 'low' ? 0 : tier === 'medium' ? 4 : 8)",
+    '  const shared = createLocalLightManager(scene, 4)',
+    "  shared.setMaxActive(tier === 'medium' ? 3 : 4)",
     '  return TELEMETRY_FLOATS',
     '}',
     'export const A_VAL = 1',
@@ -214,7 +214,7 @@ runCase('local-light-cap-over-cap-fails', (root) => {
     "import { INSTANCE_STRIDE } from '../../engine/abi'",
     'export function setupB(createLocalLightManager: any, scene: any, tier: string) {',
     '  const lm = createLocalLightManager(scene, 3)',
-    "  lm.setMaxActive(tier === 'low' ? 0 : 3)",
+    "  lm.setMaxActive(tier === 'medium' ? 2 : 3)",
     '  return INSTANCE_STRIDE',
     '}',
     'export const B_VAL = 1',
@@ -224,8 +224,8 @@ runCase('local-light-cap-over-cap-fails', (root) => {
 }, (status, report) => {
   assert.equal(status, 1)
   const hits = report.issues.filter((i) => i.kind === 'local-light-cap-exceeded')
-  assert.ok(hits.some((h) => h.tier === 'medium' && h.total === 7))
-  assert.ok(hits.some((h) => h.tier === 'high' && h.total === 11))
+  assert.ok(hits.some((h) => h.tier === 'medium' && h.total === 5))
+  assert.ok(hits.some((h) => h.tier === 'high' && h.total === 7))
 })
 
 runCase('prompt-parity-pass', (root) => {

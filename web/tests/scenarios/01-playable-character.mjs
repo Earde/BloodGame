@@ -19,14 +19,14 @@ const INPUT_CROUCH = 256
 export default {
   name: '01-playable-character',
   description:
-    'GTA 6-style playable protagonist: low/med/high budgets, golden-hour hero & close-up, elevated overview, and 6-frame Idle -> Walk/Jog -> Sprint+Stamina -> Jump/Land -> Enter Car Seated -> Exit Car & Crouch/Emote filmstrip',
+    'GTA 6-style playable protagonist: medium/high budgets, golden-hour hero & close-up, elevated overview, and 6-frame Idle -> Walk/Jog -> Sprint+Stamina -> Jump/Land -> Enter Car Seated -> Exit Car & Crouch/Emote filmstrip',
 
   async run({ page, browser, outDir, baselinesDir, budgets }) {
     const budget = getActiveBudget(budgets, budgets.currentBaselineTier)
 
-    // 1. Check low, medium, and high presets stay within budgets.
+    // 1. Check medium and high presets stay within budgets.
     const presetStats = {}
-    for (const tier of ['low', 'medium', 'high']) {
+    for (const tier of ['medium', 'high']) {
       const b = getActiveBudget(budgets, tier)
       const t = await page.evaluate((q) => {
         const dbg = window.__GAME_DEBUG__

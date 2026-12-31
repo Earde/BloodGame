@@ -58,7 +58,7 @@ export async function createTrafficSlice(
   ctx: SliceContext,
   gltfLoader: GLTFLoader,
 ): Promise<RenderSlice> {
-  const { scene } = ctx
+  const { scene, camera } = ctx
   const [cruiserGltf, cruiserLod1Gltf, vcpdGltf, vcpdLod1Gltf] = await Promise.all([
     gltfLoader.loadAsync('./assets/vice_cruiser.glb'),
     gltfLoader.loadAsync('./assets/vice_cruiser_lod1.glb'),
@@ -125,42 +125,47 @@ export async function createTrafficSlice(
   const tmpScale = new THREE.Vector3(), tmpMat = new THREE.Matrix4(), tmpColor = new THREE.Color()
   const tmpNeutral = new THREE.Color(1, 1, 1), tmpDisabled = new THREE.Color(0.46, 0.46, 0.48)
 
-  let useLod1 = false, allowContactShadows = true, allowGroundLights = true
+  let lodDistSq = 50 * 50
   let curTick = 0, curNight = 0
-  let cruiserCount = 0, vcpdCount = 0, sirenCount = 0
+  let cruiserHi = 0, cruiserLo = 0, vcpdHi = 0, vcpdLo = 0, sirenHi = 0, sirenLo = 0
   let anyLit = false, anyBraking = false
   let shadowCount = 0, lightCount = 0
+  for (const p of [...cruiserFull.all, ...cruiserLod1.all, ...vcpdFull.nonStrobe, ...vcpdLod1.nonStrobe]) p.setColorAt(0, tmpNeutral)
+  const isFar = (x: number, z: number) => {
+    const dx = x - camera.position.x, dz = z - camera.position.z
+    return dx * dx + dz * dz > lodDistSq
+  }
 
   const handleCruiser: InstanceHandler = (buf, o) => {
-    if (cruiserCount >= CAP_CRUISER) return
+    const px = buf[o + 1], pz = buf[o + 3], yaw = buf[o + 4], far = isFar(px, pz)
+    const idx = far ? cruiserLo : cruiserHi
+    if (idx >= CAP_CRUISER) return
     composeInstanceMatrix(buf, o, tmpPos, tmpEuler, tmpQuat, tmpScale, tmpMat)
     const flags = Math.round(buf[o + 13])
     const lit = (flags & FLAG_EMISSIVE) !== 0
     const braking = (flags & FLAG_BRAKING) !== 0
     if (lit) anyLit = true
     if (braking) anyBraking = true
-    const px = buf[o + 1], pz = buf[o + 3], yaw = buf[o + 4]
     const disabled = (flags & FLAG_TRAFFIC_DISABLED) !== 0
     tmpColor.setRGB(buf[o + 10], buf[o + 11], buf[o + 12], THREE.SRGBColorSpace)
-    const set = useLod1 ? cruiserLod1 : cruiserFull
+    const set = far ? cruiserLod1 : cruiserFull
     for (let i = 0; i < set.all.length; i++) {
       const p = set.all[i]
-      p.setMatrixAt(cruiserCount, tmpMat)
-      if (isBodyMesh(p.name)) p.setColorAt(cruiserCount, tmpColor)
-      else p.setColorAt(cruiserCount, disabled ? tmpDisabled : tmpNeutral)
+      p.setMatrixAt(idx, tmpMat)
+      p.setColorAt(idx, isBodyMesh(p.name) ? tmpColor : (disabled ? tmpDisabled : tmpNeutral))
     }
-    if (allowContactShadows && shadowCount < CAP_CONTACT_SHADOWS) {
-      contactShadows.setShadow(shadowCount++, px, 0.025, pz, yaw, 2.25, 4.95, 0.54)
-    }
-    if (allowGroundLights && lit && curNight > 0.08 && lightCount < CAP_GROUND_LIGHTS) {
+    if (shadowCount < CAP_CONTACT_SHADOWS) contactShadows.setShadow(shadowCount++, px, 0.025, pz, yaw, 2.25, 4.95, 0.54)
+    if (lit && curNight > 0.08 && lightCount < CAP_GROUND_LIGHTS) {
       const fx = -Math.sin(yaw), fz = -Math.cos(yaw)
       groundLights.setLightPool(lightCount++, px + fx * 3.1, 0.028, pz + fz * 3.1, 4.2, 0xffe0b0, 0.42 * curNight)
     }
-    cruiserCount++
+    if (far) cruiserLo++; else cruiserHi++
   }
 
   const handleVcpd: InstanceHandler = (buf, o) => {
-    if (vcpdCount >= CAP_VCPD) return
+    const px = buf[o + 1], pz = buf[o + 3], yaw = buf[o + 4], far = isFar(px, pz)
+    const idx = far ? vcpdLo : vcpdHi
+    if (idx >= CAP_VCPD) return
     composeInstanceMatrix(buf, o, tmpPos, tmpEuler, tmpQuat, tmpScale, tmpMat)
     const flags = Math.round(buf[o + 13])
     const lit = (flags & FLAG_EMISSIVE) !== 0
@@ -168,30 +173,27 @@ export async function createTrafficSlice(
     const siren = (flags & FLAG_TRAFFIC_SIREN) !== 0
     if (lit) anyLit = true
     if (braking) anyBraking = true
-    const px = buf[o + 1], pz = buf[o + 3], yaw = buf[o + 4]
     const disabled = (flags & FLAG_TRAFFIC_DISABLED) !== 0
-    const set = useLod1 ? vcpdLod1 : vcpdFull
+    const set = far ? vcpdLod1 : vcpdFull
     for (let i = 0; i < set.nonStrobe.length; i++) {
       const p = set.nonStrobe[i]
-      p.setMatrixAt(vcpdCount, tmpMat)
-      p.setColorAt(vcpdCount, disabled ? tmpDisabled : tmpNeutral)
+      p.setMatrixAt(idx, tmpMat)
+      p.setColorAt(idx, disabled ? tmpDisabled : tmpNeutral)
     }
     if (siren) {
-      for (let i = 0; i < set.strobeRed.length; i++) set.strobeRed[i].setMatrixAt(sirenCount, tmpMat)
-      for (let i = 0; i < set.strobeBlue.length; i++) set.strobeBlue[i].setMatrixAt(sirenCount, tmpMat)
-      sirenCount++
-      if (allowGroundLights && lightCount < CAP_GROUND_LIGHTS) {
+      const sIdx = far ? sirenLo++ : sirenHi++
+      for (let i = 0; i < set.strobeRed.length; i++) set.strobeRed[i].setMatrixAt(sIdx, tmpMat)
+      for (let i = 0; i < set.strobeBlue.length; i++) set.strobeBlue[i].setMatrixAt(sIdx, tmpMat)
+      if (lightCount < CAP_GROUND_LIGHTS) {
         const redPhase = (Math.floor(curTick / 9) % 2) === 0
         groundLights.setLightPool(lightCount++, px, 0.032, pz, 6.2, redPhase ? STROBE_RED_HEX : STROBE_BLUE_HEX, 0.72)
       }
-    } else if (allowGroundLights && lit && curNight > 0.08 && lightCount < CAP_GROUND_LIGHTS) {
+    } else if (lit && curNight > 0.08 && lightCount < CAP_GROUND_LIGHTS) {
       const fx = -Math.sin(yaw), fz = -Math.cos(yaw)
       groundLights.setLightPool(lightCount++, px + fx * 3.2, 0.028, pz + fz * 3.2, 4.4, 0xffe0b0, 0.44 * curNight)
     }
-    if (allowContactShadows && shadowCount < CAP_CONTACT_SHADOWS) {
-      contactShadows.setShadow(shadowCount++, px, 0.025, pz, yaw, 2.35, 5.25, 0.56)
-    }
-    vcpdCount++
+    if (shadowCount < CAP_CONTACT_SHADOWS) contactShadows.setShadow(shadowCount++, px, 0.025, pz, yaw, 2.35, 5.25, 0.56)
+    if (far) vcpdLo++; else vcpdHi++
   }
 
   return {
@@ -204,19 +206,20 @@ export async function createTrafficSlice(
     beginFrame(atmosphere: AtmosphereState, telemetry: SimTelemetry) {
       curTick = telemetry.tick
       curNight = Math.max(0, Math.min(1, atmosphere.headlightIntensity))
-      cruiserCount = 0; vcpdCount = 0; sirenCount = 0
+      cruiserHi = 0; cruiserLo = 0; vcpdHi = 0; vcpdLo = 0; sirenHi = 0; sirenLo = 0
       anyLit = false; anyBraking = false
       shadowCount = 0; lightCount = 0
     },
     endFrame() {
-      for (let i = 0; i < allPools.length; i++) allPools[i].count = 0
-      const cSet = useLod1 ? cruiserLod1 : cruiserFull
-      const vSet = useLod1 ? vcpdLod1 : vcpdFull
-      for (let i = 0; i < cSet.all.length; i++) cSet.all[i].count = cruiserCount
-      for (let i = 0; i < vSet.nonStrobe.length; i++) vSet.nonStrobe[i].count = vcpdCount
-      if (sirenCount > 0) {
-        for (let i = 0; i < vSet.strobeRed.length; i++) vSet.strobeRed[i].count = sirenCount
-        for (let i = 0; i < vSet.strobeBlue.length; i++) vSet.strobeBlue[i].count = sirenCount
+      for (let i = 0; i < cruiserFull.all.length; i++) cruiserFull.all[i].count = cruiserHi
+      for (let i = 0; i < cruiserLod1.all.length; i++) cruiserLod1.all[i].count = cruiserLo
+      for (let i = 0; i < vcpdFull.nonStrobe.length; i++) vcpdFull.nonStrobe[i].count = vcpdHi
+      for (let i = 0; i < vcpdLod1.nonStrobe.length; i++) vcpdLod1.nonStrobe[i].count = vcpdLo
+      for (let i = 0; i < vcpdFull.strobeRed.length; i++) vcpdFull.strobeRed[i].count = sirenHi
+      for (let i = 0; i < vcpdFull.strobeBlue.length; i++) vcpdFull.strobeBlue[i].count = sirenHi
+      for (let i = 0; i < vcpdLod1.strobeRed.length; i++) vcpdLod1.strobeRed[i].count = sirenLo
+      for (let i = 0; i < vcpdLod1.strobeBlue.length; i++) vcpdLod1.strobeBlue[i].count = sirenLo
+      if (sirenHi + sirenLo > 0) {
         const redPhase = (Math.floor(curTick / 9) % 2) === 0
         for (const m of strobeRedMats) m.emissiveIntensity = redPhase ? STROBE_ON_INTENSITY : STROBE_OFF_INTENSITY
         for (const m of strobeBlueMats) m.emissiveIntensity = redPhase ? STROBE_OFF_INTENSITY : STROBE_ON_INTENSITY
@@ -228,22 +231,20 @@ export async function createTrafficSlice(
       const detailI = anyLit ? Math.max(anyBraking ? 2.6 : 0.0, 2.2 * Math.max(0.25, curNight)) : (anyBraking ? 2.2 : 0.0)
       for (const m of detailMats) m.emissiveIntensity = detailI
 
-      contactShadows.setCount(allowContactShadows ? shadowCount : 0)
-      groundLights.setCount(allowGroundLights ? lightCount : 0)
+      contactShadows.setCount(shadowCount)
+      groundLights.setCount(lightCount)
       flushMeshPools(allPools)
     },
     applyQuality(tier: QualityTier) {
-      useLod1 = tier === 'low'
-      allowContactShadows = tier !== 'low'
-      allowGroundLights = tier !== 'low'
+      lodDistSq = tier === 'medium' ? 185 * 185 : 220 * 220
       const castHi = tier === 'high'
       for (let i = 0; i < cruiserFullPools.length; i++) {
         cruiserFullPools[i].castShadow = castHi && isBodyMesh(cruiserFullPools[i].name)
-        cruiserFullPools[i].receiveShadow = tier !== 'low'
+        cruiserFullPools[i].receiveShadow = true
       }
       for (let i = 0; i < vcpdFullPools.length; i++) {
         vcpdFullPools[i].castShadow = castHi && isBodyMesh(vcpdFullPools[i].name)
-        vcpdFullPools[i].receiveShadow = tier !== 'low'
+        vcpdFullPools[i].receiveShadow = true
       }
       for (let i = 0; i < cruiserLod1Pools.length; i++) cruiserLod1Pools[i].castShadow = false
       for (let i = 0; i < vcpdLod1Pools.length; i++) vcpdLod1Pools[i].castShadow = false

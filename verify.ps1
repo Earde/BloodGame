@@ -40,10 +40,14 @@ $maxWasmBytes = 512 * 1024
 New-Item -ItemType Directory -Path (Split-Path $wasmOut -Parent) -Force | Out-Null
 New-Item -ItemType Directory -Path $assetsOutDir -Force | Out-Null
 
-Invoke-Step "1/14 Architecture, ABI & Codebase Map gate + self-test" {
+Invoke-Step "1/14 Architecture, ABI, Feature Graph & Codebase Map gate + self-test" {
     node (Join-Path $webDir "tests\verify-architecture.mjs")
     if ($LASTEXITCODE -ne 0) { return }
     node (Join-Path $webDir "tests\test-verify-architecture.mjs")
+    if ($LASTEXITCODE -ne 0) { return }
+    node (Join-Path $repoRoot "scripts\feature-graph.mjs") validate
+    if ($LASTEXITCODE -ne 0) { return }
+    node (Join-Path $webDir "tests\test-feature-graph.mjs")
 }
 
 Invoke-Step "2/14 Fetch/verify CC0 assets & HDRIs (manifest)" {

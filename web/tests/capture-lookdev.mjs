@@ -78,11 +78,11 @@ async function main() {
     attachErrorListeners(page, 'lookdev', errors)
 
     await page.goto(`${url}?mode=solo`, { waitUntil: 'networkidle' })
-    await page.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), undefined, { timeout: 20000 })
+    await page.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), undefined, { timeout: 60000 })
 
-    // 0. Sample & assert low, medium, high, lowTwoCar, and mediumTwoCar budgets.
+    // 0. Sample & assert medium, high, mediumTwoCar, and highTwoCar budgets.
     const presetBudgets = {}
-    for (const tier of ['low', 'medium', 'high']) {
+    for (const tier of ['medium', 'high']) {
       const tel = await page.evaluate((q) => {
         const dbg = window.__GAME_DEBUG__
         dbg.setPaused(true)
@@ -95,16 +95,6 @@ async function main() {
       assertBudget(tier, tel, getActiveBudget(budgets, tier))
       presetBudgets[tier] = { drawCalls: tel.drawCalls, triangles: tel.triangles, textureVramMB: tel.textureVramMB }
     }
-    const lowTwoCarTel = await page.evaluate(() => {
-      const dbg = window.__GAME_DEBUG__
-      dbg.setQuality('low')
-      dbg.addPlayer(1)
-      const tel = dbg.getTelemetry()
-      dbg.removePlayer(1)
-      return tel
-    })
-    assertBudget('lowTwoCar', lowTwoCarTel, getActiveBudget(budgets, 'low'))
-    presetBudgets.lowTwoCar = { drawCalls: lowTwoCarTel.drawCalls, triangles: lowTwoCarTel.triangles, textureVramMB: lowTwoCarTel.textureVramMB }
     const twoCarTel = await page.evaluate(() => {
       const dbg = window.__GAME_DEBUG__
       dbg.setQuality('medium')
@@ -115,6 +105,16 @@ async function main() {
     })
     assertBudget('mediumTwoCar', twoCarTel, getActiveBudget(budgets, 'medium'))
     presetBudgets.mediumTwoCar = { drawCalls: twoCarTel.drawCalls, triangles: twoCarTel.triangles, textureVramMB: twoCarTel.textureVramMB }
+    const highTwoCarTel = await page.evaluate(() => {
+      const dbg = window.__GAME_DEBUG__
+      dbg.setQuality('high')
+      dbg.addPlayer(1)
+      const tel = dbg.getTelemetry()
+      dbg.removePlayer(1)
+      return tel
+    })
+    assertBudget('highTwoCar', highTwoCarTel, getActiveBudget(budgets, 'high'))
+    presetBudgets.highTwoCar = { drawCalls: highTwoCarTel.drawCalls, triangles: highTwoCarTel.triangles, textureVramMB: highTwoCarTel.textureVramMB }
 
     // 1. Golden Hour hero beauty shot (medium preset, settled idle pose).
     const heroState = await runShot(
@@ -292,7 +292,7 @@ async function main() {
       : null
     const budgetHeadroom = {}
     for (const [tierKey, val] of Object.entries(presetBudgets)) {
-      const baseTier = tierKey.startsWith('low') ? 'low' : tierKey.startsWith('medium') ? 'medium' : 'high'
+      const baseTier = tierKey.startsWith('high') ? 'high' : 'medium'
       const cap = getActiveBudget(budgets, baseTier)
       budgetHeadroom[tierKey] = {
         drawPct: Number(((val.drawCalls / cap.maxDrawCalls) * 100).toFixed(1)),

@@ -125,7 +125,7 @@ export async function createSkylineSlice(
   ctx: SliceContext,
   gltfLoader: GLTFLoader,
 ): Promise<RenderSlice> {
-  const { scene } = ctx
+  const { scene, camera } = ctx
   const [
     hotelFull, hotelLod1,
     towerFull, towerLod1,
@@ -224,93 +224,90 @@ export async function createSkylineSlice(
   const tmpScale = new THREE.Vector3(), tmpMat = new THREE.Matrix4(), tmpColor = new THREE.Color(), tmpTint = new THREE.Color()
   const tmpNeutral = new THREE.Color(1, 1, 1)
 
-  let useLod1 = false, useBgLod1 = false
+  let lodDistSq = 110 * 110, bgLodDistSq = 80 * 80, useBgLod1 = true
   let curNight = 0
-  let hotelCount = 0, towerCount = 0, planterCount = 0
-  let bbCount = 0, bbLitCount = 0, bbDarkCount = 0, atmCount = 0
+  let hotelHi = 0, hotelLo = 0, towerHi = 0, towerLo = 0, planterHi = 0, planterLo = 0
+  let bbHi = 0, bbLo = 0, bbLitHi = 0, bbLitLo = 0, bbDarkHi = 0, bbDarkLo = 0, atmHi = 0, atmLo = 0
   let hotelLit = false, towerLit = false, atmLit = false, atmCooldown = false
 
-  const activeSet = () => (useLod1 ? lod1 : full)
-  const towerPools = () => (useBgLod1 ? lod1.tower : full.tower)
-  const planterPools = () => (useBgLod1 ? lod1.planter : full.planter)
+  for (const p of [...full.hotel, ...lod1.hotel, ...full.tower, ...lod1.tower, ...full.planter, ...lod1.planter, ...full.billboard.frame, ...lod1.billboard.frame, ...full.billboard.emissiveLit, ...lod1.billboard.emissiveLit, ...full.billboard.emissiveDark, ...lod1.billboard.emissiveDark]) p.setColorAt(0, tmpNeutral)
+  const isFar = (x: number, z: number, dSq: number) => {
+    const dx = x - camera.position.x, dz = z - camera.position.z
+    return dx * dx + dz * dz > dSq
+  }
 
   const handleHotel: InstanceHandler = (buf, o) => {
-    if (hotelCount >= CAP_HOTEL) return
+    const far = isFar(buf[o + 1], buf[o + 3], lodDistSq), idx = far ? hotelLo : hotelHi
+    if (idx >= CAP_HOTEL) return
     composeInstanceMatrix(buf, o, tmpPos, tmpEuler, tmpQuat, tmpScale, tmpMat)
     tmpColor.setRGB(buf[o + 10], buf[o + 11], buf[o + 12], THREE.SRGBColorSpace)
-    tmpTint.copy(tmpColor).multiply(PASTEL_TINTS[hotelCount % PASTEL_TINTS.length])
+    tmpTint.copy(tmpColor).multiply(PASTEL_TINTS[(hotelHi + hotelLo) % PASTEL_TINTS.length])
     if ((Math.round(buf[o + 13]) & FLAG_EMISSIVE) !== 0) hotelLit = true
-    const pools = activeSet().hotel
+    const pools = far ? lod1.hotel : full.hotel
     for (let i = 0; i < pools.length; i++) {
-      pools[i].setMatrixAt(hotelCount, tmpMat)
-      pools[i].setColorAt(hotelCount, isFacadePart(pools[i].name) ? tmpTint : tmpNeutral)
+      pools[i].setMatrixAt(idx, tmpMat)
+      pools[i].setColorAt(idx, isFacadePart(pools[i].name) ? tmpTint : tmpNeutral)
     }
-    hotelCount++
+    if (far) hotelLo++; else hotelHi++
   }
 
   const handleTower: InstanceHandler = (buf, o) => {
-    if (towerCount >= CAP_TOWER) return
+    const far = useBgLod1 || isFar(buf[o + 1], buf[o + 3], bgLodDistSq), idx = far ? towerLo : towerHi
+    if (idx >= CAP_TOWER) return
     composeInstanceMatrix(buf, o, tmpPos, tmpEuler, tmpQuat, tmpScale, tmpMat)
     tmpColor.setRGB(buf[o + 10], buf[o + 11], buf[o + 12], THREE.SRGBColorSpace)
-    tmpTint.copy(tmpColor).multiply(PASTEL_TINTS[(towerCount * 2 + 1) % PASTEL_TINTS.length])
+    tmpTint.copy(tmpColor).multiply(PASTEL_TINTS[((towerHi + towerLo) * 2 + 1) % PASTEL_TINTS.length])
     if ((Math.round(buf[o + 13]) & FLAG_EMISSIVE) !== 0) towerLit = true
-    const pools = towerPools()
+    const pools = far ? lod1.tower : full.tower
     for (let i = 0; i < pools.length; i++) {
-      pools[i].setMatrixAt(towerCount, tmpMat)
-      pools[i].setColorAt(towerCount, isFacadePart(pools[i].name) ? tmpTint : tmpNeutral)
+      pools[i].setMatrixAt(idx, tmpMat)
+      pools[i].setColorAt(idx, isFacadePart(pools[i].name) ? tmpTint : tmpNeutral)
     }
-    towerCount++
+    if (far) towerLo++; else towerHi++
   }
 
   const handlePlanter: InstanceHandler = (buf, o) => {
-    if (planterCount >= CAP_PLANTER) return
+    const far = useBgLod1 || isFar(buf[o + 1], buf[o + 3], bgLodDistSq), idx = far ? planterLo : planterHi
+    if (idx >= CAP_PLANTER) return
     composeInstanceMatrix(buf, o, tmpPos, tmpEuler, tmpQuat, tmpScale, tmpMat)
     tmpColor.setRGB(buf[o + 10], buf[o + 11], buf[o + 12], THREE.SRGBColorSpace)
-    const pools = planterPools()
+    const pools = far ? lod1.planter : full.planter
     for (let i = 0; i < pools.length; i++) {
-      pools[i].setMatrixAt(planterCount, tmpMat)
-      pools[i].setColorAt(planterCount, tmpColor)
+      pools[i].setMatrixAt(idx, tmpMat)
+      pools[i].setColorAt(idx, tmpColor)
     }
-    planterCount++
+    if (far) planterLo++; else planterHi++
   }
 
   const handleBillboard: InstanceHandler = (buf, o) => {
-    if (bbCount >= CAP_BILLBOARD) return
+    const far = isFar(buf[o + 1], buf[o + 3], lodDistSq), idx = far ? bbLo : bbHi
+    if (idx >= CAP_BILLBOARD) return
     composeInstanceMatrix(buf, o, tmpPos, tmpEuler, tmpQuat, tmpScale, tmpMat)
     tmpColor.setRGB(buf[o + 10], buf[o + 11], buf[o + 12], THREE.SRGBColorSpace)
     const isLit = (Math.round(buf[o + 13]) & FLAG_EMISSIVE) !== 0 && curNight > 0.01
-    const bb = activeSet().billboard
-    for (let i = 0; i < bb.frame.length; i++) {
-      bb.frame[i].setMatrixAt(bbCount, tmpMat)
-      bb.frame[i].setColorAt(bbCount, tmpColor)
-    }
+    const bb = far ? lod1.billboard : full.billboard
+    for (let i = 0; i < bb.frame.length; i++) { bb.frame[i].setMatrixAt(idx, tmpMat); bb.frame[i].setColorAt(idx, tmpColor) }
     if (isLit) {
-      for (let i = 0; i < bb.emissiveLit.length; i++) {
-        bb.emissiveLit[i].setMatrixAt(bbLitCount, tmpMat)
-        bb.emissiveLit[i].setColorAt(bbLitCount, tmpColor)
-      }
-      bbLitCount++
+      const lIdx = far ? bbLitLo++ : bbLitHi++
+      for (let i = 0; i < bb.emissiveLit.length; i++) { bb.emissiveLit[i].setMatrixAt(lIdx, tmpMat); bb.emissiveLit[i].setColorAt(lIdx, tmpColor) }
     } else {
-      const isBrokenNight = buf[o + 10] < 0.7 && curNight > 0.05
-      const darkCol = isBrokenNight ? BB_BROKEN_NIGHT_TINT : tmpColor
-      for (let i = 0; i < bb.emissiveDark.length; i++) {
-        bb.emissiveDark[i].setMatrixAt(bbDarkCount, tmpMat)
-        bb.emissiveDark[i].setColorAt(bbDarkCount, darkCol)
-      }
-      bbDarkCount++
+      const darkCol = buf[o + 10] < 0.7 && curNight > 0.05 ? BB_BROKEN_NIGHT_TINT : tmpColor
+      const dIdx = far ? bbDarkLo++ : bbDarkHi++
+      for (let i = 0; i < bb.emissiveDark.length; i++) { bb.emissiveDark[i].setMatrixAt(dIdx, tmpMat); bb.emissiveDark[i].setColorAt(dIdx, darkCol) }
     }
-    bbCount++
+    if (far) bbLo++; else bbHi++
   }
 
   const handleAtm: InstanceHandler = (buf, o) => {
-    if (atmCount >= CAP_ATM) return
+    const far = isFar(buf[o + 1], buf[o + 3], lodDistSq), idx = far ? atmLo : atmHi
+    if (idx >= CAP_ATM) return
     composeInstanceMatrix(buf, o, tmpPos, tmpEuler, tmpQuat, tmpScale, tmpMat)
     const fl = Math.round(buf[o + 13])
     if ((fl & FLAG_EMISSIVE) !== 0) atmLit = true
     if ((fl & FLAG_BRAKING) !== 0) atmCooldown = true
-    const pools = activeSet().atm
-    for (let i = 0; i < pools.length; i++) pools[i].setMatrixAt(atmCount, tmpMat)
-    atmCount++
+    const pools = far ? lod1.atm : full.atm
+    for (let i = 0; i < pools.length; i++) pools[i].setMatrixAt(idx, tmpMat)
+    if (far) atmLo++; else atmHi++
   }
 
   return {
@@ -325,22 +322,25 @@ export async function createSkylineSlice(
     trackedTextures,
     beginFrame(atmosphere: AtmosphereState) {
       curNight = Math.max(0, Math.min(1, atmosphere.headlightIntensity))
-      hotelCount = 0; towerCount = 0; planterCount = 0
-      bbCount = 0; bbLitCount = 0; bbDarkCount = 0; atmCount = 0
+      hotelHi = 0; hotelLo = 0; towerHi = 0; towerLo = 0; planterHi = 0; planterLo = 0
+      bbHi = 0; bbLo = 0; bbLitHi = 0; bbLitLo = 0; bbDarkHi = 0; bbDarkLo = 0; atmHi = 0; atmLo = 0
       hotelLit = false; towerLit = false; atmLit = false; atmCooldown = false
     },
     endFrame() {
-      for (let i = 0; i < allPools.length; i++) allPools[i].count = 0
-      const act = activeSet()
-      const tPools = towerPools()
-      const pPools = planterPools()
-      for (let i = 0; i < act.hotel.length; i++) act.hotel[i].count = hotelCount
-      for (let i = 0; i < tPools.length; i++) tPools[i].count = towerCount
-      for (let i = 0; i < pPools.length; i++) pPools[i].count = planterCount
-      for (let i = 0; i < act.billboard.frame.length; i++) act.billboard.frame[i].count = bbCount
-      for (let i = 0; i < act.billboard.emissiveLit.length; i++) act.billboard.emissiveLit[i].count = bbLitCount
-      for (let i = 0; i < act.billboard.emissiveDark.length; i++) act.billboard.emissiveDark[i].count = bbDarkCount
-      for (let i = 0; i < act.atm.length; i++) act.atm[i].count = atmCount
+      for (let i = 0; i < full.hotel.length; i++) full.hotel[i].count = hotelHi
+      for (let i = 0; i < lod1.hotel.length; i++) lod1.hotel[i].count = hotelLo
+      for (let i = 0; i < full.tower.length; i++) full.tower[i].count = towerHi
+      for (let i = 0; i < lod1.tower.length; i++) lod1.tower[i].count = towerLo
+      for (let i = 0; i < full.planter.length; i++) full.planter[i].count = planterHi
+      for (let i = 0; i < lod1.planter.length; i++) lod1.planter[i].count = planterLo
+      for (let i = 0; i < full.billboard.frame.length; i++) full.billboard.frame[i].count = bbHi
+      for (let i = 0; i < lod1.billboard.frame.length; i++) lod1.billboard.frame[i].count = bbLo
+      for (let i = 0; i < full.billboard.emissiveLit.length; i++) full.billboard.emissiveLit[i].count = bbLitHi
+      for (let i = 0; i < lod1.billboard.emissiveLit.length; i++) lod1.billboard.emissiveLit[i].count = bbLitLo
+      for (let i = 0; i < full.billboard.emissiveDark.length; i++) full.billboard.emissiveDark[i].count = bbDarkHi
+      for (let i = 0; i < lod1.billboard.emissiveDark.length; i++) lod1.billboard.emissiveDark[i].count = bbDarkLo
+      for (let i = 0; i < full.atm.length; i++) full.atm[i].count = atmHi
+      for (let i = 0; i < lod1.atm.length; i++) lod1.atm[i].count = atmLo
       flushMeshPools(allPools)
 
       // Strict WorldClock Day=OFF (0.0) emissive contract; ramp brightly into AgX bloom at Dusk/Night.
@@ -348,8 +348,9 @@ export async function createSkylineSlice(
       const hotelWinI = hotelLit ? 2.4 * curNight : 0.0
       const towerCrownI = towerLit ? 3.5 * curNight : 0.0
       const towerWinI = towerLit ? 2.1 * curNight : 0.0
-      const bbSignI = bbLitCount > 0 ? 3.8 * curNight : 0.0
-      const bbFloodI = bbLitCount > 0 ? 4.2 * curNight : 0.0
+      const anyBbLit = bbLitHi + bbLitLo > 0
+      const bbSignI = anyBbLit ? 3.8 * curNight : 0.0
+      const bbFloodI = anyBbLit ? 4.2 * curNight : 0.0
       for (const m of hotelSignMats) m.emissiveIntensity = hotelSignI
       for (const m of hotelWindowMats) m.emissiveIntensity = hotelWinI
       for (const m of towerCrownMats) m.emissiveIntensity = towerCrownI
@@ -370,8 +371,9 @@ export async function createSkylineSlice(
       }
     },
     applyQuality(tier: QualityTier) {
-      useLod1 = tier === 'low'
-      useBgLod1 = tier !== 'high'
+      useBgLod1 = tier === 'medium'
+      lodDistSq = tier === 'medium' ? 185 * 185 : 220 * 220
+      bgLodDistSq = tier === 'medium' ? 60 * 60 : 85 * 85
       const castHi = tier === 'high'
       for (let i = 0; i < fullPools.length; i++) {
         fullPools[i].castShadow = castHi && isShadowCaster(fullPools[i].name)

@@ -105,74 +105,59 @@ vec2 waterDomainWarp(vec2 p, float t, float amp) {
   return vec2(w1 * 0.62 + w3 * 0.38, w2 * 0.58 + w4 * 0.42) * amp;
 }
 
-// Grid-free organic pseudo-FBM built from 6 rotated non-collinear waves.
+// Grid-free organic pseudo-FBM built from 3 rotated non-collinear waves.
 float organicFbm(vec2 p, float t) {
   vec2 q = p + waterDomainWarp(p, t, 3.2);
   float n = 0.0;
-  n += sin(dot(q, vec2( 0.9563,  0.2924)) * 0.37 + t * 0.53 + 0.2) * 0.28;
-  n += cos(dot(q, vec2( 0.4848,  0.8746)) * 0.61 - t * 0.71 + 1.7) * 0.22;
-  n += sin(dot(q, vec2(-0.3907,  0.9205)) * 0.97 + t * 0.89 + 3.4) * 0.18;
-  n += cos(dot(q, vec2(-0.9205,  0.3907)) * 1.49 - t * 1.13 + 0.9) * 0.14;
-  n += sin(dot(q, vec2(-0.8746, -0.4848)) * 2.23 + t * 1.37 + 4.6) * 0.10;
-  n += cos(dot(q, vec2( 0.1219, -0.9925)) * 3.17 - t * 1.61 + 2.8) * 0.08;
+  n += sin(dot(q, vec2( 0.9563,  0.2924)) * 0.37 + t * 0.53 + 0.2) * 0.48;
+  n += cos(dot(q, vec2( 0.4848,  0.8746)) * 0.61 - t * 0.71 + 1.7) * 0.32;
+  n += sin(dot(q, vec2(-0.8746, -0.4848)) * 1.49 - t * 1.13 + 0.9) * 0.20;
   return clamp(n * 0.68 + 0.5, 0.0, 1.0);
 }
 
-// Grid-free dual-layer analytic directional derivatives (6 swells + 6 cross-chop).
+// Grid-free dual-layer analytic directional derivatives (4 swells + 4 guarded cross-chop).
 // Non-collinear irrational angles + domain warping eliminate diagonal tiling.
 vec3 analyticWaterNormal(vec2 p, float t, float s, float detailFade) {
   vec2 q = p + waterDomainWarp(p, t, 4.6);
 
-  // Layer 1: Broad coastal swells at 17, 61, 113, 157, 209, 277 deg
+  // Layer 1: Broad coastal swells at 17, 61, 113, 209 deg
   const vec2 d1 = vec2( 0.9563,  0.2924);
   const vec2 d2 = vec2( 0.4848,  0.8746);
   const vec2 d3 = vec2(-0.3907,  0.9205);
-  const vec2 d4 = vec2(-0.9205,  0.3907);
-  const vec2 d5 = vec2(-0.8746, -0.4848);
-  const vec2 d6 = vec2( 0.1219, -0.9925);
+  const vec2 d4 = vec2(-0.8746, -0.4848);
 
   float p1 = dot(q, d1) * 0.15 * s + t * 1.13 + 0.4;
   float p2 = dot(q, d2) * 0.21 * s + t * 1.41 + 1.9;
   float p3 = dot(q, d3) * 0.28 * s + t * 1.79 + 3.1;
-  float p4 = dot(q, d4) * 0.34 * s - t * 1.57 + 4.7;
-  float p5 = dot(q, d5) * 0.43 * s + t * 2.09 + 2.5;
-  float p6 = dot(q, d6) * 0.56 * s - t * 2.33 + 5.3;
+  float p4 = dot(q, d4) * 0.43 * s + t * 2.09 + 2.5;
 
   // Sharpened trochoid-like slopes make troughs rounder and crests crisper
-  float w1 = cos(p1) * (1.0 + 0.34 * sin(p1)) * 0.30 * 0.15;
-  float w2 = cos(p2) * (1.0 + 0.30 * sin(p2)) * 0.25 * 0.21;
-  float w3 = cos(p3) * (1.0 + 0.26 * sin(p3)) * 0.20 * 0.28;
-  float w4 = cos(p4) * (1.0 + 0.22 * sin(p4)) * 0.17 * 0.34;
-  float w5 = cos(p5) * 0.14 * 0.43;
-  float w6 = cos(p6) * 0.11 * 0.56;
+  float w1 = cos(p1) * (1.0 + 0.34 * sin(p1)) * 0.34 * 0.15;
+  float w2 = cos(p2) * (1.0 + 0.30 * sin(p2)) * 0.29 * 0.21;
+  float w3 = cos(p3) * (1.0 + 0.24 * sin(p3)) * 0.23 * 0.28;
+  float w4 = cos(p4) * 0.17 * 0.43;
 
-  vec2 grad = d1 * w1 + d2 * w2 + d3 * w3 + d4 * w4 + d5 * w5 + d6 * w6;
+  vec2 grad = d1 * w1 + d2 * w2 + d3 * w3 + d4 * w4;
 
-  // Layer 2: Organic cross-chop capillary ripples (37, 89, 139, 193, 241, 317 deg)
-  vec2 qc = p * 1.0 + waterDomainWarp(p * 1.35 + vec2(17.3, -9.1), t * 1.25, 1.85);
-  const vec2 c1 = vec2( 0.7986,  0.6018);
-  const vec2 c2 = vec2( 0.0175,  0.9998);
-  const vec2 c3 = vec2(-0.7547,  0.6561);
-  const vec2 c4 = vec2(-0.9744, -0.2250);
-  const vec2 c5 = vec2(-0.4848, -0.8746);
-  const vec2 c6 = vec2( 0.7314, -0.6820);
+  // Layer 2: Organic cross-chop capillary ripples (skipped on distant horizon pixels).
+  if (detailFade > 0.32) {
+    vec2 qc = p + waterDomainWarp(p * 1.35 + vec2(17.3, -9.1), t * 1.25, 1.85);
+    const vec2 c1 = vec2( 0.7986,  0.6018);
+    const vec2 c2 = vec2( 0.0175,  0.9998);
+    const vec2 c3 = vec2(-0.7547,  0.6561);
+    const vec2 c4 = vec2(-0.4848, -0.8746);
 
-  float cp1 = dot(qc, c1) * 0.71 * s - t * 2.17 + 0.8;
-  float cp2 = dot(qc, c2) * 0.97 * s + t * 2.53 + 2.7;
-  float cp3 = dot(qc, c3) * 1.31 * s - t * 2.89 + 1.5;
-  float cp4 = dot(qc, c4) * 1.73 * s + t * 2.39 + 4.9;
-  float cp5 = dot(qc, c5) * 2.27 * s - t * 3.19 + 3.3;
-  float cp6 = dot(qc, c6) * 2.89 * s + t * 3.47 + 5.7;
+    float cp1 = dot(qc, c1) * 0.71 * s - t * 2.17 + 0.8;
+    float cp2 = dot(qc, c2) * 0.97 * s + t * 2.53 + 2.7;
+    float cp3 = dot(qc, c3) * 1.31 * s - t * 2.89 + 1.5;
+    float cp4 = dot(qc, c4) * 2.27 * s - t * 3.19 + 3.3;
 
-  float r1 = cos(cp1) * 0.068 * 0.71;
-  float r2 = cos(cp2) * 0.056 * 0.97;
-  float r3 = cos(cp3) * 0.044 * 1.31;
-  float r4 = cos(cp4) * 0.036 * 1.73;
-  float r5 = cos(cp5) * 0.028 * 2.27;
-  float r6 = cos(cp6) * 0.022 * 2.89;
-
-  vec2 cgrad = c1 * r1 + c2 * r2 + c3 * r3 + c4 * r4 + c5 * r5 + c6 * r6;
-  grad += cgrad * detailFade;
+    vec2 cgrad = c1 * (cos(cp1) * 0.082 * 0.71)
+               + c2 * (cos(cp2) * 0.068 * 0.97)
+               + c3 * (cos(cp3) * 0.052 * 1.31)
+               + c4 * (cos(cp4) * 0.036 * 2.27);
+    grad += cgrad * detailFade;
+  }
 
   return normalize(vec3(-grad.x, 1.0, -grad.y));
 }

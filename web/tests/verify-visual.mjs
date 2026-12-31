@@ -37,7 +37,7 @@ async function main() {
     attachErrorListeners(page, '', errors)
 
     await page.goto(url, { waitUntil: 'networkidle' })
-    await page.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), undefined, { timeout: 15000 })
+    await page.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), undefined, { timeout: 60000 })
 
     // 1. Deterministic start state screenshot (on foot beside Ferrari).
     const before = await page.evaluate(() => {

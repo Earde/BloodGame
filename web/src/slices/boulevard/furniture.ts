@@ -37,7 +37,7 @@ export async function createBoulevardFurniture(
   ctx: SliceContext,
   gltfLoader: GLTFLoader,
 ): Promise<BoulevardFurnitureHandle> {
-  const { scene, setupMaterial, maxAniso } = ctx
+  const { scene, camera, setupMaterial, maxAniso } = ctx
   const [pavGltf, pavLod1Gltf, benchGltf, bollardGltf] = await Promise.all([
     gltfLoader.loadAsync('./assets/deco_pavilion.glb'),
     gltfLoader.loadAsync('./assets/deco_pavilion_lod1.glb'),
@@ -114,29 +114,38 @@ export async function createBoulevardFurniture(
   pavLanternLitPool.setColorAt(0, tmpColor)
   pavLanternLitLod1Pool.setColorAt(0, tmpColor)
 
-  let pavCount = 0, pavLitCount = 0, pavOffCount = 0, benchCount = 0, bollardCount = 0, allowGroundPools = true, currentNightFade = 1.0, useLod1 = false
+  let pavHi = 0, pavLo = 0, pavLitHi = 0, pavLitLo = 0, pavOffHi = 0, pavOffLo = 0
+  let benchCount = 0, bollardCount = 0, currentNightFade = 1.0, lodDistSq = 55 * 55
+  const isFar = (x: number, z: number) => {
+    const dx = x - camera.position.x, dz = z - camera.position.z
+    return dx * dx + dz * dz > lodDistSq
+  }
+  for (const p of [...benchPools, ...bollardPools]) p.setColorAt(0, tmpColor)
 
   const handlePavilion: InstanceHandler = (buf, o) => {
-    if (pavCount >= CAP_PAVILION) return
+    const lx = buf[o + 1], ly = buf[o + 2], lz = buf[o + 3], far = isFar(lx, lz)
+    const idx = far ? pavLo : pavHi
+    if (idx >= CAP_PAVILION) return
     composeInstanceMatrix(buf, o, tmpPos, tmpEuler, tmpQuat, tmpScale, tmpMat)
     const isLit = (Math.round(buf[o + 13]) & FLAG_EMISSIVE) !== 0
-    const bodies = useLod1 ? pavBodyLod1Pools : pavBodyPools
-    for (let i = 0; i < bodies.length; i++) bodies[i].setMatrixAt(pavCount, tmpMat)
+    const bodies = far ? pavBodyLod1Pools : pavBodyPools
+    for (let i = 0; i < bodies.length; i++) bodies[i].setMatrixAt(idx, tmpMat)
+    const litIdx = pavLitHi + pavLitLo
     if (isLit && currentNightFade > 0.01) {
       lanternOnColor.setRGB(3.6 * currentNightFade, 2.2 * currentNightFade, 1.05 * currentNightFade)
-      const litP = useLod1 ? pavLanternLitLod1Pool : pavLanternLitPool
-      litP.setMatrixAt(pavLitCount, tmpMat); litP.setColorAt(pavLitCount, lanternOnColor)
-      if (pavLitCount < 3) {
-        const lx = buf[o + 1], ly = buf[o + 2], lz = buf[o + 3]
-        const src = pavLightSources[pavLitCount]
+      if (far) { pavLanternLitLod1Pool.setMatrixAt(pavLitLo, tmpMat); pavLanternLitLod1Pool.setColorAt(pavLitLo++, lanternOnColor) }
+      else { pavLanternLitPool.setMatrixAt(pavLitHi, tmpMat); pavLanternLitPool.setColorAt(pavLitHi++, lanternOnColor) }
+      if (litIdx < 3) {
+        const src = pavLightSources[litIdx]
         src.x = lx; src.y = ly + PAV_LIGHT_Y; src.z = lz; src.intensity = PAV_LIGHT_INTENSITY * currentNightFade
-        if (allowGroundPools) pavGroundPools.setLightPool(pavLitCount, lx, 0.145, lz, PAV_POOL_RADIUS, PAV_LIGHT_HEX, PAV_POOL_INTENSITY * currentNightFade)
+        pavGroundPools.setLightPool(litIdx, lx, 0.145, lz, PAV_POOL_RADIUS, PAV_LIGHT_HEX, PAV_POOL_INTENSITY * currentNightFade)
       }
-      pavLitCount++
+    } else if (far) {
+      pavLanternOffLod1Pool.setMatrixAt(pavOffLo++, tmpMat)
     } else {
-      ;(useLod1 ? pavLanternOffLod1Pool : pavLanternOffPool).setMatrixAt(pavOffCount++, tmpMat)
+      pavLanternOffPool.setMatrixAt(pavOffHi++, tmpMat)
     }
-    pavCount++
+    if (far) pavLo++; else pavHi++
   }
 
   const handleBench: InstanceHandler = (buf, o) => {
@@ -169,34 +178,32 @@ export async function createBoulevardFurniture(
     ],
     trackedTextures,
     activeLightSources: pavLightSources,
-    activeLightCount: () => Math.min(pavLitCount, 3),
+    activeLightCount: () => Math.min(pavLitHi + pavLitLo, 3),
     beginFrame(nightFade: number) {
       currentNightFade = Math.max(0, Math.min(1, nightFade))
-      pavCount = 0; pavLitCount = 0; pavOffCount = 0; benchCount = 0; bollardCount = 0
+      pavHi = 0; pavLo = 0; pavLitHi = 0; pavLitLo = 0; pavOffHi = 0; pavOffLo = 0; benchCount = 0; bollardCount = 0
       for (let i = 0; i < 3; i++) pavLightSources[i].intensity = 0
     },
     endFrame() {
-      for (let i = 0; i < pavBodyPools.length; i++) pavBodyPools[i].count = useLod1 ? 0 : pavCount
-      for (let i = 0; i < pavBodyLod1Pools.length; i++) pavBodyLod1Pools[i].count = useLod1 ? pavCount : 0
-      pavLanternOffPool.count = useLod1 ? 0 : pavOffCount
-      pavLanternLitPool.count = useLod1 ? 0 : pavLitCount
-      pavLanternOffLod1Pool.count = useLod1 ? pavOffCount : 0
-      pavLanternLitLod1Pool.count = useLod1 ? pavLitCount : 0
+      for (let i = 0; i < pavBodyPools.length; i++) pavBodyPools[i].count = pavHi
+      for (let i = 0; i < pavBodyLod1Pools.length; i++) pavBodyLod1Pools[i].count = pavLo
+      pavLanternOffPool.count = pavOffHi
+      pavLanternLitPool.count = pavLitHi
+      pavLanternOffLod1Pool.count = pavOffLo
+      pavLanternLitLod1Pool.count = pavLitLo
       for (let i = 0; i < benchPools.length; i++) benchPools[i].count = benchCount
       for (let i = 0; i < bollardPools.length; i++) bollardPools[i].count = bollardCount
-      pavGroundPools.setCount(allowGroundPools ? Math.min(pavLitCount, 3) : 0)
+      pavGroundPools.setCount(Math.min(pavLitHi + pavLitLo, 3))
       flushMeshPools(allPools)
     },
     applyQuality(tier) {
-      useLod1 = tier === 'low'
-      const hasShadows = tier !== 'low'
+      lodDistSq = tier === 'medium' ? 185 * 185 : 220 * 220
       for (let i = 0; i < pavBodyPools.length; i++) {
         pavBodyPools[i].castShadow = tier === 'high'
-        pavBodyPools[i].receiveShadow = hasShadows
+        pavBodyPools[i].receiveShadow = true
       }
-      setPoolsShadow(benchPools, tier === 'high', hasShadows)
-      setPoolsShadow(bollardPools, false, hasShadows)
-      allowGroundPools = hasShadows
+      setPoolsShadow(benchPools, tier === 'high', true)
+      setPoolsShadow(bollardPools, false, true)
     },
     dispose() {
       const disposedGeos = new Set<THREE.BufferGeometry>()

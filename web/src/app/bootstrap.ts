@@ -51,8 +51,9 @@ export async function bootstrap(): Promise<void> {
     const canvas = document.getElementById('scene') as HTMLCanvasElement | null
     if (!canvas) throw new Error('Missing #scene canvas element')
 
+    const preserveBuffer = typeof navigator !== 'undefined' && Boolean(navigator.webdriver)
     // antialias: false because SMAAEffect handles anti-aliasing in renderer-core composer.
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true })
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: preserveBuffer })
     renderer.info.autoReset = false
     renderer.outputColorSpace = THREE.SRGBColorSpace
     renderer.toneMapping = THREE.AgXToneMapping

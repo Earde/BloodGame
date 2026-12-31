@@ -195,7 +195,6 @@ export async function createInteractionsSlice(
   trackedTextures.push(sparks.texture)
 
   let currentTick = 0
-  let isLowQuality = false
   let houseVisible = false
   let houseLightOn = false
   let doorVisible = false
@@ -294,11 +293,11 @@ export async function createInteractionsSlice(
       if (doorIsOpen) {
         interiorLightSrc.x = _lampWorld.x; interiorLightSrc.y = _lampWorld.y; interiorLightSrc.z = _lampWorld.z
         interiorLightSrc.distance = LAMP_POINT_DISTANCE_OPEN
-        interiorLightSrc.intensity = lightActive && !isLowQuality ? LAMP_POINT_INTENSITY_OPEN : 0
+        interiorLightSrc.intensity = lightActive ? LAMP_POINT_INTENSITY_OPEN : 0
       } else {
         interiorLightSrc.x = stashHouseGroup.position.x - 0.15; interiorLightSrc.y = _lampWorld.y; interiorLightSrc.z = stashHouseGroup.position.z
         interiorLightSrc.distance = LAMP_POINT_DISTANCE_CLOSED
-        interiorLightSrc.intensity = lightActive && !isLowQuality ? LAMP_POINT_INTENSITY_CLOSED : 0
+        interiorLightSrc.intensity = lightActive ? LAMP_POINT_INTENSITY_CLOSED : 0
       }
       lightManager.update(lightFocusPos, lightSources)
       if (lightActive) {
@@ -314,8 +313,7 @@ export async function createInteractionsSlice(
       sparks.endFrame()
     },
     applyQuality(tier: QualityTier) {
-      isLowQuality = tier === 'low'
-      lightManager.setMaxActive(tier === 'low' ? 0 : 1)
+      lightManager.setMaxActive(1)
       for (let i = 0; i < shadowMeshes.length; i++) {
         const m = shadowMeshes[i]
         m.castShadow = tier === 'high' || (tier === 'medium' && m.name.startsWith('lockup_walls'))

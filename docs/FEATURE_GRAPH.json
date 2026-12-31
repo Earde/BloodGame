@@ -1,0 +1,246 @@
+{
+  "schema": "6.0",
+  "description": "Durable recursive Feature-Explosion DAG for BloodGame (Loop v6.0). Every approved v6+ node requires 5-Critic scores >= 8.0 AND retrospectiveApplied === true before advancing.",
+  "legacyApprovedIds": [
+    "F01-core-sandbox",
+    "F02-playable-character",
+    "F03-interactions-inventory-breach",
+    "F04-vice-boulevard-living-street",
+    "F05-vice-fuel-station",
+    "F06-vice-skyline-and-traffic"
+  ],
+  "nodes": [
+    {
+      "id": "F01-core-sandbox",
+      "title": "Core Driving Sandbox (Ferrari 458, Day/Night, Drift VFX)",
+      "parentId": null,
+      "kind": "atomic-slice",
+      "archetype": "vehicle",
+      "priority": 0,
+      "status": "approved",
+      "dependsOn": [],
+      "specPath": "docs/features/00-core-sandbox.md",
+      "acceptanceCriteria": ["Deterministic Blood sim + WASM + P2P sync", "Superseded for deep vehicle/VFX overhaul by E01/E02"],
+      "scores": null,
+      "retrospectiveApplied": true
+    },
+    {
+      "id": "F02-playable-character",
+      "title": "Playable Protagonist (On-Foot Locomotion & Vehicle Boarding)",
+      "parentId": null,
+      "kind": "atomic-slice",
+      "archetype": "character-npc",
+      "priority": 0,
+      "status": "approved",
+      "dependsOn": ["F01-core-sandbox"],
+      "specPath": "docs/features/01-playable-character.md",
+      "acceptanceCriteria": ["Skinned GLB protagonist", "Animation realism overhaul tracked in F09"],
+      "scores": null,
+      "retrospectiveApplied": true
+    },
+    {
+      "id": "F03-interactions-inventory-breach",
+      "title": "Weapons Inventory, Lock Breach & Enterable Stash Lockup",
+      "parentId": null,
+      "kind": "atomic-slice",
+      "archetype": "architecture-interior",
+      "priority": 0,
+      "status": "approved",
+      "dependsOn": ["F02-playable-character"],
+      "specPath": "docs/features/02-interactions-inventory-breach.md",
+      "acceptanceCriteria": ["Inventory + lock breach + enterable interior", "Layered combat VFX tracked in F10"],
+      "scores": null,
+      "retrospectiveApplied": true
+    },
+    {
+      "id": "F04-vice-boulevard-living-street",
+      "title": "Vice Boulevard Destructible Streetlamps, Hydrants & Furniture",
+      "parentId": null,
+      "kind": "atomic-slice",
+      "archetype": "world-prop-env",
+      "priority": 0,
+      "status": "approved",
+      "dependsOn": ["F03-interactions-inventory-breach"],
+      "specPath": "docs/features/03-vice-boulevard-living-street.md",
+      "acceptanceCriteria": ["Destructible/repairable props + WorldClock lamps", "Organic foliage overhaul tracked in F07"],
+      "scores": null,
+      "retrospectiveApplied": true
+    },
+    {
+      "id": "F05-vice-fuel-station",
+      "title": "Vice Fuel Station (Enterable Store, Explosive Pumps, Cash Register)",
+      "parentId": null,
+      "kind": "atomic-slice",
+      "archetype": "architecture-interior",
+      "priority": 0,
+      "status": "approved",
+      "dependsOn": ["F04-vice-boulevard-living-street"],
+      "specPath": "docs/features/04-vice-fuel-station.md",
+      "acceptanceCriteria": ["Enterable store + pumps + robbery lifecycle"],
+      "scores": null,
+      "retrospectiveApplied": true
+    },
+    {
+      "id": "F06-vice-skyline-and-traffic",
+      "title": "Vice Skyline Art Deco Strip, ATM & AI Traffic Cruisers",
+      "parentId": null,
+      "kind": "atomic-slice",
+      "archetype": "vehicle",
+      "priority": 0,
+      "status": "approved",
+      "dependsOn": ["F05-vice-fuel-station"],
+      "specPath": "docs/features/05-vice-skyline-and-traffic.md",
+      "acceptanceCriteria": ["Hotels, towers, billboards, ATM, traffic", "Architectural variety overhaul tracked in F08"],
+      "scores": null,
+      "retrospectiveApplied": true
+    },
+    {
+      "id": "E01-visual-realism-overhaul",
+      "title": "Visual Realism, Organic Foliage, Architectural Variety, Mocap Anim & Layered VFX Overhaul",
+      "parentId": null,
+      "kind": "epic",
+      "archetype": "world-prop-env",
+      "priority": 1,
+      "status": "expanded",
+      "dependsOn": ["F06-vice-skyline-and-traffic"],
+      "specPath": null,
+      "acceptanceCriteria": [
+        "Zero Canvas-2D cross-card bushes or dodecahedron rocks",
+        "At least 3 distinct enterable architectural silhouette variants per district",
+        "Weight-shifted locomotion, foot-plant grounding, upper-body aim/recoil, and smooth car door transitions",
+        "Layered combat and vehicle VFX with brass, tracers, sparks, decals, light pulses, and volumetric smoke",
+        "Stable 60+ FPS on medium and high presets"
+      ],
+      "scores": null,
+      "retrospectiveApplied": false
+    },
+    {
+      "id": "F07-organic-foliage-and-terrain-props",
+      "title": "Organic CC0 3D Coastal Shrubs, Ferns, Hedgerows & Sculpted Limestone Boulders",
+      "parentId": "E01-visual-realism-overhaul",
+      "kind": "atomic-slice",
+      "archetype": "world-prop-env",
+      "priority": 1,
+      "status": "ready",
+      "dependsOn": ["F06-vice-skyline-and-traffic"],
+      "specPath": null,
+      "acceptanceCriteria": [
+        "Replace 4-quad Canvas-2D buildDuneShrubGeo() and dodecahedron buildLimestoneOutcropGeo() in web/src/slices/sandbox/backdrop.ts",
+        "Ship >= 3 sculpted CC0/Blender 3D shrub/fern/rock variants with dome normals, COLOR_0 AO, hard ARM occlusion, and *_lod1.glb",
+        "Reactive foliage wind sway plus bullet/vehicle rustle and break/regrow state in Blood",
+        "All 5 Loop v6.0 Critics >= 8.0 with zero Canvas-card or low-poly rock defects",
+        "Sustains medium/high draw, tri, and VRAM budgets with distance LOD1"
+      ],
+      "scores": null,
+      "retrospectiveApplied": false
+    },
+    {
+      "id": "F08-modular-architectural-variety",
+      "title": "Modular Coastal Architectural Variety (>= 3 Distinct Enterable Building Archetypes)",
+      "parentId": "E01-visual-realism-overhaul",
+      "kind": "feature",
+      "archetype": "architecture-interior",
+      "priority": 2,
+      "status": "unexpanded",
+      "dependsOn": ["F07-organic-foliage-and-terrain-props"],
+      "specPath": null,
+      "acceptanceCriteria": [
+        "Expand via Stage 0 into >= 3 distinct enterable Art Deco, coastal commercial, and residential variants (zero cloned boxy silhouettes)",
+        "Chamfered rounded edges, balconies, awnings, rooftop HVAC/water towers, weathered trim, real storefronts, and destructible signage",
+        "Separate tintable stucco from untinted trim with recessed parallax/reflective glazing",
+        "All 5 Loop v6.0 Critics >= 8.0"
+      ],
+      "scores": null,
+      "retrospectiveApplied": false
+    },
+    {
+      "id": "F09-mocap-character-animation-overhaul",
+      "title": "Weight-Shifted Mocap Character Animation, Foot Grounding & Layered Aim/Vehicle Transitions",
+      "parentId": "E01-visual-realism-overhaul",
+      "kind": "feature",
+      "archetype": "character-npc",
+      "priority": 3,
+      "status": "unexpanded",
+      "dependsOn": ["F07-organic-foliage-and-terrain-props"],
+      "specPath": null,
+      "acceptanceCriteria": [
+        "Expand via Stage 0 into locomotion blend tree (walk/jog/sprint/strafe/turn-in-place), foot-IK grounding, and secondary motion",
+        "Upper-body aim/recoil layer for pistol, rifle, and melee crowbar swing with hitstop",
+        "Smooth hinged car door-open, enter, seated steering, and exit animations",
+        "8-frame motion filmstrip passes Critic 2 (Animation/VFX/Feel) >= 8.0"
+      ],
+      "scores": null,
+      "retrospectiveApplied": false
+    },
+    {
+      "id": "F10-layered-combat-and-vehicle-vfx",
+      "title": "Layered Combat, Impact, Drift Smoke & Vehicle Damage/Explosion VFX Overhaul",
+      "parentId": "E01-visual-realism-overhaul",
+      "kind": "feature",
+      "archetype": "weapon-combat",
+      "priority": 4,
+      "status": "unexpanded",
+      "dependsOn": ["F09-mocap-character-animation-overhaul"],
+      "specPath": null,
+      "acceptanceCriteria": [
+        "Expand via Stage 0 into multi-layer muzzle flash + dynamic light pulse + ejecting brass + smoke wisps + tracers",
+        "Material-aware bullet impacts (sparks on metal, dust/chips on concrete, shards on glass, decals)",
+        "Volumetric noise-eroded multi-stage tire drift smoke, engine steam/smoke/fire, and crisp debris explosions",
+        "Passes Critic 2 (Animation/VFX/Feel) >= 8.0 within 60 FPS budgets"
+      ],
+      "scores": null,
+      "retrospectiveApplied": false
+    },
+    {
+      "id": "E02-deep-vehicle-systems",
+      "title": "Deep Autonomous Vehicle Ecosystem (Lights, Doors, Physics, 4-Tier Damage, Multiple Archetypes)",
+      "parentId": null,
+      "kind": "epic",
+      "archetype": "vehicle",
+      "priority": 2,
+      "status": "unexpanded",
+      "dependsOn": ["E01-visual-realism-overhaul"],
+      "specPath": null,
+      "acceptanceCriteria": [
+        "Expand via Stage 0 into lighting (low/high beams, brake, turn signals, hazards), hinged doors/hood/trunk, suspension/weight-transfer/drift physics, 4-tier progressive mechanical+visual damage and repair, interior steering/gauges/horn/radio, and multiple vehicle archetypes (coupe, muscle, SUV, motorbike, helicopter, boat)",
+        "Every sub-feature passes all 5 Loop v6.0 Critics >= 8.0"
+      ],
+      "scores": null,
+      "retrospectiveApplied": false
+    },
+    {
+      "id": "E03-no-limits-sandbox-world",
+      "title": "No-Limits Open World (Enterable/Destructible World, AI Citizens/Police, Heists, Physics Sandbox, Air/Sea/Land)",
+      "parentId": null,
+      "kind": "epic",
+      "archetype": "gameplay-system-ui-audio",
+      "priority": 3,
+      "status": "unexpanded",
+      "dependsOn": ["E02-deep-vehicle-systems"],
+      "specPath": null,
+      "acceptanceCriteria": [
+        "Expand via Stage 0 into unbounded GTA-6+ open-world systems: destructible environments, unique AI citizens with schedules/reactions, escalated police/military response, dynamic shops/heists/properties, physics prop grab/throw/build, and full air/sea/land traversal",
+        "Zero unexpanded stub dependencies; every atomic slice passes all 5 Critics >= 8.0"
+      ],
+      "scores": null,
+      "retrospectiveApplied": false
+    },
+    {
+      "id": "E04-p2p-100-player-cell-sharding",
+      "title": "100-Player Zero-Cost P2P Spatial Cell Sharding, AOI Deltas & Seamless Host Migration",
+      "parentId": null,
+      "kind": "epic",
+      "archetype": "gameplay-system-ui-audio",
+      "priority": 4,
+      "status": "unexpanded",
+      "dependsOn": ["E02-deep-vehicle-systems"],
+      "specPath": null,
+      "acceptanceCriteria": [
+        "Implement docs/P2P_100_ARCHITECTURE.md: 128m x 128m cell authority, lowest-peerId election via free Cloudflare DO signaling, bounded 8-16 DataChannels per peer, 3-ring AOI quantized binary delta snapshots, O(log N) gossip map blips, and zero-downtime snapshot migration",
+        "Automated multi-peer simulation test proves 100-peer bandwidth & convergence budgets with $0 server game traffic"
+      ],
+      "scores": null,
+      "retrospectiveApplied": false
+    }
+  ]
+}

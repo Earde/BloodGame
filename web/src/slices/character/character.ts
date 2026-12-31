@@ -395,15 +395,14 @@ export async function createCharacterSlice(
       }
       contactShadowPool.setCount(shadowCount)
     },
-    applyQuality(tier: QualityTier) {
-      const cast = tier !== 'low'
+    applyQuality(_tier: QualityTier) {
       for (const rig of pool.slots) {
         for (const [name, mesh] of rig.meshesByName.entries()) {
-          mesh.castShadow = cast && (name === 'char_body' || name === 'char_jacket')
+          mesh.castShadow = name === 'char_body' || name === 'char_jacket'
         }
       }
       for (let i = 0; i < weaponShadowMeshes.length; i++) {
-        weaponShadowMeshes[i].castShadow = cast
+        weaponShadowMeshes[i].castShadow = true
       }
     },
     dispose() {

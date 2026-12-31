@@ -7,28 +7,20 @@
     "maxYawErrorRad": 0.08
   },
   "presets": {
-    "low": {
-      "maxDrawCalls": 120,
-      "maxTriangles": 300000,
-      "maxTextureVramMB": 256,
-      "dprCap": 1.0,
-      "shadowMapSize": 0,
-      "postProcessing": false
-    },
     "medium": {
-      "maxDrawCalls": 200,
-      "maxTriangles": 750000,
-      "maxTextureVramMB": 384,
-      "dprCap": 1.5,
+      "maxDrawCalls": 195,
+      "maxTriangles": 650000,
+      "maxTextureVramMB": 360,
+      "dprCap": 1.15,
       "shadowMapSize": 1024,
       "postProcessing": true
     },
     "high": {
-      "maxDrawCalls": 280,
-      "maxTriangles": 1500000,
-      "maxTextureVramMB": 512,
-      "dprCap": 2.0,
-      "shadowMapSize": 2048,
+      "maxDrawCalls": 240,
+      "maxTriangles": 900000,
+      "maxTextureVramMB": 448,
+      "dprCap": 1.5,
+      "shadowMapSize": 1536,
       "postProcessing": true
     }
   }

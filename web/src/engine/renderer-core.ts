@@ -26,7 +26,7 @@ import {
   ValueModeEffect,
 } from './shader-utils'
 
-export type QualityTier = 'low' | 'medium' | 'high'
+export type QualityTier = 'medium' | 'high'
 export type { RenderMode }
 
 export const DEFAULT_BLOOM_THRESHOLD = 2.10
@@ -56,7 +56,7 @@ interface N8AOConfiguration {
 }
 
 interface N8AOPostPassHandle {
-  enabled: boolean; configuration: N8AOConfiguration
+  enabled: boolean; autoDetectTransparency: boolean; configuration: N8AOConfiguration
   setSize: (width: number, height: number) => void
   writeTargetInternal?: THREE.WebGLRenderTarget; readTargetInternal?: THREE.WebGLRenderTarget
   outputTargetInternal?: THREE.WebGLRenderTarget; accumulationRenderTarget?: THREE.WebGLRenderTarget
@@ -86,30 +86,24 @@ function patchCsmLastActiveCascade(): void {
 export function createRenderPipeline(options: RenderPipelineOptions): RenderPipelineHandle {
   const { renderer, scene, camera } = options
   const initialSunTowardSky = (options.initialSunDir?.clone() ?? new THREE.Vector3(0.65, 0.34, -0.68)).normalize()
-  const csmCascades = 3
+  const csmCascades = 2
   let activeTier: QualityTier = 'high'
 
   renderer.toneMapping = THREE.AgXToneMapping
 
   const csm = new CSM({
-    maxFar: 160, cascades: csmCascades, mode: 'custom',
+    maxFar: 135, cascades: csmCascades, mode: 'custom',
     customSplitsCallback: (_c: number, _n: number, _f: number, breaks: number[]) => {
-      if (activeTier === 'medium') breaks.push(0.24, 1.0, 1.0)
-      else breaks.push(0.14, 0.44, 1.0)
+      if (activeTier === 'medium') breaks.push(0.24, 1.0)
+      else breaks.push(0.22, 1.0)
     },
-    parent: scene, shadowMapSize: 2048, shadowBias: -0.00018,
+    parent: scene, shadowMapSize: 1536, shadowBias: -0.00018,
     lightDirection: initialSunTowardSky.clone().negate(),
     lightIntensity: 3.0, lightNear: 1, lightFar: 260, lightMargin: 80, camera,
   })
   csm.fade = true
   patchCsmLastActiveCascade()
   for (const light of csm.lights) light.shadow.normalBias = 0.012
-
-  const lowSunLight = new THREE.DirectionalLight(0xffffff, 3.0)
-  lowSunLight.castShadow = false
-  lowSunLight.visible = false
-  lowSunLight.position.copy(initialSunTowardSky).multiplyScalar(80)
-  scene.add(lowSunLight)
 
   const csmMaterials = new Set<THREE.Material>()
   const setupMaterial = (mat: THREE.Material): void => {
@@ -144,10 +138,13 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
 
   const renderPass = new RenderPass(scene, camera)
   const n8aoPass = new N8AOPostPass(scene, camera, initW, initH) as unknown as N8AOPostPassHandle
+  // N8AO's Proxy setter only clears autoDetectTransparency when oldProp !== value (false -> false is a no-op),
+  // otherwise render() auto-flips transparencyAware = true and runs 2 extra full-res HalfFloat passes every frame!
+  n8aoPass.autoDetectTransparency = false
   const aoCfg = n8aoPass.configuration
-  aoCfg.halfRes = true; aoCfg.aoSamples = 16; aoCfg.denoiseSamples = 8
+  aoCfg.halfRes = true; aoCfg.aoSamples = 10; aoCfg.denoiseSamples = 4
   aoCfg.aoRadius = 1.85; aoCfg.intensity = 2.95; aoCfg.distanceFalloff = 0.64
-  aoCfg.gammaCorrection = false; aoCfg.transparencyAware = true
+  aoCfg.gammaCorrection = false; aoCfg.transparencyAware = false
   aoCfg.colorMultiply = true; aoCfg.renderMode = 0
   setN8aoSrgbColor(aoCfg, 0x14 / 255, 0x22 / 255, 0x44 / 255)
 
@@ -185,7 +182,7 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
   let currentNightMix = 0.0
   let viewportW = initW
   let viewportH = initH
-  let activeShadowMapSize = 2048
+  let activeShadowMapSize = 1536
   let lastCameraFov = camera.fov
   const tmpSunDir = new THREE.Vector3()
 
@@ -197,16 +194,15 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
   }
 
   const syncPostFxForMode = (mode: RenderMode): void => {
-    const useComposer = activeTier !== 'low'
     const isDataAov = mode === 'roughness' || mode === 'normal' || mode === 'albedo'
     const isAo = mode === 'ao'
     const isBeauty = mode === 'beauty'
     const isValue = mode === 'value'
 
-    n8aoPass.enabled = useComposer && !isDataAov
-    gradePass.enabled = useComposer && !isDataAov && !isAo
-    smaaPass.enabled = useComposer && !isDataAov && !isAo
-    valuePass.enabled = useComposer && isValue
+    n8aoPass.enabled = !isDataAov
+    gradePass.enabled = !isDataAov && !isAo
+    smaaPass.enabled = !isDataAov && !isAo
+    valuePass.enabled = isValue
 
     if (isAo) {
       aoCfg.renderMode = 1
@@ -254,8 +250,7 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
     syncPostFxForMode(mode)
   }
 
-  const getActiveCascades = (tier: QualityTier): number =>
-    tier === 'high' ? csmCascades : tier === 'medium' ? 2 : 0
+  const getActiveCascades = (_tier: QualityTier): number => csmCascades
 
   const updateSunDirection = (
     dir: THREE.Vector3,
@@ -264,20 +259,14 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
   ): void => {
     tmpSunDir.copy(dir).normalize()
     csm.lightDirection.copy(tmpSunDir).negate()
-    lowSunLight.position.copy(tmpSunDir).multiplyScalar(80)
 
-    const activeCascades = getActiveCascades(activeTier)
     for (let i = 0; i < csm.lights.length; i++) {
       const light = csm.lights[i]
-      const lightEnabled = i < activeCascades
       if (color !== undefined) light.color.set(color)
       if (intensity !== undefined) light.intensity = intensity
-      light.visible = lightEnabled
-      light.castShadow = lightEnabled
+      light.visible = true
+      light.castShadow = true
     }
-    if (color !== undefined) lowSunLight.color.set(color)
-    if (intensity !== undefined) lowSunLight.intensity = intensity
-    lowSunLight.visible = activeTier === 'low'
   }
 
   const setNightMix = (mix01: number): void => {
@@ -312,49 +301,36 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
 
   const applyQuality = (tier: QualityTier): void => {
     activeTier = tier
-    const dprCap = tier === 'low' ? 1.0 : tier === 'medium' ? 1.5 : 2.0
+    const dprCap = tier === 'medium' ? 1.15 : 1.5
     const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
     renderer.setPixelRatio(Math.min(rawDpr, dprCap))
 
-    const useComposer = tier !== 'low'
-    const activeCascades = getActiveCascades(tier)
-    renderer.shadowMap.enabled = useComposer
-    lowSunLight.visible = !useComposer
-
-    const targetMapSize = tier === 'high' ? 2048 : 1024
-    activeShadowMapSize = useComposer ? targetMapSize : 0
-    csm.maxFar = tier === 'high' ? 160 : 120
+    renderer.shadowMap.enabled = true
+    const targetMapSize = tier === 'high' ? 1536 : 1024
+    activeShadowMapSize = targetMapSize
+    csm.maxFar = tier === 'high' ? 135 : 110
     csm.shadowMapSize = targetMapSize
 
     for (let i = 0; i < csm.lights.length; i++) {
       const light = csm.lights[i]
-      const lightEnabled = i < activeCascades
-      light.visible = lightEnabled
-      light.castShadow = lightEnabled
-      if (lightEnabled && (light.shadow.mapSize.x !== targetMapSize || light.shadow.mapSize.y !== targetMapSize)) {
+      light.visible = true
+      light.castShadow = true
+      if (light.shadow.mapSize.x !== targetMapSize || light.shadow.mapSize.y !== targetMapSize) {
         light.shadow.mapSize.set(targetMapSize, targetMapSize)
         if (light.shadow.map) {
           light.shadow.map.dispose()
           light.shadow.map = null
         }
-      } else if (!lightEnabled && light.shadow.map) {
-        light.shadow.map.dispose()
-        light.shadow.map = null
       }
     }
 
-    if (useComposer) {
-      aoCfg.aoSamples = tier === 'high' ? 16 : 8
-      aoCfg.denoiseSamples = tier === 'high' ? 8 : 4
-      aoCfg.transparencyAware = tier === 'high'
-      resize(viewportW, viewportH)
-    } else {
-      csm.updateFrustums()
-      lastCameraFov = camera.fov
-    }
+    aoCfg.aoSamples = tier === 'high' ? 10 : 6
+    aoCfg.denoiseSamples = tier === 'high' ? 4 : 3
+    aoCfg.transparencyAware = false
+    resize(viewportW, viewportH)
     syncPostFxForMode(activeMode)
-    renderer.shadowMap.type = tier === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap
-    renderer.shadowMap.needsUpdate = useComposer
+    renderer.shadowMap.type = THREE.PCFShadowMap
+    renderer.shadowMap.needsUpdate = true
   }
 
   const resize = (width: number, height: number): void => {
@@ -387,15 +363,6 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
       renderer.toneMapping = prevTm
       return
     }
-    if (activeTier === 'low') {
-      const prevAutoClear = renderer.autoClear
-      renderer.autoClear = true
-      renderer.setRenderTarget(null)
-      renderer.clear(true, true, false)
-      renderer.render(scene, camera)
-      renderer.autoClear = prevAutoClear
-      return
-    }
     if (activeMode === 'ao') {
       const hidden: THREE.Object3D[] = []
       scene.traverse((obj) => {
@@ -412,7 +379,6 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
   }
 
   const getExtraVramBytes = (): number => {
-    if (activeTier === 'low') return 0
     const pr = renderer.getPixelRatio()
     const pw = Math.max(1, Math.floor(viewportW * pr))
     const ph = Math.max(1, Math.floor(viewportH * pr))
@@ -430,7 +396,6 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
     lutTex.dispose()
     calibrationRig.dispose()
     scene.remove(calibrationRig.group)
-    scene.remove(lowSunLight)
     csm.remove()
     csm.dispose()
 

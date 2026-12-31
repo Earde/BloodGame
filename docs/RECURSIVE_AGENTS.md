@@ -1,12 +1,13 @@
-# BloodGame — Recursive Multi-Agent Tree Protocol (6-Stage Loop v5.1)
+# BloodGame — Recursive Multi-Agent Tree Protocol (8-Stage Loop v6.0)
 
-> Keep every agent's context sharp and high-signal using a bounded recursive tree (`D0 -> D1 -> D2 -> D3`, **max depth 3; `D4` forbidden**). Zero weakened bars: all official gates stay `>= 8.0`, min dim `>= 7`, `criticalDefects: []`. Companions: [ARCHITECTURE.md](ARCHITECTURE.md) · [CODEBASE_MAP.json](CODEBASE_MAP.json) · [CRITIC_RUBRIC.md](CRITIC_RUBRIC.md) · [bloodgame-feature-loop](../.agents/skills/bloodgame-feature-loop/SKILL.md).
+> Keep every agent's context sharp and high-signal using a bounded recursive tree (`D0 -> D1 -> D2 -> D3`, **max depth 3; `D4` forbidden**). Zero weakened bars: all 5 Critics stay `>= 8.0`, min dim `>= 7`, `criticalDefects: []`. Companions: [ARCHITECTURE.md](ARCHITECTURE.md) · [META_LOOP.md](META_LOOP.md) · [FEATURE_GRAPH.json](FEATURE_GRAPH.json) · [FLOW_RETROSPECTIVE.md](FLOW_RETROSPECTIVE.md) · [CRITIC_RUBRIC.md](CRITIC_RUBRIC.md) · [bloodgame-feature-loop](../.agents/skills/bloodgame-feature-loop/SKILL.md).
 
-## 1. Depth Topology & 6-Stage Applicability Matrix
+## 1. Depth Topology & 8-Stage Applicability Matrix
 
 ```mermaid
 flowchart TD
-    D0["D0 Coordinator (Spec, Root Wiring, Map, verify.ps1)"]
+    D0["D0 Coordinator (Graph Scheduler, Root Wiring, Map, verify.ps1, Stage 7 Retro)"]
+    D0 --> D1X["D1 Recursive Feature Expander (Stage 0)"]
     D0 --> D1P["D1 Art Direction & Sourcing Planner (Stage 1)"]
     D0 --> D1A["D1 Asset Domain Leads -> D2/D3 leaves (Stage 2)"]
     D0 --> D1S["D1 Sim/P2P Lead -> D2/D3 leaves (Stage 3A)"]
@@ -14,7 +15,7 @@ flowchart TD
     D0 --> D1T["D1 Scenario & P2P Lead (Stage 3B)"]
     D0 -.-> C2["Turntable Critic (research, flat, Stage 2)"]
     D0 -.-> C3["Unified LookDev Pre-Critic (research, flat, Stage 3)"]
-    D0 -.-> C5["Quad Critics x4 (research, flat, Stage 5)"]
+    D0 -.-> C5["5-Critic Panel (research, flat, Stage 5)"]
 ```
 
 | Archetype | Stage 1 Spec/Refs/Scout | Stage 2 Assets | Stage 3A Sim/Light Lock | Stage 3B Visual Domains (applicable subset) | Stages 4 / 5 / 6 |
@@ -26,14 +27,15 @@ flowchart TD
 
 | Level | Type | Responsibilities | Must NOT Do |
 | --- | --- | --- | --- |
-| **`D0` Coordinator** | Main | Spec, Reuse Audit, manifest fetch, 1-line root wiring, `map`, `verify.ps1`, spawning `D1` Leads & **flat** Critics. | Author large multi-file slices; skip stages; self-grade; weaken budgets. |
+| **`D0` Coordinator** | Main | `feature-graph.mjs` scheduling, Reuse Audit, manifest fetch, 1-line root wiring, `map`, `verify.ps1`, spawning `D1` Leads & **flat** Critics, Stage 7 Meta-Retrospective. | Author large multi-file slices; skip stages; self-grade; weaken budgets; advance without `retrospectiveApplied: true`. |
+| **`D1` Recursive Feature Expander** | `self` | Stage 0: Decompose `unexpanded` epics/features into deep atomic slices in `docs/FEATURE_GRAPH.json` and **spawn missing prerequisite subtrees** (zero stub dependencies). | Write game code, skip prerequisite decomposition, or create DAG cycles. |
 | **`D1` Art Direction & Sourcing Planner** | `self` | Stage 1: Concept Keyframes (`refs/`), `assets/material-palette.json` slice, Vista Closure, Hero Illumination, Collider-to-GLB table (`>= 0.45 m`), draw plan, and `search_cc0_assets.mjs` CC0 Sourcing Table. | Write game code, `.py` builders, roots, or budget JSONs. |
 | **`D1` Asset Domain Lead** | `self` | Stage 2: One domain; fans out 1 leaf per `.glb` using [ARCHITECTURE.md](ARCHITECTURE.md) §2 helpers, checks `<= 4–6` mat groups/building, verifies leaf self-turntable micro-loops + `verify-assets` (hard ARM occlusion) + 8-tile `verify-turntable`. | Edit roots, sibling domains, or absorb multiple leaf `.glb`s. |
 | **`D1` Sim / P2P Lead** | `self` | Stage 3A: Blood slice, Tier 2 ABI (+ `BASE_TELEMETRY_FLOATS` / `wasm_exports.blood` arrays), `apply_snapshot` particle decay, `net.ts`, `audio.ts`, `*_tests.blood`. | Edit Stage 3B visual slices or roots concurrently. |
 | **`D1` Visual Craft Leads** | `self` | **3A:** Atmosphere/Lighting/Grade locks calibration + clay + `heroShadowBuried: false` + distinct cameras. **3B:** Parallel craft leads (Materials, Env, Arch/Props, Hero, Water/VFX/HUD) against **frozen** lighting/exposure/LUT. | Alter frozen lighting/exposure/LUT in 3B; touch siblings/roots/ABI. |
 | **`D1` Scenario & P2P Lead** | `self` | Stage 3B (BEFORE Pre-Critic): Scenarios (`assertDeltaGreater`, 8-corner `assertBoxInFrame`, 6-frame filmstrip w/ `48px` footer) & 2-phase `verify-p2p.mjs`, plus mandatory `read_file` self-inspection of every captured PNG. | Edit production code or relax assertions. |
 | **`D2` / `D3` Leaves** | `self` | Multi-file group (`D2`) or 1 asset / 1–2 files `<= 250` SLOC (`D3`). `D3` never spawns children. | Touch roots or paths outside `OWNED_PATHS`. |
-| **Flat Critics** | `research` | Stage 2 Turntable Critic, Stage 3 Unified LookDev Pre-Critic (`>= 8.0`), Stage 5 Quad Critics — always flat under `D0`. | Edit files or nest under a `D1` Lead. |
+| **Flat Critics** | `research` | Stage 2 Turntable Critic, Stage 3 Unified LookDev Pre-Critic (`>= 8.0`), Stage 5 **5-Critic Panel** — always flat under `D0`. | Edit files or nest under a `D1` Lead. |
 
 ## 2. Never-Fill-Context Rule (Mandatory Fan-Out Trigger)
 Spawn parallel `TypeName: "self"` children (max depth 3) whenever owning **`>= 2` independent assets**, **`>= 2` independent slices/files**, or **`> ~200` SLOC across distinct concerns**. Keep in-place only for single-file tweaks `< ~150` SLOC, `D0` 1-line root wiring, or read-only checks.

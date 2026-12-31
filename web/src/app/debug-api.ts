@@ -286,7 +286,7 @@ export function installDebugApi(opts: InstallDebugApiOptions): void {
         },
       }
     },
-    sampleCanvasStats: () => sampleCanvasStats(renderer),
+    sampleCanvasStats: () => { renderFrame(); return sampleCanvasStats(renderer) },
     projectWorldPoint(x, y, z) {
       camera.updateMatrixWorld()
       tmpProj.set(x, y, z).project(camera)

@@ -70,7 +70,7 @@ export interface HudHandle {
 }
 
 export function isQualityTier(v: string | null | undefined): v is QualityTier {
-  return v === 'low' || v === 'medium' || v === 'high'
+  return v === 'medium' || v === 'high'
 }
 
 export function createHud(callbacks: HudCallbacks): HudHandle {

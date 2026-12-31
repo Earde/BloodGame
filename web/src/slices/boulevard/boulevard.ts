@@ -125,8 +125,8 @@ export async function createBoulevardSlice(
   }).values())
   disposeGltfGeometriesOnly(palmGltf.scene)
   const palmLod1Pools = extractLod1PoolsSharingMaterials(palmLod1Gltf.scene, CAP_PALM, scene, palmPools, { nameSuffix: '_lod1' })
-  // Non-shadow-casting distant hillside grove sharing palmPools geometry/material (0 extra VRAM, avoids CSM tri bloat).
-  const bgPalmPools = palmPools.map((src) => createMeshPool(src.geometry, Array.isArray(src.material) ? src.material[0] : src.material, BG_PALM_SLOTS.length, { castShadow: false, receiveShadow: true, scene }))
+  // Non-shadow-casting distant hillside grove sharing palmLod1Pools geometry/material (0 extra VRAM, cuts bg tris massively).
+  const bgPalmPools = palmLod1Pools.map((src) => createMeshPool(src.geometry, Array.isArray(src.material) ? src.material[0] : src.material, BG_PALM_SLOTS.length, { castShadow: false, receiveShadow: true, scene }))
 
   let lampPoleMat: THREE.MeshStandardMaterial | null = null
   let lampGlobeOffMat: THREE.MeshStandardMaterial | null = null
@@ -182,8 +182,8 @@ export async function createBoulevardSlice(
   const hydrantPuddles = createHydrantPuddlePool(scene, CAP_HYDRANT, setupMaterial)
   localTrackedTextures.push(hydrantPuddles.texture)
 
-  // ONE shared LocalLightManager across streetlamps + pavilions (med=3, high=7 total).
-  const sharedLightManager = createLocalLightManager(scene, 7)
+  // ONE shared LocalLightManager across streetlamps + pavilions (med=2, high=3 total).
+  const sharedLightManager = createLocalLightManager(scene, 3)
   const lampGroundPools = createGroundLightPool(LAMP_MAX_GROUND_POOLS, scene)
   const sharedLightSources: LocalLightSource[] = Array.from({ length: SHARED_LIGHT_SLOTS }, () => ({
     x: 0, y: 0, z: 0, color: LAMP_LIGHT_HEX, intensity: 0, distance: LAMP_LIGHT_DISTANCE, decay: LAMP_LIGHT_DECAY,
@@ -235,9 +235,15 @@ export async function createBoulevardSlice(
     bgPalmPools[p].count = 14
   }
 
-  let swCount = 0, seawallCount = 0, palmCount = 0, lampCount = 0, lampLitCount = 0, lampOffCount = 0
-  let hydrantCount = 0, hydrantBonnetCount = 0, puddleCount = 0, sprayCount = 0
-  let activeLightCount = 0, activeGroundPoolCount = 0, allowGroundPools = true, currentNightFade = 1.0, useLod1 = false
+  let swCount = 0, seawallCount = 0, palmHiCount = 0, palmLoCount = 0
+  let lampHiCount = 0, lampLoCount = 0, lampLitHi = 0, lampLitLo = 0, lampOffHi = 0, lampOffLo = 0
+  let hydrantHi = 0, hydrantLo = 0, hydrantBonnetHi = 0, hydrantBonnetLo = 0, puddleCount = 0, sprayCount = 0
+  let activeLightCount = 0, activeGroundPoolCount = 0, currentNightFade = 1.0, lodDistSq = 55 * 55
+  const isFar = (x: number, z: number) => {
+    const dx = x - camera.position.x, dz = z - camera.position.z
+    return dx * dx + dz * dz > lodDistSq
+  }
+  for (const p of [...palmPools, ...palmLod1Pools, ...hydrantPools, ...hydrantLod1Pools]) p.setColorAt(0, tmpColor)
 
   const handleSidewalk: InstanceHandler = (buf, o) => {
     if (swCount >= CAP_SIDEWALK) return
@@ -253,54 +259,61 @@ export async function createBoulevardSlice(
   }
 
   const handlePalm: InstanceHandler = (buf, o) => {
-    if (palmCount >= CAP_PALM) return
+    const far = isFar(buf[o + 1], buf[o + 3])
+    const idx = far ? palmLoCount : palmHiCount
+    if (idx >= CAP_PALM) return
     composeInstanceMatrix(buf, o, tmpPos, tmpEuler, tmpQuat, tmpScale, tmpMat)
     tmpColor.setRGB(buf[o + 10], buf[o + 11], buf[o + 12], THREE.SRGBColorSpace)
-    const dst = useLod1 ? palmLod1Pools : palmPools
-    for (let i = 0; i < dst.length; i++) { dst[i].setMatrixAt(palmCount, tmpMat); dst[i].setColorAt(palmCount, tmpColor) }
-    palmCount++
+    const dst = far ? palmLod1Pools : palmPools
+    for (let i = 0; i < dst.length; i++) { dst[i].setMatrixAt(idx, tmpMat); dst[i].setColorAt(idx, tmpColor) }
+    if (far) palmLoCount++; else palmHiCount++
   }
 
   const handleLamp: InstanceHandler = (buf, o) => {
-    if (lampCount >= CAP_LAMP) return
+    const lx = buf[o + 1], ly = buf[o + 2], lz = buf[o + 3], far = isFar(lx, lz)
+    const idx = far ? lampLoCount : lampHiCount
+    if (idx >= CAP_LAMP) return
     composeInstanceMatrix(buf, o, tmpPos, tmpEuler, tmpQuat, tmpScale, tmpMat)
     const isLit = (Math.round(buf[o + 13]) & FLAG_EMISSIVE) !== 0
-    ;(useLod1 ? lampPoleLod1Pool : lampPolePool).setMatrixAt(lampCount, tmpMat)
+    ;(far ? lampPoleLod1Pool : lampPolePool).setMatrixAt(idx, tmpMat)
     if (isLit && currentNightFade > 0.01) {
       globeColorOn.setRGB(3.6 * currentNightFade, 2.2 * currentNightFade, 1.05 * currentNightFade)
-      const gLit = useLod1 ? lampGlobeLitLod1Pool : lampGlobeLitPool
-      gLit.setMatrixAt(lampLitCount, tmpMat); gLit.setColorAt(lampLitCount, globeColorOn)
-      lampLitCount++
-      const lx = buf[o + 1], ly = buf[o + 2], lz = buf[o + 3]
+      if (far) { lampGlobeLitLod1Pool.setMatrixAt(lampLitLo, tmpMat); lampGlobeLitLod1Pool.setColorAt(lampLitLo++, globeColorOn) }
+      else { lampGlobeLitPool.setMatrixAt(lampLitHi, tmpMat); lampGlobeLitPool.setColorAt(lampLitHi++, globeColorOn) }
       if (activeLightCount < LAMP_MAX_GROUND_POOLS) {
         const src = sharedLightSources[activeLightCount++]
         src.x = lx; src.y = ly + LAMP_LIGHT_HEIGHT; src.z = lz
         src.color = LAMP_LIGHT_HEX; src.intensity = LAMP_LIGHT_INTENSITY * currentNightFade; src.distance = LAMP_LIGHT_DISTANCE; src.decay = LAMP_LIGHT_DECAY
       }
-      if (allowGroundPools && activeGroundPoolCount < LAMP_MAX_GROUND_POOLS) {
+      if (activeGroundPoolCount < LAMP_MAX_GROUND_POOLS) {
         lampGroundPools.setLightPool(activeGroundPoolCount++, lx, Math.max(0.024, ly + 0.024), lz, LAMP_POOL_RADIUS, LAMP_LIGHT_HEX, LAMP_POOL_INTENSITY * currentNightFade)
       }
+    } else if (far) {
+      lampGlobeOffLod1Pool.setMatrixAt(lampOffLo++, tmpMat)
     } else {
-      ;(useLod1 ? lampGlobeOffLod1Pool : lampGlobeOffPool).setMatrixAt(lampOffCount++, tmpMat)
+      lampGlobeOffPool.setMatrixAt(lampOffHi++, tmpMat)
     }
-    lampCount++
+    if (far) lampLoCount++; else lampHiCount++
   }
 
   const handleHydrant: InstanceHandler = (buf, o) => {
-    if (hydrantCount >= CAP_HYDRANT) return
+    const far = isFar(buf[o + 1], buf[o + 3])
+    const idx = far ? hydrantLo : hydrantHi
+    if (idx >= CAP_HYDRANT) return
     composeInstanceMatrix(buf, o, tmpPos, tmpEuler, tmpQuat, tmpScale, tmpMat)
     tmpColor.setRGB(buf[o + 10], buf[o + 11], buf[o + 12], THREE.SRGBColorSpace)
     const isIntact = (Math.round(buf[o + 13]) & FLAG_SHINY) !== 0
-    const bDst = useLod1 ? hydrantBodyLod1Pools : hydrantBodyPools
-    const bnDst = useLod1 ? hydrantBonnetLod1Pools : hydrantBonnetPools
-    for (let i = 0; i < bDst.length; i++) { bDst[i].setMatrixAt(hydrantCount, tmpMat); bDst[i].setColorAt(hydrantCount, tmpColor) }
+    const bDst = far ? hydrantBodyLod1Pools : hydrantBodyPools
+    const bnDst = far ? hydrantBonnetLod1Pools : hydrantBonnetPools
+    for (let i = 0; i < bDst.length; i++) { bDst[i].setMatrixAt(idx, tmpMat); bDst[i].setColorAt(idx, tmpColor) }
     if (isIntact) {
-      for (let i = 0; i < bnDst.length; i++) { bnDst[i].setMatrixAt(hydrantBonnetCount, tmpMat); bnDst[i].setColorAt(hydrantBonnetCount, tmpColor) }
-      hydrantBonnetCount++
+      const bIdx = far ? hydrantBonnetLo : hydrantBonnetHi
+      for (let i = 0; i < bnDst.length; i++) { bnDst[i].setMatrixAt(bIdx, tmpMat); bnDst[i].setColorAt(bIdx, tmpColor) }
+      if (far) hydrantBonnetLo++; else hydrantBonnetHi++
     } else if (puddleCount < CAP_HYDRANT) {
       hydrantPuddles.setPuddle(puddleCount++, buf[o + 1], 0.026, buf[o + 3], 1.0)
     }
-    hydrantCount++
+    if (far) hydrantLo++; else hydrantHi++
   }
 
   const handleWaterSpray: InstanceHandler = (buf, o) => {
@@ -329,8 +342,9 @@ export async function createBoulevardSlice(
     beginFrame(atmosphere: AtmosphereState, telemetry: SimTelemetry) {
       const nt = Math.max(0, Math.min(1, (atmosphere.headlightIntensity - 0.02) / 0.83))
       currentNightFade = nt * nt * (3 - 2 * nt)
-      swCount = 0; seawallCount = 0; palmCount = 0; lampCount = 0; lampLitCount = 0; lampOffCount = 0
-      hydrantCount = 0; hydrantBonnetCount = 0; puddleCount = 0; sprayCount = 0
+      swCount = 0; seawallCount = 0; palmHiCount = 0; palmLoCount = 0
+      lampHiCount = 0; lampLoCount = 0; lampLitHi = 0; lampLitLo = 0; lampOffHi = 0; lampOffLo = 0
+      hydrantHi = 0; hydrantLo = 0; hydrantBonnetHi = 0; hydrantBonnetLo = 0; puddleCount = 0; sprayCount = 0
       activeLightCount = 0; activeGroundPoolCount = 0
       if (foliageHandle) foliageHandle.timeUniform.value = (telemetry.tick * FIXED_DT_SEC) % 1000
       focusPos.set(telemetry.vehicle.x, telemetry.vehicle.y, telemetry.vehicle.z)
@@ -339,14 +353,14 @@ export async function createBoulevardSlice(
     endFrame() {
       sidewalkPool.count = swCount
       for (let i = 0; i < seawallPools.length; i++) seawallPools[i].count = seawallCount
-      for (let i = 0; i < palmPools.length; i++) palmPools[i].count = useLod1 ? 0 : palmCount
-      for (let i = 0; i < palmLod1Pools.length; i++) palmLod1Pools[i].count = useLod1 ? palmCount : 0
-      lampPolePool.count = useLod1 ? 0 : lampCount; lampGlobeOffPool.count = useLod1 ? 0 : lampOffCount; lampGlobeLitPool.count = useLod1 ? 0 : lampLitCount
-      lampPoleLod1Pool.count = useLod1 ? lampCount : 0; lampGlobeOffLod1Pool.count = useLod1 ? lampOffCount : 0; lampGlobeLitLod1Pool.count = useLod1 ? lampLitCount : 0
-      for (let i = 0; i < hydrantBodyPools.length; i++) hydrantBodyPools[i].count = useLod1 ? 0 : hydrantCount
-      for (let i = 0; i < hydrantBonnetPools.length; i++) hydrantBonnetPools[i].count = useLod1 ? 0 : hydrantBonnetCount
-      for (let i = 0; i < hydrantBodyLod1Pools.length; i++) hydrantBodyLod1Pools[i].count = useLod1 ? hydrantCount : 0
-      for (let i = 0; i < hydrantBonnetLod1Pools.length; i++) hydrantBonnetLod1Pools[i].count = useLod1 ? hydrantBonnetCount : 0
+      for (let i = 0; i < palmPools.length; i++) palmPools[i].count = palmHiCount
+      for (let i = 0; i < palmLod1Pools.length; i++) palmLod1Pools[i].count = palmLoCount
+      lampPolePool.count = lampHiCount; lampGlobeOffPool.count = lampOffHi; lampGlobeLitPool.count = lampLitHi
+      lampPoleLod1Pool.count = lampLoCount; lampGlobeOffLod1Pool.count = lampOffLo; lampGlobeLitLod1Pool.count = lampLitLo
+      for (let i = 0; i < hydrantBodyPools.length; i++) hydrantBodyPools[i].count = hydrantHi
+      for (let i = 0; i < hydrantBonnetPools.length; i++) hydrantBonnetPools[i].count = hydrantBonnetHi
+      for (let i = 0; i < hydrantBodyLod1Pools.length; i++) hydrantBodyLod1Pools[i].count = hydrantLo
+      for (let i = 0; i < hydrantBonnetLod1Pools.length; i++) hydrantBonnetLod1Pools[i].count = hydrantBonnetLo
       hydrantPuddles.setCount(puddleCount)
       sprayPool.count = sprayCount
       if (sprayCount > 0) sprayOpacityAttr.needsUpdate = true
@@ -359,31 +373,29 @@ export async function createBoulevardSlice(
         dst.intensity = src.intensity; dst.distance = src.distance; dst.decay = src.decay
       }
       sharedLightManager.update(focusPos, sharedLightSources)
-      lampGroundPools.setCount(allowGroundPools ? activeGroundPoolCount : 0)
+      lampGroundPools.setCount(activeGroundPoolCount)
       furniture.endFrame()
       flushMeshPools(allPools)
     },
     applyQuality(tier: QualityTier) {
-      useLod1 = tier === 'low'
-      const hasShadows = tier !== 'low'
-      setPoolsShadow(seawallPools, false, hasShadows)
+      lodDistSq = tier === 'medium' ? 185 * 185 : 220 * 220
+      setPoolsShadow(seawallPools, false, true)
       for (let i = 0; i < palmPools.length; i++) {
         const pm = palmPools[i].material, mat = Array.isArray(pm) ? pm[0] : pm
-        palmPools[i].castShadow = tier === 'high' || (hasShadows && mat.name === 'palm_fronds_pbr')
-        palmPools[i].receiveShadow = hasShadows
+        palmPools[i].castShadow = tier === 'high' || mat.name === 'palm_fronds_pbr'
+        palmPools[i].receiveShadow = true
       }
-      setPoolsShadow(lampShadowPools, tier === 'high', hasShadows)
-      setPoolsShadow(hydrantPools, false, hasShadows)
+      setPoolsShadow(lampShadowPools, tier === 'high', true)
+      setPoolsShadow(hydrantPools, false, true)
       sidewalkPool.receiveShadow = true
-      allowGroundPools = hasShadows
-      const bgCount = tier === 'low' ? 0 : tier === 'medium' ? 14 : BG_PALM_SLOTS.length
+      const bgCount = tier === 'medium' ? 14 : BG_PALM_SLOTS.length
       for (let i = 0; i < bgPalmPools.length; i++) {
         const bm = bgPalmPools[i].material, mat = Array.isArray(bm) ? bm[0] : bm
         const skipMed = tier === 'medium' && (mat.name === 'palm_crown_pbr' || mat.name === 'palm_planter_pbr')
         const c = skipMed ? 0 : bgCount
         bgPalmPools[i].count = c; bgPalmPools[i].visible = c > 0
       }
-      sharedLightManager.setMaxActive(tier === 'low' ? 0 : tier === 'medium' ? 3 : 7)
+      sharedLightManager.setMaxActive(tier === 'medium' ? 2 : 3)
       furniture.applyQuality(tier)
     },
     dispose() {
