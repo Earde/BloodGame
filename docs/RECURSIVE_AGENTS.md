@@ -31,7 +31,7 @@ flowchart TD
 | **`D1` Asset Domain Lead** | `self` | Stage 2: One domain; fans out 1 leaf per `.glb` using [ARCHITECTURE.md](ARCHITECTURE.md) §2 helpers, checks `<= 4–6` mat groups/building, verifies leaf self-turntable micro-loops + `verify-assets` (hard ARM occlusion) + 8-tile `verify-turntable`. | Edit roots, sibling domains, or absorb multiple leaf `.glb`s. |
 | **`D1` Sim / P2P Lead** | `self` | Stage 3A: Blood slice, Tier 2 ABI (+ `BASE_TELEMETRY_FLOATS` / `wasm_exports.blood` arrays), `apply_snapshot` particle decay, `net.ts`, `audio.ts`, `*_tests.blood`. | Edit Stage 3B visual slices or roots concurrently. |
 | **`D1` Visual Craft Leads** | `self` | **3A:** Atmosphere/Lighting/Grade locks calibration + clay + `heroShadowBuried: false` + distinct cameras. **3B:** Parallel craft leads (Materials, Env, Arch/Props, Hero, Water/VFX/HUD) against **frozen** lighting/exposure/LUT. | Alter frozen lighting/exposure/LUT in 3B; touch siblings/roots/ABI. |
-| **`D1` Scenario & P2P Lead** | `self` | Stage 3B: Scenarios (`assertDeltaGreater`, 8-corner `assertBoxInFrame`, 6-frame filmstrip w/ `48px` footer) & 2-phase `verify-p2p.mjs`. | Edit production code or relax assertions. |
+| **`D1` Scenario & P2P Lead** | `self` | Stage 3B (BEFORE Pre-Critic): Scenarios (`assertDeltaGreater`, 8-corner `assertBoxInFrame`, 6-frame filmstrip w/ `48px` footer) & 2-phase `verify-p2p.mjs`, plus mandatory `read_file` self-inspection of every captured PNG. | Edit production code or relax assertions. |
 | **`D2` / `D3` Leaves** | `self` | Multi-file group (`D2`) or 1 asset / 1–2 files `<= 250` SLOC (`D3`). `D3` never spawns children. | Touch roots or paths outside `OWNED_PATHS`. |
 | **Flat Critics** | `research` | Stage 2 Turntable Critic, Stage 3 Unified LookDev Pre-Critic (`>= 8.0`), Stage 5 Quad Critics — always flat under `D0`. | Edit files or nest under a `D1` Lead. |
 
@@ -59,7 +59,7 @@ BLOCKERS: <exact blocker or None>
 | **`D3`/`D2` Blood / TS Leaf** | `blood check && blood test` (0-alloc hot paths) · `npm --prefix web run typecheck` (+ `verify-resources` & self-test if shader/asset touched) |
 | **`D1` Asset Domain Lead** | `verify-assets --asset <list>`, `test-verify-assets`, `build`, 8-tile `verify-turntable --asset <list>` (incl. L0 signage glyph check) + `read_file` |
 | **`D1` Visual Craft Leads** | `verify-resources` + self-test, `typecheck && build && lookdev` (`lowTwoCar`, `mediumTwoCar`, `assertBoxInFrame`), inspect triptych/AOV/night/closeup/calibration/`metrics.json` |
-| **`D1` Sim / Arch / Scenario** | `blood check/lint/dead/test`, `verify:arch` · `assertDeltaGreater`, `assertBoxInFrame`, 2-phase P2P, `0` errors |
+| **`D1` Sim / Arch / Scenario** | `blood check/lint/dead/test`, `verify:arch` · `assertDeltaGreater`, `assertBoxInFrame`, 2-phase P2P, `0` errors, **`read_file` every captured scenario PNG** (zero head/body occlusion, zero clipped signage, zero unrelated prompts during closeup shots) |
 | **`D0` Coordinator** | Root wiring, `map`, 14-step `verify.ps1`, flat Critics (Stages 2/3/5), Stage 6 serialized `L0->L3` polish |
 
 *(Passing `--asset` to `verify-turntable.mjs` skips overwriting `turntable-summary.json` so parallel runs never collide.)*
@@ -103,10 +103,10 @@ RETURN <= 25 lines per §3 handoff format.
 
 ### 6.4 Stage 3 Unified LookDev Pre-Critic (`TypeName: "research"`, flat from `D0`)
 ```text
-You are the Stage 3 Unified LookDev Pre-Critic for BloodGame (flat fresh-context gate BEFORE Stage 4 verify.ps1). Read-only, zero build history. Grade strictly against Tier 1 (docs/references/ref-01..03.jpg), Tier 2 (docs/features/<NN>-<slug>/refs/*.jpg), docs/ART_BIBLE.md, docs/SHADER_COOKBOOK.md, and the feature spec (never penalize non-street features for not being a car on a boulevard).
-INSPECT (read_file): lookdev/{ref-triptych-compare,aov-contact-sheet,04-night-street,05-closeup-car,06-calibration}.png + metrics.json (+ scenario PNGs if present).
+You are the Stage 3 Unified LookDev Pre-Critic for BloodGame (flat fresh-context full-evidence gate BEFORE Stage 4 verify.ps1). Read-only, zero build history. Grade strictly against Tier 1 (docs/references/ref-01..03.jpg), Tier 2 (docs/features/<NN>-<slug>/refs/*.jpg), docs/ART_BIBLE.md, docs/SHADER_COOKBOOK.md, and the feature spec (never penalize non-street features for not being a car on a boulevard).
+INSPECT (read_file): lookdev/{ref-triptych-compare,aov-contact-sheet,04-night-street,05-closeup-car,06-calibration}.png + metrics.json AND ALL scenario PNGs (00-core-sandbox/04-filmstrip.png + <NN>-<slug>/*.png).
 AUDIT:
-1. Composition, Framing & Closure: distinct Shot 2, 8-corner assertBoxInFrame clearance, HUD non-overlap, >= 0.45 m clearance, flush minY, organic variation, Vista & Density Closure (zero dead cutoffs/bald mounds/fake buildings), upperBandJumpCount, dominantColorShare.
-2. Materials, Lighting & Hero Craft: heroShadowBuried===false, roughnessAov.stdDev>=0.12, zoneHistogram, cameraDistinctness, calibration spheres (chrome reflection, 18% grey separation), clippedWhite/crushedBlack, warm-key/cool-fill, selective bloom 2.10 (>=1.50), tintable walls vs untinted trim, recessed dark reflective/parallax glazing, packed ORM scalar guards, L0 signage legibility, zero acne/halos/flat foliage.
+1. Composition, Framing & Closure: distinct Shot 2, 8-corner assertBoxInFrame clearance, zero foreground head/body occlusion, zero clipped hero signage, zero unrelated prompts on closeup shots, HUD non-overlap, >= 0.45 m clearance, flush minY, concrete apron/sidewalk ground transitions, Vista & Density Closure (zero dead cutoffs/bald mounds/fake buildings), upperBandJumpCount, dominantColorShare.
+2. Materials, Lighting & Hero Craft: heroShadowBuried===false, roughnessAov.stdDev>=0.12, zoneHistogram, cameraDistinctness, calibration spheres, clippedWhite/crushedBlack, warm-key/cool-fill, selective AgX bloom >= 2.10 (true saturated emissives), zero cel-outline dark plinth/AO creases, zero circular/donut smoke stamps, tintable walls vs untinted trim, recessed dark reflective/parallax glazing, packed ORM scalar guards, L0 signage legibility, zero acne/halos/flat foliage.
 RETURN <= 25 lines: VERDICT (PASS|FIX_FIRST — PASS requires >= 8.0/10 AND hard-passing metrics.json AND zero structural defects), SCORE, STRUCTURAL_DEFECTS, REQUIRED_FIXES (max 6, each tagged [L0|L1|L2|L3] + owning file), STRONG_POINTS (max 2).
 ```

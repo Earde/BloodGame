@@ -54,6 +54,8 @@ function makeCache(
 }
 
 const ROUGH_VERT = /* glsl */ `
+#include <common>
+#include <skinning_pars_vertex>
 uniform mat3 uRoughUv, uMetalUv, uAlphaUv;
 varying vec2 vRoughUv, vMetalUv, vAlphaUv;
 void main() {
@@ -66,7 +68,10 @@ void main() {
     vMetalUv = vec2(0.0);
     vAlphaUv = vec2(0.0);
   #endif
-  vec4 mv = vec4(position, 1.0);
+  #include <skinbase_vertex>
+  vec3 transformed = position;
+  #include <skinning_vertex>
+  vec4 mv = vec4(transformed, 1.0);
   #ifdef USE_INSTANCING
     mv = instanceMatrix * mv;
   #endif
@@ -124,6 +129,8 @@ export function createRoughnessAovMaterialCache(): AovMaterialCache {
 }
 
 const NORM_VERT = /* glsl */ `
+#include <common>
+#include <skinning_pars_vertex>
 uniform mat3 uNormUv, uAlphaUv;
 varying vec3 vWPos, vWNrm;
 varying vec2 vNormUv, vAlphaUv;
@@ -135,7 +142,12 @@ void main() {
     vNormUv = vec2(0.0);
     vAlphaUv = vec2(0.0);
   #endif
-  vec4 lp = vec4(position, 1.0); vec3 ln = normal;
+  #include <skinbase_vertex>
+  vec3 objectNormal = normal;
+  #include <skinnormal_vertex>
+  vec3 transformed = position;
+  #include <skinning_vertex>
+  vec4 lp = vec4(transformed, 1.0); vec3 ln = objectNormal;
   #ifdef USE_INSTANCING
     lp = instanceMatrix * lp; ln = mat3(instanceMatrix) * ln;
   #endif
@@ -153,7 +165,7 @@ varying vec2 vNormUv, vAlphaUv;
 void main() {
   if (uAlphaTest > 0.0 && texture2D(uAlphaMap, vAlphaUv).a < uAlphaTest) discard;
   vec3 n = normalize(vWNrm + vec3(1e-6));
-  if (!gl_FrontFacing) n = -n;
+  if (!gl_FrontFacing && uAlphaTest <= 0.0) n = -n;
   if (uHasNorm > 0.5) {
     vec3 mapN = texture2D(uNormMap, vNormUv).xyz * 2.0 - 1.0;
     mapN.xy *= uNormScale;
@@ -162,7 +174,7 @@ void main() {
     vec3 t = cross(dp2, n) * duv1.x + cross(n, dp1) * duv2.x;
     vec3 b = cross(dp2, n) * duv1.y + cross(n, dp1) * duv2.y;
     float invMax = inversesqrt(max(dot(t, t), dot(b, b)) + 1e-8);
-    if (invMax > 0.0 && invMax < 1e4) n = normalize(t * (mapN.x * invMax) + b * (mapN.y * invMax) + n * mapN.z);
+    if (invMax > 0.0 && invMax < 1e4) n = normalize(t * (mapN.x * invMax) + b * (mapN.y * invMax) + n * mapN.z + vec3(1e-5));
   }
   gl_FragColor = vec4(n * 0.5 + 0.5, 1.0);
 }`
@@ -199,6 +211,8 @@ export function createWorldNormalAovMaterialCache(): AovMaterialCache {
 }
 
 const ALBEDO_VERT = /* glsl */ `
+#include <common>
+#include <skinning_pars_vertex>
 uniform mat3 uMapUv;
 varying vec2 vMapUv;
 varying vec3 vVertCol;
@@ -215,7 +229,10 @@ void main() {
   #ifdef USE_INSTANCING_COLOR
     vVertCol *= instanceColor;
   #endif
-  vec4 mv = vec4(position, 1.0);
+  #include <skinbase_vertex>
+  vec3 transformed = position;
+  #include <skinning_vertex>
+  vec4 mv = vec4(transformed, 1.0);
   #ifdef USE_INSTANCING
     mv = instanceMatrix * mv;
   #endif

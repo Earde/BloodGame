@@ -1,7 +1,8 @@
 import { MAX_PLAYERS } from './abi'
+import { createSignaling, type SignalEnvelope, type SignalingTransport, type SignalKind } from './signaling'
 
+export type { SignalKind }
 export type NetMode = 'solo' | 'host' | 'client'
-export type SignalKind = 'broadcast' | 'http'
 
 export interface NetStatus {
   mode: NetMode
@@ -19,67 +20,6 @@ export interface NetStatus {
   inputsReceived: number
   worldEventsSent: number
   worldEventsReceived: number
-}
-
-interface SignalEnvelope {
-  room: string
-  from: string
-  to: string
-  kind: 'join' | 'offer' | 'answer' | 'ice' | 'leave'
-  payload?: unknown
-}
-
-interface SignalingTransport {
-  send: (msg: SignalEnvelope) => void
-  close: () => void
-}
-
-class BroadcastSignaling implements SignalingTransport {
-  private readonly ch: BroadcastChannel
-  constructor(room: string, peerId: string, onMessage: (msg: SignalEnvelope) => void) {
-    this.ch = new BroadcastChannel(`bloodgame-signal-${room}`)
-    this.ch.onmessage = (ev: MessageEvent<SignalEnvelope>) => {
-      const msg = ev.data
-      if (!msg || msg.from === peerId) return
-      if (msg.to !== '*' && msg.to !== peerId) return
-      onMessage(msg)
-    }
-  }
-  send(msg: SignalEnvelope): void {
-    this.ch.postMessage(msg)
-  }
-  close(): void {
-    this.ch.close()
-  }
-}
-
-class HttpSignaling implements SignalingTransport {
-  private readonly es: EventSource
-  private readonly sendUrl = '/signal/send'
-  constructor(room: string, peerId: string, onMessage: (msg: SignalEnvelope) => void) {
-    const url = `/signal/events?room=${encodeURIComponent(room)}&peer=${encodeURIComponent(peerId)}`
-    this.es = new EventSource(url)
-    this.es.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(ev.data) as SignalEnvelope
-        if (!msg || msg.from === peerId) return
-        if (msg.to !== '*' && msg.to !== peerId) return
-        onMessage(msg)
-      } catch {
-        // Ignore malformed relay frames.
-      }
-    }
-  }
-  send(msg: SignalEnvelope): void {
-    void fetch(this.sendUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(msg),
-    }).catch(() => {})
-  }
-  close(): void {
-    this.es.close()
-  }
 }
 
 interface HostPeerSlot {
@@ -152,13 +92,18 @@ export class P2PNet {
     this.callbacks = callbacks
     this.allowedEvents = new Set<string>(options?.allowedEvents ?? [])
     this.peerId = makePeerId(mode)
-    this.rtcConfig = signal === 'http' ? { iceServers: [] } : { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }
+    this.rtcConfig = signal === 'http'
+      ? { iceServers: [] }
+      : {
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun.cloudflare.com:3478' },
+          ],
+        }
 
     if (mode !== 'solo') {
       const handler = (msg: SignalEnvelope) => { void this.handleSignal(msg) }
-      this.signaling = signal === 'http'
-        ? new HttpSignaling(room, this.peerId, handler)
-        : new BroadcastSignaling(room, this.peerId, handler)
+      this.signaling = createSignaling(signal, room, this.peerId, handler)
       this.iceState = 'new'
       this.dataChannelState = 'connecting'
       if (mode === 'client') {

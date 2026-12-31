@@ -1,0 +1,385 @@
+namespace sim.slices.boulevard
+
+/// Fixed-capacity Vice Coast living boulevard props, destructibles, and water geyser spray.
+pub const LAMP_COUNT: u64 = 8u64
+pub const HYDRANT_COUNT: u64 = 4u64
+pub const PALM_COUNT: u64 = 14u64
+pub const SPRAY_CAP: u64 = 64u64
+pub const BOULEVARD_SNAPSHOT_FLOATS: u64 = 96u64
+
+pub const LAMP_RADIUS: f32 = 0.24f32
+pub const HYDRANT_RADIUS: f32 = 0.26f32
+pub const PALM_RADIUS: f32 = 0.38f32
+pub const RAM_BREAK_SPEED: f32 = 5.0f32
+pub const GEYSER_RADIUS: f32 = 2.0f32
+pub const GEYSER_PUSH_Y: f32 = 4.4f32
+
+pub const HIT_NONE: u32 = 0u32
+pub const HIT_PALM: u32 = 1u32
+pub const HIT_LAMP: u32 = 2u32
+pub const HIT_HYDRANT: u32 = 3u32
+
+pub const LAMP_CFG: sim.core.DestructibleConfig = sim.core.DestructibleConfig {
+    max_hp: 25.0f32, fall_duration: 0.85f32, broken_hold: 18.0f32, repair_duration: 1.4f32,
+}
+pub const HYDRANT_CFG: sim.core.DestructibleConfig = sim.core.DestructibleConfig {
+    max_hp: 25.0f32, fall_duration: 0.85f32, broken_hold: 18.0f32, repair_duration: 1.4f32,
+}
+
+@derive(Copy)
+pub struct SprayDrop {
+    pub active: bool = false,
+    pub x: f32 = 0.0f32,
+    pub y: f32 = 0.0f32,
+    pub z: f32 = 0.0f32,
+    pub vx: f32 = 0.0f32,
+    pub vy: f32 = 0.0f32,
+    pub vz: f32 = 0.0f32,
+    pub life: f32 = 0.0f32,
+    pub max_life: f32 = 0.65f32,
+}
+
+pub struct BoulevardState {
+    pub lamps: Vec<sim.core.Destructible> = []
+    pub lamp_fall_yaw: Vec<f32> = []
+    pub hydrants: Vec<sim.core.Destructible> = []
+    pub spray: Vec<SprayDrop> = []
+    pub spray_cursor: u64 = 0u64
+    pub active_spray_count: u32 = 0u32
+    pub broken_lamp_count: u32 = 0u32
+    pub broken_hydrant_count: u32 = 0u32
+    pub sfx_lamp_break_seq: u32 = 0u32
+    pub sfx_hydrant_burst_seq: u32 = 0u32
+    pub sfx_prop_repair_seq: u32 = 0u32
+    pub furniture: FurnitureState = FurnitureState { benches: [], bollards: [], broken_furniture_count: 0u32, sfx_furniture_break_seq: 0u32 }
+}
+
+pub fn lamp_pos(idx: u64) -> (f32, f32) {
+    let xs: [f32; 8] = [-10.6f32, 10.6f32, -10.6f32, 10.6f32, -10.6f32, 10.6f32, -10.6f32, 10.6f32]
+    let zs: [f32; 8] = [-48.0f32, -48.0f32, -18.0f32, -18.0f32, 10.0f32, 10.0f32, 34.0f32, 34.0f32]
+    let i = if idx < LAMP_COUNT { idx } else { 0u64 }
+    (xs[i], zs[i])
+}
+
+pub fn lamp_base_yaw(idx: u64) -> f32 {
+    if (idx % 2u64) == 0u64 { 1.5707963f32 } else { -1.5707963f32 }
+}
+
+pub fn hydrant_pos(idx: u64) -> (f32, f32) {
+    let xs: [f32; 4] = [-9.65f32, 9.65f32, -9.65f32, 9.65f32]
+    let zs: [f32; 4] = [-20.5f32, -24.0f32, 25.0f32, 25.0f32]
+    let i = if idx < HYDRANT_COUNT { idx } else { 0u64 }
+    (xs[i], zs[i])
+}
+
+pub fn palm_pos(idx: u64) -> (f32, f32) {
+    let xs: [f32; 14] = [
+        -21.5f32, -21.5f32, -21.5f32, -21.5f32, -21.5f32, -21.5f32, -21.5f32,
+        13.0f32, 13.0f32, 13.0f32, 13.0f32, 13.0f32, 13.0f32, 13.0f32,
+    ]
+    let zs: [f32; 14] = [
+        -72.0f32, -50.0f32, -40.0f32, -1.5f32, 34.5f32, 52.0f32, 74.0f32,
+        -72.0f32, -46.0f32, -20.0f32, 6.0f32, 32.0f32, 56.0f32, 76.0f32,
+    ]
+    let i = if idx < PALM_COUNT { idx } else { 0u64 }
+    (xs[i], zs[i])
+}
+
+pub fn BoulevardState.new() -> BoulevardState {
+    let lamps: Vec<sim.core.Destructible> = Vec.with_capacity<sim.core.Destructible>(LAMP_COUNT)
+    let lamp_yaw: Vec<f32> = Vec.with_capacity<f32>(LAMP_COUNT)
+    for i in 0u64..LAMP_COUNT { lamps.push(sim.core.Destructible.new(LAMP_CFG)); lamp_yaw.push(lamp_base_yaw(i)) }
+    let hydrants: Vec<sim.core.Destructible> = Vec.with_capacity<sim.core.Destructible>(HYDRANT_COUNT)
+    for _ in 0u64..HYDRANT_COUNT { hydrants.push(sim.core.Destructible.new(HYDRANT_CFG)) }
+    let spray_init = SprayDrop { active: false, x: 0.0f32, y: 0.0f32, z: 0.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, life: 0.0f32, max_life: 0.65f32 }
+    BoulevardState {
+        lamps: move lamps, lamp_fall_yaw: move lamp_yaw, hydrants: move hydrants,
+        spray: Vec.filled<SprayDrop>(SPRAY_CAP, move spray_init),
+        spray_cursor: 0u64, active_spray_count: 0u32, broken_lamp_count: 0u32, broken_hydrant_count: 0u32,
+        sfx_lamp_break_seq: 0u32, sfx_hydrant_burst_seq: 0u32, sfx_prop_repair_seq: 0u32,
+        furniture: FurnitureState.new(),
+    }
+}
+
+pub fn BoulevardState.reset(mut b: BoulevardState) {
+    for i in 0u64..LAMP_COUNT { b.lamps[i] = sim.core.Destructible.new(LAMP_CFG); b.lamp_fall_yaw[i] = lamp_base_yaw(i) }
+    for i in 0u64..HYDRANT_COUNT { b.hydrants[i] = sim.core.Destructible.new(HYDRANT_CFG) }
+    for i in 0u64..SPRAY_CAP { let s = b.spray[i]; s.active = false; s.life = 0.0f32; b.spray[i] = s }
+    b.spray_cursor = 0u64; b.active_spray_count = 0u32
+    b.broken_lamp_count = 0u32; b.broken_hydrant_count = 0u32
+    b.sfx_lamp_break_seq = 0u32; b.sfx_hydrant_burst_seq = 0u32; b.sfx_prop_repair_seq = 0u32
+    b.furniture.reset()
+}
+
+priv fn recount_broken(mut b: BoulevardState) {
+    let bl: u32 = 0u32
+    for i in 0u64..LAMP_COUNT { if b.lamps[i].state != sim.core.DESTRUCT_INTACT { bl += 1u32 } }
+    let bh: u32 = 0u32
+    for i in 0u64..HYDRANT_COUNT { if b.hydrants[i].state != sim.core.DESTRUCT_INTACT { bh += 1u32 } }
+    b.broken_lamp_count = bl; b.broken_hydrant_count = bh
+}
+
+pub fn spawn_hydrant_spray(mut b: BoulevardState, mut rng: sim.core.Rng, ox: f32, oz: f32, count: u64) {
+    for _ in 0u64..count {
+        let idx = b.spray_cursor % SPRAY_CAP
+        b.spray_cursor += 1u64
+        let life = 0.45f32 + rng.next_unit() * 0.35f32
+        b.spray[idx] = SprayDrop {
+            active: true,
+            x: ox + rng.next_signed() * 0.06f32, y: 0.68f32 + rng.next_unit() * 0.45f32, z: oz + rng.next_signed() * 0.06f32,
+            vx: rng.next_signed() * 0.85f32, vy: 5.8f32 + rng.next_unit() * 2.6f32, vz: rng.next_signed() * 0.85f32,
+            life: life, max_life: life,
+        }
+    }
+    let alive: u32 = 0u32
+    for i in 0u64..SPRAY_CAP { if b.spray[i].active { alive += 1u32 } }
+    b.active_spray_count = alive
+}
+
+/// Steps spray droplet lifetimes. Called in both `step_boulevard` and client `apply_snapshot`.
+@budget(max_heap_allocs: 0)
+pub fn step_spray(mut b: BoulevardState, dt: f32) {
+    let safe_dt = sim.core.clamp_f32(sim.core.sanitize_f32(dt, 0.0f32), 0.0f32, 0.1f32)
+    let alive: u32 = 0u32
+    for i in 0u64..SPRAY_CAP {
+        let s = b.spray[i]
+        if !s.active { continue }
+        s.life -= safe_dt; s.vy -= 12.0f32 * safe_dt
+        s.x += s.vx * safe_dt; s.y += s.vy * safe_dt; s.z += s.vz * safe_dt
+        if s.life <= 0.0f32 || s.y < 0.02f32 { s.active = false; b.spray[i] = s; continue }
+        b.spray[i] = s; alive += 1u32
+    }
+    b.active_spray_count = alive
+}
+
+priv fn break_lamp(mut b: BoulevardState, idx: u64, dir_x: f32, dir_z: f32) {
+    let fall_yaw = if dir_x * dir_x + dir_z * dir_z > 1.0e-5f32 { std.f32.atan2(dir_x, dir_z) } else { lamp_base_yaw(idx) }
+    b.lamp_fall_yaw[idx] = sim.core.wrap_angle(fall_yaw)
+    b.sfx_lamp_break_seq += 1u32
+    recount_broken(mut b)
+}
+
+priv fn break_hydrant(mut b: BoulevardState, mut rng: sim.core.Rng, idx: u64) {
+    let (hx, hz) = hydrant_pos(idx)
+    b.sfx_hydrant_burst_seq += 1u32
+    spawn_hydrant_spray(mut b, mut rng, hx, hz, 6u64)
+    recount_broken(mut b)
+}
+
+/// Ray-casts a weapon shot or melee swing against intact lamps, hydrants, benches, and bollards by closest t.
+/// Returns `(hit, hit_x, hit_y, hit_z, is_hydrant)`.
+@budget(max_heap_allocs: 0)
+pub fn apply_boulevard_weapon_hit(
+    mut b: BoulevardState, mut rng: sim.core.Rng,
+    ox: f32, oz: f32, yaw: f32, range: f32, damage: f32,
+) -> (bool, f32, f32, f32, bool) {
+    let dx = -std.f32.sin(yaw); let dz = -std.f32.cos(yaw)
+    let ray = sim.core.Ray2 { ox: ox, oz: oz, dx: dx, dz: dz }
+    let best_t = range + 1.0f32; let best_idx: u64 = 0u64; let best_kind: u32 = HIT_NONE; let found = false
+    for i in 0u64..LAMP_COUNT {
+        if b.lamps[i].state != sim.core.DESTRUCT_INTACT { continue }
+        let (lx, lz) = lamp_pos(i)
+        let t = sim.core.ray_vs_circle(ray, sim.core.Circle2 { x: lx, z: lz, r: LAMP_RADIUS + 0.14f32 }, range)
+        if t >= 0.0f32 && t < best_t { best_t = t; best_idx = i; best_kind = HIT_LAMP; found = true }
+    }
+    for i in 0u64..HYDRANT_COUNT {
+        if b.hydrants[i].state != sim.core.DESTRUCT_INTACT { continue }
+        let (hx, hz) = hydrant_pos(i)
+        let t = sim.core.ray_vs_circle(ray, sim.core.Circle2 { x: hx, z: hz, r: HYDRANT_RADIUS + 0.14f32 }, range)
+        if t >= 0.0f32 && t < best_t { best_t = t; best_idx = i; best_kind = HIT_HYDRANT; found = true }
+    }
+    let (fhit, ft, f_is_bollard, fidx, fx, fz) = find_furniture_weapon_hit(b.furniture, ray, best_t)
+    if fhit && ft < best_t {
+        damage_furniture(mut b.furniture, f_is_bollard, fidx, damage)
+        return (true, fx, 0.55f32, fz, false)
+    }
+    if !found { return (false, 0.0f32, 0.0f32, 0.0f32, false) }
+    if best_kind == HIT_HYDRANT {
+        let h = b.hydrants[best_idx]; let broke = h.damage(damage); b.hydrants[best_idx] = h
+        if broke { break_hydrant(mut b, mut rng, best_idx) }
+        let (hx, hz) = hydrant_pos(best_idx)
+        (true, hx, 0.50f32, hz, true)
+    } else {
+        let l = b.lamps[best_idx]; let broke = l.damage(damage); b.lamps[best_idx] = l
+        if broke { break_lamp(mut b, best_idx, dx, dz) }
+        let (lx, lz) = lamp_pos(best_idx)
+        (true, lx, 2.20f32, lz, false)
+    }
+}
+
+/// Resolves actor vs palms, lamps, hydrants, and geyser upward splash.
+/// Vehicles with `abs(speed) > 5.0` ram and break intact lamps/hydrants.
+/// Returns `(nx, nz, bumped, hit_kind, geyser_push_y)`.
+@budget(max_heap_allocs: 0)
+pub fn step_boulevard_collisions(
+    mut b: BoulevardState, mut rng: sim.core.Rng,
+    x: f32, z: f32, speed: f32, radius: f32, is_vehicle: bool,
+) -> (f32, f32, bool, u32, f32) {
+    let px = x; let pz = z; let bumped = false; let hit_kind: u32 = HIT_NONE; let geyser_y: f32 = 0.0f32
+    let can_ram = is_vehicle && sim.core.abs_f32(speed) > RAM_BREAK_SPEED
+    for i in 0u64..PALM_COUNT {
+        let (tx, tz) = palm_pos(i)
+        let po = sim.core.push_out_circle(sim.core.Circle2 { x: tx, z: tz, r: PALM_RADIUS }, sim.core.Circle2 { x: px, z: pz, r: radius })
+        if po.hit { px += po.nx * po.depth; pz += po.nz * po.depth; bumped = true; hit_kind = HIT_PALM }
+    }
+    for i in 0u64..LAMP_COUNT {
+        let l = b.lamps[i]
+        if l.state != sim.core.DESTRUCT_INTACT { continue }
+        let (lx, lz) = lamp_pos(i)
+        let po = sim.core.push_out_circle(sim.core.Circle2 { x: lx, z: lz, r: LAMP_RADIUS }, sim.core.Circle2 { x: px, z: pz, r: radius })
+        if !po.hit { continue }
+        if can_ram {
+            if l.trigger_break() { b.lamps[i] = l; break_lamp(mut b, i, -po.nx, -po.nz) }
+        } else { px += po.nx * po.depth; pz += po.nz * po.depth }
+        bumped = true; hit_kind = HIT_LAMP
+    }
+    for i in 0u64..HYDRANT_COUNT {
+        let h = b.hydrants[i]
+        let (hx, hz) = hydrant_pos(i)
+        if h.state == sim.core.DESTRUCT_INTACT {
+            let po = sim.core.push_out_circle(sim.core.Circle2 { x: hx, z: hz, r: HYDRANT_RADIUS }, sim.core.Circle2 { x: px, z: pz, r: radius })
+            if !po.hit { continue }
+            if can_ram {
+                if h.trigger_break() { b.hydrants[i] = h; break_hydrant(mut b, mut rng, i) }
+            } else { px += po.nx * po.depth; pz += po.nz * po.depth }
+            bumped = true; hit_kind = HIT_HYDRANT
+        } else if !is_vehicle && (h.state == sim.core.DESTRUCT_FALLING || h.state == sim.core.DESTRUCT_BROKEN) {
+            let dx = px - hx; let dz = pz - hz
+            if dx * dx + dz * dz <= GEYSER_RADIUS * GEYSER_RADIUS { geyser_y = GEYSER_PUSH_Y; hit_kind = HIT_HYDRANT }
+        }
+    }
+    let (fx, fz, f_bumped) = step_furniture_collisions(mut b.furniture, px, pz, speed, radius, is_vehicle)
+    if f_bumped {
+        px = fx; pz = fz; bumped = true
+        if hit_kind == HIT_NONE { hit_kind = HIT_FURNITURE }
+    }
+    (px, pz, bumped, hit_kind, geyser_y)
+}
+
+pub fn emit_active_hydrant_spray(mut b: BoulevardState, mut rng: sim.core.Rng) {
+    for i in 0u64..HYDRANT_COUNT {
+        let h = b.hydrants[i]
+        if h.state == sim.core.DESTRUCT_FALLING || h.state == sim.core.DESTRUCT_BROKEN {
+            let (hx, hz) = hydrant_pos(i)
+            spawn_hydrant_spray(mut b, mut rng, hx, hz, 3u64)
+        }
+    }
+}
+
+/// Advances destructible lifecycles, spawns active hydrant spray, and steps droplets.
+@budget(max_heap_allocs: 0)
+pub fn step_boulevard(mut b: BoulevardState, mut rng: sim.core.Rng, dt: f32) {
+    let safe_dt = sim.core.clamp_f32(sim.core.sanitize_f32(dt, 0.0f32), 0.0f32, 0.1f32)
+    for i in 0u64..LAMP_COUNT {
+        let l = b.lamps[i]; let ev = l.step(LAMP_CFG, safe_dt); b.lamps[i] = l
+        if ev.repaired { b.lamp_fall_yaw[i] = lamp_base_yaw(i); b.sfx_prop_repair_seq += 1u32 }
+    }
+    for i in 0u64..HYDRANT_COUNT {
+        let h = b.hydrants[i]; let ev = h.step(HYDRANT_CFG, safe_dt); b.hydrants[i] = h
+        if ev.repaired { b.sfx_prop_repair_seq += 1u32 }
+    }
+    b.sfx_prop_repair_seq += step_furniture(mut b.furniture, safe_dt)
+    emit_active_hydrant_spray(mut b, mut rng)
+    recount_broken(mut b)
+    step_spray(mut b, safe_dt)
+}
+
+priv fn emit_seawall_and_sidewalks(
+    mut out: Vec<f32>,
+    max_inst: u64,
+    mesh_sidewalk: f32,
+    mesh_seawall: f32,
+) {
+    // West sidewalk/apron & East oceanfront promenade (East inner seawall face at x=25.49 clears car outer edge 25.45).
+    let _ = sim.core.push_instance(mut out, max_inst, mesh_sidewalk, -16.85f32, 0.006f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 15.3f32, 0.012f32, 188.0f32, 1.0f32, 1.0f32, 1.0f32, sim.core.FLAG_NONE)
+    let _ = sim.core.push_instance(mut out, max_inst, mesh_sidewalk, 17.20f32, 0.006f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 16.0f32, 0.012f32, 188.0f32, 1.0f32, 1.0f32, 1.0f32, sim.core.FLAG_NONE)
+
+    // 24 East oceanfront coral-stone seawall segments (8m wide each, z=-92..+92).
+    for i in 0u64..24u64 {
+        let sz = -92.0f32 + i.to_f32() * 8.0f32
+        let _ = sim.core.push_instance(mut out, max_inst, mesh_seawall, 25.8f32, 0.0f32, sz, -1.5707963f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, sim.core.FLAG_NONE)
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn emit_boulevard(
+    b: BoulevardState, mut out: Vec<f32>, max_inst: u64,
+    mesh_sidewalk: f32, mesh_seawall: f32, mesh_palm: f32,
+    mesh_lamp: f32, mesh_hydrant: f32, mesh_spray: f32,
+    mesh_pavilion: f32, mesh_bench: f32, mesh_bollard: f32, night: f32,
+) {
+    emit_seawall_and_sidewalks(mut out, max_inst, mesh_sidewalk, mesh_seawall)
+    emit_furniture(b.furniture, mut out, max_inst, mesh_pavilion, mesh_bench, mesh_bollard, night)
+    for i in 0u64..PALM_COUNT {
+        let (px, pz) = palm_pos(i)
+        let id = sim.core.EntityIdentity { archetype_id: 3u32, variant_id: i.to_u32(), seed: 300u32 + i.to_u32() * 17u32, flags: 0u32 }
+        let sc = sim.core.variant_scale(id, 0.14f32)
+        let yaw = sim.core.variant_yaw_offset(id, 3.14159265f32)
+        let (tr, tg, tb) = sim.core.variant_tint(id, 0.08f32)
+        let _ = sim.core.push_instance(mut out, max_inst, mesh_palm, px, 0.0f32, pz, yaw, 0.0f32, 0.0f32, sc, sc, sc, tr, tg, tb, sim.core.FLAG_NONE)
+    }
+    for i in 0u64..LAMP_COUNT {
+        let (lx, lz) = lamp_pos(i)
+        let d = b.lamps[i]
+        let id = sim.core.EntityIdentity { archetype_id: 1u32, variant_id: i.to_u32(), seed: 100u32 + i.to_u32() * 13u32, flags: 0u32 }
+        let (tr, tg, tb) = sim.core.variant_tint(id, 0.04f32)
+        let fall = d.fall_ease(LAMP_CFG)
+        let pitch = fall * 1.49f32
+        let ly = fall * 0.055f32
+        let flag = if d.state == sim.core.DESTRUCT_INTACT && night > 0.02f32 { sim.core.FLAG_EMISSIVE } else { sim.core.FLAG_NONE }
+        let _ = sim.core.push_instance(mut out, max_inst, mesh_lamp, lx, ly, lz, b.lamp_fall_yaw[i], pitch, 0.0f32, 1.0f32, 1.0f32, 1.0f32, tr, tg, tb, flag)
+    }
+    for i in 0u64..HYDRANT_COUNT {
+        let (hx, hz) = hydrant_pos(i)
+        let d = b.hydrants[i]
+        let id = sim.core.EntityIdentity { archetype_id: 2u32, variant_id: i.to_u32(), seed: 200u32 + i.to_u32() * 19u32, flags: 0u32 }
+        let (tr, tg, tb) = sim.core.variant_tint(id, 0.05f32)
+        let pitch = d.fall_ease(HYDRANT_CFG) * 0.42f32
+        let flag = if d.state == sim.core.DESTRUCT_INTACT { sim.core.FLAG_SHINY } else { sim.core.FLAG_NONE }
+        let _ = sim.core.push_instance(mut out, max_inst, mesh_hydrant, hx, 0.0f32, hz, 0.0f32, pitch, 0.0f32, 1.0f32, 1.0f32, 1.0f32, tr, tg, tb, flag)
+    }
+    for i in 0u64..SPRAY_CAP {
+        let s = b.spray[i]
+        if !s.active { continue }
+        let denom = if s.max_life > 0.01f32 { s.max_life } else { 0.65f32 }
+        let alpha = sim.core.clamp_f32(s.life / denom, 0.0f32, 1.0f32)
+        let sz = 0.14f32 + (1.0f32 - alpha) * 0.30f32
+        let _ = sim.core.push_instance(mut out, max_inst, mesh_spray, s.x, s.y, s.z, s.vx, s.vy, s.vz, sz, sz, sz, 0.86f32, 0.95f32, 1.0f32, alpha)
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn write_boulevard_snapshot(b: BoulevardState, mut c: sim.core.FloatCursor, mut out: [f32]) -> bool {
+    if c.pos + BOULEVARD_SNAPSHOT_FLOATS > out.len() { return false }
+    for i in 0u64..LAMP_COUNT { let _ = c.write_destructible(mut out, b.lamps[i]) }
+    for i in 0u64..LAMP_COUNT { let _ = c.write_f32(mut out, b.lamp_fall_yaw[i]) }
+    for i in 0u64..HYDRANT_COUNT { let _ = c.write_destructible(mut out, b.hydrants[i]) }
+    let _ = c.write_f32(mut out, b.sfx_lamp_break_seq.to_f32())
+    let _ = c.write_f32(mut out, b.sfx_hydrant_burst_seq.to_f32())
+    let _ = c.write_f32(mut out, b.sfx_prop_repair_seq.to_f32())
+    write_furniture_snapshot(b.furniture, mut c, mut out)
+}
+
+pub fn validate_boulevard_snapshot(data: [f32], offset: u64) -> bool {
+    if offset + BOULEVARD_SNAPSHOT_FLOATS > data.len() { return false }
+    for k in 0u64..BOULEVARD_SNAPSHOT_FLOATS { if !std.f32.is_finite(data[offset + k]) { return false } }
+    true
+}
+
+@budget(max_heap_allocs: 0)
+pub fn read_boulevard_snapshot(mut b: BoulevardState, mut c: sim.core.FloatCursor, data: [f32]) -> bool {
+    if !validate_boulevard_snapshot(data, c.pos) { return false }
+    for i in 0u64..LAMP_COUNT {
+        let (ok, d) = c.read_destructible(data, LAMP_CFG); if !ok { return false }; b.lamps[i] = d
+    }
+    for i in 0u64..LAMP_COUNT {
+        let (ok, yaw) = c.read_f32(data); if !ok { return false }; b.lamp_fall_yaw[i] = sim.core.wrap_angle(yaw)
+    }
+    for i in 0u64..HYDRANT_COUNT {
+        let (ok, d) = c.read_destructible(data, HYDRANT_CFG); if !ok { return false }; b.hydrants[i] = d
+    }
+    let (_, lb) = c.read_u32(data); let (_, hb) = c.read_u32(data); let (_, pr) = c.read_u32(data)
+    b.sfx_lamp_break_seq = lb; b.sfx_hydrant_burst_seq = hb; b.sfx_prop_repair_seq = pr
+    recount_broken(mut b)
+    read_furniture_snapshot(mut b.furniture, mut c, data)
+}

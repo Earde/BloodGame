@@ -1,0 +1,53 @@
+namespace sim.slices.skyline
+
+@budget(max_heap_allocs: 0)
+pub fn write_skyline_snapshot(s: SkylineState, mut c: sim.core.FloatCursor, mut out: [f32]) -> bool {
+    if c.pos + SKYLINE_SNAPSHOT_FLOATS > out.len() { return false }
+    for i in 0u64..BILLBOARD_COUNT {
+        if !c.write_destructible(mut out, s.billboard_lights[i]) { return false }
+    }
+    let _ = c.write_f32(mut out, s.atm_it.state.to_f32())
+    let _ = c.write_f32(mut out, s.atm_it.timer)
+    let _ = c.write_f32(mut out, s.atm_it.uses.to_f32())
+    let _ = c.write_f32(mut out, s.atm_hack_count.to_f32())
+    let _ = c.write_f32(mut out, s.sfx_billboard_shatter_seq.to_f32())
+    let _ = c.write_f32(mut out, s.sfx_atm_hack_seq.to_f32())
+    let _ = c.write_f32(mut out, s.sfx_skyline_repair_seq.to_f32())
+    for _ in 0u64..3u64 { let _ = c.write_f32(mut out, 0.0f32) }
+    true
+}
+
+pub fn validate_skyline_snapshot(data: [f32], offset: u64) -> bool {
+    if data.len() < offset + SKYLINE_SNAPSHOT_FLOATS { return false }
+    for k in 0u64..SKYLINE_SNAPSHOT_FLOATS {
+        if !std.f32.is_finite(data[offset + k]) { return false }
+    }
+    true
+}
+
+@budget(max_heap_allocs: 0)
+pub fn read_skyline_snapshot(mut s: SkylineState, mut c: sim.core.FloatCursor, data: [f32]) -> bool {
+    if !validate_skyline_snapshot(data, c.pos) { return false }
+    for i in 0u64..BILLBOARD_COUNT {
+        let (ok, d) = c.read_destructible(data, BILLBOARD_LIGHT_CFG)
+        if !ok { return false }
+        s.billboard_lights[i] = d
+    }
+    let (_, ast) = c.read_u32(data)
+    let (_, atm_t) = c.read_clamped_f32(data, 0.0f32, 60.0f32)
+    let (_, uses) = c.read_u32(data)
+    let (_, hacks) = c.read_u32(data)
+    let (_, s_shat) = c.read_u32(data)
+    let (_, s_hack) = c.read_u32(data)
+    let (_, s_rep) = c.read_u32(data)
+    s.atm_it = sim.core.Interactable {
+        state: if ast <= sim.core.INTERACT_COOLDOWN { ast } else { sim.core.INTERACT_IDLE },
+        timer: atm_t, radius: ATM_INTERACT_RADIUS, uses: uses,
+    }
+    s.atm_hack_count = hacks
+    s.sfx_billboard_shatter_seq = s_shat
+    s.sfx_atm_hack_seq = s_hack
+    s.sfx_skyline_repair_seq = s_rep
+    recount_broken(mut s)
+    true
+}

@@ -1,0 +1,435 @@
+namespace sim.slices.interactions
+
+/// Lockup world geometry (1:1 parity with stash_house.glb, security_door.glb, stash_crate.glb).
+pub const LOCKUP_CX: f32 = -15.5f32
+pub const LOCKUP_CZ: f32 = 18.0f32
+pub const LOCKUP_DOOR_HINGE_X: f32 = -13.2f32
+pub const LOCKUP_DOOR_HINGE_Z: f32 = 17.32f32
+pub const LOCKUP_PADLOCK_X: f32 = -13.12f32
+pub const LOCKUP_PADLOCK_Y: f32 = 1.05f32
+pub const LOCKUP_PADLOCK_Z: f32 = 18.52f32
+pub const LOCKUP_CRATE_X: f32 = -16.4f32
+pub const LOCKUP_CRATE_Z: f32 = 18.0f32
+pub const LOCKUP_SWITCH_X: f32 = -13.46f32
+pub const LOCKUP_SWITCH_Z: f32 = 17.125f32
+pub const CRACK_RATE_BARE: f32 = 0.5556f32
+pub const CRACK_RATE_CROWBAR: f32 = 1.0526f32
+
+/// Door states.
+pub const DOOR_LOCKED: u32 = 0u32
+pub const DOOR_CRACKING: u32 = 1u32
+pub const DOOR_OPEN: u32 = 2u32
+pub const DOOR_BREACHED: u32 = 3u32
+
+/// Prompt kind tags (telemetry slot 41).
+pub const PROMPT_NONE: u32 = 0u32
+pub const PROMPT_CAR: u32 = 1u32
+pub const PROMPT_DOOR_CRACK: u32 = 2u32
+pub const PROMPT_DOOR_OPEN: u32 = 3u32
+pub const PROMPT_DOOR_CLOSE: u32 = 4u32
+pub const PROMPT_CRATE: u32 = 5u32
+pub const PROMPT_LIGHT_SWITCH: u32 = 6u32
+pub const PROMPT_FUEL_PUMP: u32 = 7u32
+pub const PROMPT_FUEL_DOOR: u32 = 8u32
+pub const PROMPT_CASH_REGISTER: u32 = 9u32
+pub const PROMPT_FUEL_BREAKER: u32 = 10u32
+
+pub const MAX_SPARKS: u64 = 48u64
+pub const CRATE_RESTOCK_S: f32 = 20.0f32
+pub const CRATE_OPEN_ANGLE: f32 = 1.60f32
+pub const DOOR_CRACKED_ANGLE: f32 = 1.8326f32 // 105 deg
+pub const DOOR_BREACH_ANGLE: f32 = 1.9548f32  // 112 deg
+pub const LIGHT_AUTO: u32 = 0u32
+pub const LIGHT_FORCED_ON: u32 = 1u32
+pub const LIGHT_FORCED_OFF: u32 = 2u32
+
+pub const PADLOCK_CFG: sim.core.DestructibleConfig = sim.core.DestructibleConfig {
+    max_hp: 50.0f32, fall_duration: 0.25f32, broken_hold: 24.0f32, repair_duration: 1.2f32,
+}
+
+@derive(Copy)
+pub struct Spark {
+    pub active: bool = false
+    pub x: f32 = 0.0f32
+    pub y: f32 = 0.0f32
+    pub z: f32 = 0.0f32
+    pub vx: f32 = 0.0f32
+    pub vy: f32 = 0.0f32
+    pub vz: f32 = 0.0f32
+    pub life: f32 = 0.0f32
+    pub max_life: f32 = 0.35f32
+}
+
+pub struct LockupState {
+    pub door_state: u32 = 0u32
+    pub door_angle: f32 = 0.0f32
+    pub door_target: f32 = 0.0f32
+    pub crack_progress: f32 = 0.0f32
+    pub last_tick_bucket: u32 = 0u32
+    pub padlock: sim.core.Destructible = sim.core.Destructible { state: 0u32, hp: 50.0f32, timer: 0.0f32 }
+    pub crate_it: sim.core.Interactable = sim.core.Interactable { state: 0u32, timer: 0.0f32, radius: 1.95f32, uses: 0u32 }
+    pub crate_lid_angle: f32 = 0.0f32
+    pub crate_looted: bool = false
+    pub pickup_reveal_timer: f32 = 0.0f32
+    pub light_override: u32 = 0u32
+    pub sfx_shot_pistol_seq: u32 = 0u32
+    pub sfx_shot_rifle_seq: u32 = 0u32
+    pub sfx_melee_seq: u32 = 0u32
+    pub sfx_reload_seq: u32 = 0u32
+    pub sfx_lock_tick_seq: u32 = 0u32
+    pub sfx_door_breach_seq: u32 = 0u32
+    pub sfx_pickup_seq: u32 = 0u32
+    pub sparks: Vec<Spark> = []
+    pub spark_cursor: u64 = 0u64
+    pub active_spark_count: u32 = 0u32
+}
+
+pub fn LockupState.new() -> LockupState {
+    let sp: Vec<Spark> = Vec.with_capacity<Spark>(MAX_SPARKS)
+    for _ in 0u64..MAX_SPARKS {
+        sp.push(Spark { active: false, x: 0.0f32, y: 0.0f32, z: 0.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, life: 0.0f32, max_life: 0.35f32 })
+    }
+    LockupState {
+        door_state: DOOR_LOCKED, door_angle: 0.0f32, door_target: 0.0f32,
+        crack_progress: 0.0f32, last_tick_bucket: 0u32,
+        padlock: sim.core.Destructible.new(PADLOCK_CFG),
+        crate_it: sim.core.Interactable.new(1.95f32),
+        crate_lid_angle: 0.0f32, crate_looted: false, pickup_reveal_timer: 0.0f32, light_override: LIGHT_AUTO,
+        sfx_shot_pistol_seq: 0u32, sfx_shot_rifle_seq: 0u32, sfx_melee_seq: 0u32,
+        sfx_reload_seq: 0u32, sfx_lock_tick_seq: 0u32, sfx_door_breach_seq: 0u32, sfx_pickup_seq: 0u32,
+        sparks: move sp, spark_cursor: 0u64, active_spark_count: 0u32,
+    }
+}
+
+pub fn LockupState.reset(mut ls: LockupState) {
+    ls.door_state = DOOR_LOCKED; ls.door_angle = 0.0f32; ls.door_target = 0.0f32
+    ls.crack_progress = 0.0f32; ls.last_tick_bucket = 0u32
+    ls.padlock = sim.core.Destructible.new(PADLOCK_CFG)
+    ls.crate_it = sim.core.Interactable.new(1.95f32)
+    ls.crate_lid_angle = 0.0f32; ls.crate_looted = false; ls.pickup_reveal_timer = 0.0f32; ls.light_override = LIGHT_AUTO
+    ls.sfx_shot_pistol_seq = 0u32; ls.sfx_shot_rifle_seq = 0u32; ls.sfx_melee_seq = 0u32
+    ls.sfx_reload_seq = 0u32; ls.sfx_lock_tick_seq = 0u32; ls.sfx_door_breach_seq = 0u32; ls.sfx_pickup_seq = 0u32
+    for i in 0u64..MAX_SPARKS {
+        let s = ls.sparks[i]; s.active = false; s.life = 0.0f32; ls.sparks[i] = s
+    }
+    ls.spark_cursor = 0u64; ls.active_spark_count = 0u32
+}
+
+pub fn is_inside_lockup(x: f32, z: f32) -> bool { x >= -17.75f32 && x <= -12.95f32 && z >= 15.55f32 && z <= 20.45f32 }
+
+pub fn is_interior_light_on(ls: LockupState, night: f32) -> bool {
+    if ls.light_override == LIGHT_FORCED_ON { true }
+    else if ls.light_override == LIGHT_FORCED_OFF { false }
+    else { night > 0.35f32 }
+}
+
+pub fn spawn_sparks(mut ls: LockupState, mut rng: sim.core.Rng, ox: f32, oy: f32, oz: f32, count: u64) {
+    for _ in 0u64..count {
+        let idx = ls.spark_cursor % MAX_SPARKS
+        ls.spark_cursor += 1u64
+        let vx = rng.next_signed() * 3.8f32 + 1.4f32
+        let vy = rng.next_unit() * 2.8f32 + 0.9f32
+        let vz = rng.next_signed() * 3.4f32
+        let life = 0.18f32 + rng.next_unit() * 0.24f32
+        ls.sparks[idx] = Spark { active: true, x: ox, y: oy, z: oz, vx: vx, vy: vy, vz: vz, life: life, max_life: life }
+    }
+    let alive: u32 = 0u32
+    for i in 0u64..MAX_SPARKS { if ls.sparks[i].active { alive += 1u32 } }
+    ls.active_spark_count = alive
+}
+
+pub fn step_sparks(mut ls: LockupState, dt: f32) {
+    let alive: u32 = 0u32
+    for i in 0u64..MAX_SPARKS {
+        let s = ls.sparks[i]
+        if !s.active { continue }
+        s.life -= dt
+        if s.life <= 0.0f32 {
+            s.active = false
+            ls.sparks[i] = s
+            continue
+        }
+        s.vy -= 9.8f32 * dt
+        s.x += s.vx * dt
+        s.y = if s.y + s.vy * dt > 0.02f32 { s.y + s.vy * dt } else { 0.02f32 }
+        s.z += s.vz * dt
+        ls.sparks[i] = s
+        alive += 1u32
+    }
+    ls.active_spark_count = alive
+}
+
+pub fn step_lockup(mut ls: LockupState, dt: f32, any_inside: bool) {
+    let pd = ls.padlock
+    let hold_repair = any_inside && pd.state == sim.core.DESTRUCT_REPAIRING
+    let pd_ev = if hold_repair {
+        sim.core.DestructibleStep { broke: false, started_repair: false, repaired: false }
+    } else {
+        pd.step(PADLOCK_CFG, dt)
+    }
+    ls.padlock = pd
+    if pd_ev.repaired && (ls.door_state == DOOR_BREACHED || ls.door_state == DOOR_OPEN) {
+        ls.door_state = DOOR_LOCKED; ls.door_target = 0.0f32; ls.crack_progress = 0.0f32; ls.last_tick_bucket = 0u32
+    }
+    let cr = ls.crate_it
+    if cr.step(dt) { ls.crate_looted = false }
+    ls.crate_it = cr
+    if ls.pickup_reveal_timer > 0.0f32 {
+        ls.pickup_reveal_timer = sim.core.clamp_f32(ls.pickup_reveal_timer - dt, 0.0f32, 2.0f32)
+    }
+    let target_lid: f32 = if ls.crate_looted { CRATE_OPEN_ANGLE } else { 0.0f32 }
+    ls.crate_lid_angle += (target_lid - ls.crate_lid_angle) * sim.core.clamp_f32(dt * 7.5f32, 0.0f32, 1.0f32)
+    ls.door_angle += (ls.door_target - ls.door_angle) * sim.core.clamp_f32(dt * 6.5f32, 0.0f32, 1.0f32)
+    step_sparks(mut ls, dt)
+}
+
+pub fn nearest_prompt(ls: LockupState, px: f32, pz: f32) -> (u32, f32) {
+    let best_kind = PROMPT_NONE
+    let best_d_sq = 999999.0f32
+    let door_dx = px - LOCKUP_PADLOCK_X
+    let door_dz = pz - 18.0f32
+    let d_door_sq = door_dx * door_dx + door_dz * door_dz
+    if d_door_sq <= 5.5225f32 {
+        best_d_sq = d_door_sq
+        best_kind = if ls.door_state == DOOR_LOCKED || ls.door_state == DOOR_CRACKING {
+            PROMPT_DOOR_CRACK
+        } else if ls.door_angle > 0.7f32 {
+            PROMPT_DOOR_CLOSE
+        } else {
+            PROMPT_DOOR_OPEN
+        }
+    }
+    if ls.door_angle > 0.55f32 || px < -13.2f32 {
+        let cr_dx = px - LOCKUP_CRATE_X
+        let cr_dz = pz - LOCKUP_CRATE_Z
+        let d_crate_sq = cr_dx * cr_dx + cr_dz * cr_dz
+        let crate_wins = d_crate_sq < best_d_sq || (px < -14.1f32 && d_crate_sq <= 5.0625f32)
+        if !ls.crate_looted && d_crate_sq <= 5.0625f32 && crate_wins {
+            best_d_sq = d_crate_sq; best_kind = PROMPT_CRATE
+        }
+        let sw_dx = px - LOCKUP_SWITCH_X
+        let sw_dz = pz - LOCKUP_SWITCH_Z
+        let d_sw_sq = sw_dx * sw_dx + sw_dz * sw_dz
+        if d_sw_sq <= 3.4225f32 && d_sw_sq < best_d_sq && best_kind != PROMPT_CRATE {
+            best_d_sq = d_sw_sq; best_kind = PROMPT_LIGHT_SWITCH
+        }
+    }
+    (best_kind, best_d_sq)
+}
+
+pub fn step_door_crack(mut ls: LockupState, mut rng: sim.core.Rng, holding_e: bool, crack_rate: f32, dt: f32) -> bool {
+    if ls.door_state != DOOR_LOCKED && ls.door_state != DOOR_CRACKING { return false }
+    if !holding_e {
+        if ls.door_state == DOOR_CRACKING {
+            ls.crack_progress = sim.core.clamp_f32(ls.crack_progress - dt * 0.45f32, 0.0f32, 1.0f32)
+            if ls.crack_progress <= 0.001f32 { ls.door_state = DOOR_LOCKED; ls.last_tick_bucket = 0u32 }
+        }
+        return false
+    }
+    ls.door_state = DOOR_CRACKING
+    let rate = if crack_rate > 0.1f32 { crack_rate } else { CRACK_RATE_BARE }
+    ls.crack_progress = sim.core.clamp_f32(ls.crack_progress + rate * dt, 0.0f32, 1.0f32)
+    let bucket = (ls.crack_progress * 4.0f32).to_u32()
+    if bucket > ls.last_tick_bucket && ls.crack_progress < 1.0f32 {
+        ls.last_tick_bucket = bucket
+        ls.sfx_lock_tick_seq += 1u32
+        spawn_sparks(mut ls, mut rng, LOCKUP_PADLOCK_X + 0.05f32, LOCKUP_PADLOCK_Y, LOCKUP_PADLOCK_Z, 4u64)
+    }
+    if ls.crack_progress >= 1.0f32 {
+        ls.door_state = DOOR_OPEN
+        ls.door_target = DOOR_CRACKED_ANGLE
+        ls.crack_progress = 0.0f32
+        ls.last_tick_bucket = 0u32
+        ls.padlock.trigger_break()
+        ls.sfx_door_breach_seq += 1u32
+        spawn_sparks(mut ls, mut rng, LOCKUP_PADLOCK_X + 0.08f32, LOCKUP_PADLOCK_Y, LOCKUP_PADLOCK_Z, 12u64)
+        return true
+    }
+    false
+}
+
+pub fn toggle_unlocked_door(mut ls: LockupState) -> bool {
+    if ls.door_state != DOOR_OPEN && ls.door_state != DOOR_BREACHED { return false }
+    ls.door_target = if ls.door_target > 0.5f32 { 0.0f32 } else { DOOR_CRACKED_ANGLE }
+    true
+}
+
+pub fn try_loot_crate(mut ls: LockupState) -> bool {
+    if ls.crate_looted { return false }
+    if !ls.crate_it.toggle(CRATE_RESTOCK_S) { return false }
+    ls.crate_looted = true
+    ls.pickup_reveal_timer = 1.8f32
+    ls.sfx_pickup_seq += 1u32
+    true
+}
+
+pub fn toggle_light_switch(mut ls: LockupState, night: f32) {
+    let currently_on = is_interior_light_on(ls, night)
+    ls.light_override = if currently_on { LIGHT_FORCED_OFF } else { LIGHT_FORCED_ON }
+}
+
+priv fn wall_hit_x(ray: sim.core.Ray2, wall_x: f32, max_t: f32, sx_neg: f32, sx_pos: f32, skip_open_door: bool) -> (f32, f32, f32) {
+    let t = sim.core.ray_vs_wall_x(ray, wall_x, max_t)
+    if t < 0.0f32 { return (-1.0f32, 0.0f32, 0.0f32) }
+    let hz = ray.oz + ray.dz * t
+    if hz < 15.38f32 || hz > 20.62f32 { return (-1.0f32, 0.0f32, 0.0f32) }
+    if skip_open_door && hz >= 17.30f32 && hz <= 18.70f32 { return (-1.0f32, 0.0f32, 0.0f32) }
+    let sx = if ray.dx < 0.0f32 { sx_neg } else { sx_pos }
+    (t, sx, hz)
+}
+
+priv fn wall_hit_z(ray: sim.core.Ray2, wall_z: f32, max_t: f32, sz_neg: f32, sz_pos: f32) -> (f32, f32, f32) {
+    let t = sim.core.ray_vs_wall_z(ray, wall_z, max_t)
+    if t < 0.0f32 { return (-1.0f32, 0.0f32, 0.0f32) }
+    let hx = ray.ox + ray.dx * t
+    if hx < -17.92f32 || hx > -13.08f32 { return (-1.0f32, 0.0f32, 0.0f32) }
+    let sz = if ray.dz < 0.0f32 { sz_neg } else { sz_pos }
+    (t, hx, sz)
+}
+
+pub fn apply_weapon_hit(mut ls: LockupState, mut rng: sim.core.Rng, ox: f32, oz: f32, yaw: f32, range: f32, damage: f32) -> bool {
+    let ray = sim.core.Ray2 { ox: ox, oz: oz, dx: -std.f32.sin(yaw), dz: -std.f32.cos(yaw) }
+    if ls.padlock.state == sim.core.DESTRUCT_INTACT {
+        let hit_t = sim.core.ray_vs_circle(ray, sim.core.Circle2 { x: LOCKUP_PADLOCK_X, z: LOCKUP_PADLOCK_Z, r: 0.42f32 }, range)
+        if hit_t >= 0.0f32 {
+            spawn_sparks(mut ls, mut rng, LOCKUP_PADLOCK_X + 0.08f32, LOCKUP_PADLOCK_Y, LOCKUP_PADLOCK_Z, 10u64)
+            let pd = ls.padlock
+            let broke = pd.damage(damage)
+            ls.padlock = pd
+            if broke {
+                ls.door_state = DOOR_BREACHED; ls.door_target = DOOR_BREACH_ANGLE; ls.crack_progress = 0.0f32
+                ls.sfx_door_breach_seq += 1u32
+                spawn_sparks(mut ls, mut rng, LOCKUP_PADLOCK_X + 0.10f32, LOCKUP_PADLOCK_Y, LOCKUP_PADLOCK_Z, 16u64)
+            } else {
+                ls.sfx_lock_tick_seq += 1u32
+            }
+            return true
+        }
+    }
+    let best_t = range + 1.0f32
+    let best_sx = 0.0f32
+    let best_sz = 0.0f32
+    let east_plane = if ray.dx < 0.0f32 { -13.08f32 } else { -13.32f32 }
+    let (et, ex, ez) = wall_hit_x(ray, east_plane, range, -13.06f32, -13.34f32, ls.door_angle >= 0.7f32)
+    if et >= 0.0f32 && et < best_t { best_t = et; best_sx = ex; best_sz = ez }
+    let (wt, wx, wz) = wall_hit_x(ray, -17.68f32, range, -17.64f32, -17.96f32, false)
+    if wt >= 0.0f32 && wt < best_t { best_t = wt; best_sx = wx; best_sz = wz }
+    let (nt, nx, nz) = wall_hit_z(ray, 15.62f32, range, 15.66f32, 15.34f32)
+    if nt >= 0.0f32 && nt < best_t { best_t = nt; best_sx = nx; best_sz = nz }
+    let (st, sx, sz) = wall_hit_z(ray, 20.38f32, range, 20.66f32, 20.34f32)
+    if st >= 0.0f32 && st < best_t { best_t = st; best_sx = sx; best_sz = sz }
+    if best_t <= range {
+        spawn_sparks(mut ls, mut rng, best_sx, 1.25f32, best_sz, 6u64)
+        return true
+    }
+    false
+}
+
+pub fn resolve_lockup_collision(ls: LockupState, x: f32, z: f32, radius: f32) -> (f32, f32) {
+    let px = x
+    let pz = z
+    let walls: [sim.core.Aabb2; 6] = [
+        sim.core.Aabb2 { min_x: -17.92f32, min_z: 15.38f32, max_x: -17.68f32, max_z: 20.62f32 }, // West
+        sim.core.Aabb2 { min_x: -17.92f32, min_z: 15.38f32, max_x: -13.08f32, max_z: 15.62f32 }, // North
+        sim.core.Aabb2 { min_x: -17.92f32, min_z: 20.38f32, max_x: -13.08f32, max_z: 20.62f32 }, // South
+        sim.core.Aabb2 { min_x: -13.32f32, min_z: 15.38f32, max_x: -13.08f32, max_z: 17.30f32 }, // East N
+        sim.core.Aabb2 { min_x: -13.32f32, min_z: 18.70f32, max_x: -13.08f32, max_z: 20.62f32 }, // East S
+        sim.core.Aabb2 { min_x: -17.51f32, min_z: 15.79f32, max_x: -16.47f32, max_z: 16.22f32 }, // NW ammo rack
+    ]
+    for i in 0u64..6u64 {
+        let hit = sim.core.push_out_aabb(sim.core.Circle2 { x: px, z: pz, r: radius }, walls[i])
+        if hit.hit { px += hit.nx * hit.depth; pz += hit.nz * hit.depth }
+    }
+    if ls.door_angle < 0.7f32 {
+        let d_hit = sim.core.push_out_aabb(
+            sim.core.Circle2 { x: px, z: pz, r: radius },
+            sim.core.Aabb2 { min_x: -13.32f32, min_z: 17.30f32, max_x: -13.08f32, max_z: 18.70f32 },
+        )
+        if d_hit.hit { px += d_hit.nx * d_hit.depth; pz += d_hit.nz * d_hit.depth }
+    }
+    let c_hit = sim.core.push_out_aabb(
+        sim.core.Circle2 { x: px, z: pz, r: radius },
+        sim.core.Aabb2 { min_x: -16.71f32, min_z: 17.42f32, max_x: -16.09f32, max_z: 18.58f32 },
+    )
+    if c_hit.hit { px += c_hit.nx * c_hit.depth; pz += c_hit.nz * c_hit.depth }
+    (px, pz)
+}
+
+pub fn emit_lockup(
+    ls: LockupState, mut out: Vec<f32>, max_inst: u64,
+    m_house: f32, m_door: f32, m_crate: f32, m_pickup: f32, m_spark: f32, night: f32,
+) {
+    let light_flag: f32 = if is_interior_light_on(ls, night) { sim.core.FLAG_EMISSIVE } else { sim.core.FLAG_NONE }
+    let _ = sim.core.push_instance(mut out, max_inst, m_house, LOCKUP_CX, 0.0f32, LOCKUP_CZ, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, light_flag)
+
+    let padlock_bit: u32 = if ls.padlock.state == sim.core.DESTRUCT_INTACT { sim.core.FLAG_SHINY.to_u32() } else { 0u32 }
+    let door_flags = ((ls.door_state << 4u32) | padlock_bit).to_f32()
+    // Door GLB spans +X (0..1.36m). Yaw -pi/2 rotates +X to +Z across the east doorway.
+    let _ = sim.core.push_instance(mut out, max_inst, m_door, LOCKUP_DOOR_HINGE_X, 0.0f32, LOCKUP_DOOR_HINGE_Z, -1.5707963f32 + ls.door_angle, ls.crack_progress, 0.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, door_flags)
+
+    let crate_flag: f32 = if ls.crate_looted { sim.core.FLAG_NONE } else { sim.core.FLAG_EMISSIVE }
+    let _ = sim.core.push_instance(mut out, max_inst, m_crate, LOCKUP_CRATE_X, 0.0f32, LOCKUP_CRATE_Z, 1.5707963f32, ls.crate_lid_angle, 0.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, crate_flag)
+
+    if (ls.pickup_reveal_timer > 0.0f32 || !ls.crate_looted) && ls.crate_lid_angle > 0.35f32 {
+        let _ = sim.core.push_instance(mut out, max_inst, m_pickup, LOCKUP_CRATE_X, 0.56f32, LOCKUP_CRATE_Z, 0.0f32, 0.0f32, 0.0f32, 0.72f32, 0.72f32, 0.72f32, 1.0f32, 1.0f32, 1.0f32, sim.core.FLAG_EMISSIVE)
+    }
+    for i in 0u64..MAX_SPARKS {
+        let s = ls.sparks[i]
+        if !s.active { continue }
+        let alpha = sim.core.clamp_f32(s.life / (if s.max_life > 0.01f32 { s.max_life } else { 0.35f32 }), 0.0f32, 1.0f32)
+        let _ = sim.core.push_instance(mut out, max_inst, m_spark, s.x, s.y, s.z, s.vx, s.vy, s.vz, 0.22f32, 0.04f32, 0.04f32, 1.0f32, 0.82f32, 0.42f32, alpha)
+    }
+}
+
+pub fn write_lockup_snapshot(ls: LockupState, mut c: sim.core.FloatCursor, mut out: [f32]) -> bool {
+    if c.pos + 16u64 > out.len() { return false }
+    let _ = c.write_f32(mut out, ls.door_state.to_f32())
+    let _ = c.write_f32(mut out, ls.door_angle)
+    let _ = c.write_f32(mut out, ls.crack_progress)
+    let _ = c.write_f32(mut out, ls.padlock.state.to_f32())
+    let _ = c.write_f32(mut out, ls.padlock.hp)
+    let _ = c.write_f32(mut out, ls.padlock.timer)
+    let _ = c.write_f32(mut out, ls.crate_it.state.to_f32())
+    let _ = c.write_f32(mut out, ls.crate_lid_angle)
+    let _ = c.write_f32(mut out, ls.crate_it.timer)
+    let _ = c.write_f32(mut out, ls.light_override.to_f32())
+    let _ = c.write_f32(mut out, ls.sfx_shot_pistol_seq.to_f32())
+    let _ = c.write_f32(mut out, ls.sfx_shot_rifle_seq.to_f32())
+    let _ = c.write_f32(mut out, ls.sfx_melee_seq.to_f32())
+    let _ = c.write_f32(mut out, ls.sfx_reload_seq.to_f32())
+    let _ = c.write_f32(mut out, ls.sfx_lock_tick_seq.to_f32())
+    let _ = c.write_f32(mut out, ls.sfx_door_breach_seq.to_f32())
+    true
+}
+
+pub fn read_lockup_snapshot(mut ls: LockupState, mut c: sim.core.FloatCursor, data: [f32]) -> bool {
+    if c.pos + 16u64 > data.len() { return false }
+    for k in 0u64..16u64 { if !std.f32.is_finite(data[c.pos + k]) { return false } }
+    let (_, ds) = c.read_u32(data)
+    let (_, da) = c.read_clamped_f32(data, 0.0f32, 2.2f32)
+    let (_, cp) = c.read_clamped_f32(data, 0.0f32, 1.0f32)
+    let (_, ps) = c.read_u32(data)
+    let (_, php) = c.read_clamped_f32(data, 0.0f32, PADLOCK_CFG.max_hp)
+    let (_, pt) = c.read_clamped_f32(data, 0.0f32, 60.0f32)
+    let (_, cs) = c.read_u32(data)
+    let (_, cla) = c.read_clamped_f32(data, 0.0f32, 2.0f32)
+    let (_, ct) = c.read_clamped_f32(data, 0.0f32, 60.0f32)
+    let (_, lo) = c.read_u32(data)
+    let (_, s_p) = c.read_u32(data)
+    let (_, s_r) = c.read_u32(data)
+    let (_, s_m) = c.read_u32(data)
+    let (_, s_rel) = c.read_u32(data)
+    let (_, s_lt) = c.read_u32(data)
+    let (_, s_db) = c.read_u32(data)
+    ls.door_state = if ds <= DOOR_BREACHED { ds } else { DOOR_LOCKED }
+    ls.door_angle = da; ls.door_target = da; ls.crack_progress = cp
+    ls.padlock.state = if ps <= sim.core.DESTRUCT_REPAIRING { ps } else { sim.core.DESTRUCT_INTACT }
+    ls.padlock.hp = php; ls.padlock.timer = pt
+    ls.crate_it.state = if cs <= sim.core.INTERACT_COOLDOWN { cs } else { sim.core.INTERACT_IDLE }
+    ls.crate_looted = ls.crate_it.state == sim.core.INTERACT_COOLDOWN
+    ls.crate_lid_angle = cla; ls.crate_it.timer = ct
+    ls.light_override = if lo <= LIGHT_FORCED_OFF { lo } else { LIGHT_AUTO }
+    ls.sfx_shot_pistol_seq = s_p; ls.sfx_shot_rifle_seq = s_r; ls.sfx_melee_seq = s_m
+    ls.sfx_reload_seq = s_rel; ls.sfx_lock_tick_seq = s_lt; ls.sfx_door_breach_seq = s_db
+    true
+}

@@ -1,0 +1,152 @@
+namespace sim.slices.character
+
+test "character locomotion sprint stamina crouch jump and land behave accurately" {
+    let c = make_character(0u32, -2.2f32, 24.0f32, true)
+    assert c.mode == MODE_ON_FOOT
+    assert c.y == 0.0f32
+    assert c.x < -4.0f32
+
+    // Walk / jog forward.
+    let z0 = c.z
+    let saw_step = false
+    for _ in 0u64..40u64 {
+        let r = step_character_on_foot(mut c, sim.core.INPUT_THROTTLE, 0.016f32)
+        if r.footstep { saw_step = true }
+    }
+    assert c.z < z0 - 2.0f32
+    assert saw_step
+    assert c.anim_state == ANIM_JOG
+
+    // Sprint drains stamina and increases speed.
+    let stam0 = c.stamina
+    for _ in 0u64..35u64 {
+        let _ = step_character_on_foot(mut c, sim.core.INPUT_THROTTLE | sim.core.INPUT_ACTION_ALT, 0.016f32)
+    }
+    assert c.stamina < stam0 - 0.08f32
+    assert c.speed > JOG_SPEED + 1.0f32
+    assert c.anim_state == ANIM_RUN
+
+    // Crouch toggle slows speed and sets ANIM_CROUCH.
+    let _ = step_character_on_foot(mut c, sim.core.INPUT_CROUCH, 0.016f32)
+    assert c.crouch_blend > 0.5f32
+    assert c.anim_state == ANIM_CROUCH
+    let _ = step_character_on_foot(mut c, 0u32, 0.016f32)
+    let _ = step_character_on_foot(mut c, sim.core.INPUT_CROUCH, 0.016f32)
+    assert c.crouch_blend < 0.5f32
+
+    // Jump arc goes airborne and lands cleanly at y = 0.0.
+    let jres = step_character_on_foot(mut c, sim.core.INPUT_JUMP, 0.016f32)
+    assert jres.jumped
+    assert !c.grounded
+    assert c.anim_state == ANIM_JUMP
+    let max_y = 0.0f32
+    let saw_land = false
+    for _ in 0u64..60u64 {
+        let lr = step_character_on_foot(mut c, 0u32, 0.016f32)
+        if c.y > max_y { max_y = c.y }
+        if lr.landed { saw_land = true }
+    }
+    assert max_y > 0.5f32
+    assert saw_land
+    assert c.grounded
+    assert c.y == 0.0f32
+
+    // Emote triggers and counts down cleanly.
+    let er = step_character_on_foot(mut c, sim.core.INPUT_FIRE, 0.016f32)
+    assert er.emote_started
+    assert c.anim_state == ANIM_EMOTE
+}
+
+test "character enter seated drive and exit vehicle preserve hull clearance" {
+    let c = make_character(0u32, -2.2f32, 24.0f32, true)
+    enter_vehicle(mut c, 0u32)
+    assert c.mode == MODE_IN_VEHICLE
+    assert c.vehicle_id == 0u32
+    assert c.anim_state == ANIM_DRIVE
+
+    let exit_now = sync_character_in_vehicle(mut c, 0u32, 2.0f32, 0.0f32, 10.0f32, 0.0f32, 14.0f32, 0.016f32)
+    assert !exit_now
+    assert sim.core.abs_f32(c.x - 1.62f32) < 0.02f32
+    assert c.speed == 14.0f32
+
+    exit_vehicle(mut c, 2.0f32, 10.0f32, 0.0f32)
+    assert c.mode == MODE_ON_FOOT
+    assert c.vehicle_id == NO_VEHICLE
+    assert c.y == 0.0f32
+    // Left door exit at -2.15 m from car center clears ~1.12 m half-width by >= 1.0 m!
+    assert sim.core.abs_f32(c.x - (2.0f32 - EXIT_SIDE_OFFSET)) < 0.02f32
+
+    // Collision push-out prevents standing inside car hull.
+    c.x = 2.5f32
+    c.z = 10.0f32
+    assert resolve_char_vs_vehicle(mut c, 2.0f32, 10.0f32)
+    let dx = c.x - 2.0f32
+    let dz = c.z - 10.0f32
+    assert std.f32.sqrt(dx * dx + dz * dz) >= CHAR_RADIUS + VEHICLE_COLLIDE_RADIUS - 0.02f32
+}
+
+test "character snapshot round-trip rejects NaN and preserves fields" {
+    let chars: Vec<Character> = Vec.with_capacity<Character>(2u64)
+    let a = make_character(0u32, -2.2f32, 24.0f32, true)
+    a.x = 1.25f32
+    a.z = 12.5f32
+    a.stamina = 0.62f32
+    a.anim_state = ANIM_RUN
+    let b = make_character(1u32, 2.8f32, 24.0f32, false)
+    chars.push(move a)
+    chars.push(move b)
+
+    let buf: [f32; 20] = [0.0f32; 20]
+    let wc = sim.core.FloatCursor.new(0u64)
+    assert write_characters_snapshot(chars, mut wc, mut buf)
+    assert validate_characters_snapshot(buf, 0u64, 2u64)
+
+    let dst: Vec<Character> = Vec.with_capacity<Character>(2u64)
+    dst.push(make_character(0u32, 0.0f32, 0.0f32, false))
+    dst.push(make_character(1u32, 0.0f32, 0.0f32, true))
+    let rc = sim.core.FloatCursor.new(0u64)
+    assert read_characters_snapshot(mut dst, mut rc, buf)
+    assert dst[0].active
+    assert !dst[1].active
+    assert sim.core.abs_f32(dst[0].x - 1.25f32) < 0.001f32
+    assert sim.core.abs_f32(dst[0].stamina - 0.62f32) < 0.001f32
+    assert dst[0].anim_state == ANIM_RUN
+
+    buf[3] = 0.0f32 / 0.0f32
+    assert !validate_characters_snapshot(buf, 0u64, 2u64)
+}
+
+test "wall-pinned exit_vehicle falls back to passenger side and odd players spawn right" {
+    let p1 = make_character(1u32, 2.8f32, 24.0f32, true)
+    assert p1.x > 5.0f32
+
+    let c = make_character(0u32, -24.0f32, 0.0f32, true)
+    enter_vehicle(mut c, 0u32)
+    exit_vehicle(mut c, -24.0f32, 0.0f32, 0.0f32)
+    assert c.mode == MODE_ON_FOOT
+    assert c.x > -24.0f32 + 1.8f32
+
+    // resolve_char_collisions separates overlapping on-foot characters cleanly.
+    let pair: Vec<Character> = Vec.with_capacity<Character>(2u64)
+    let a = make_character(0u32, 0.0f32, 0.0f32, true)
+    let b = make_character(1u32, 0.0f32, 0.0f32, true)
+    a.x = 0.0f32; a.z = 0.0f32
+    b.x = 0.2f32; b.z = 0.0f32
+    pair.push(move a); pair.push(move b)
+    resolve_char_collisions(mut pair)
+    assert sim.core.abs_f32(pair[1].x - pair[0].x) >= CHAR_RADIUS * 2.0f32 - 0.02f32
+}
+
+test "stamina exhaustion halts sprint and emote cancels on movement" {
+    let c = make_character(0u32, 0.0f32, 0.0f32, true)
+    c.stamina = 0.02f32
+    let r = step_character_on_foot(mut c, sim.core.INPUT_THROTTLE | sim.core.INPUT_ACTION_ALT, 0.016f32)
+    assert !r.sprinting
+    assert c.stamina > 0.02f32
+
+    let er = step_character_on_foot(mut c, sim.core.INPUT_FIRE, 0.016f32)
+    assert er.emote_started
+    assert c.anim_state == ANIM_EMOTE
+    let _ = step_character_on_foot(mut c, sim.core.INPUT_THROTTLE, 0.016f32)
+    assert c.emote_timer == 0.0f32
+}

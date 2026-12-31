@@ -118,6 +118,48 @@ export async function auditGlbBuffer(bytes, spec, palette = null) {
     assert(hasColor, `${fileName}: mesh '${vcName}' is missing COLOR_0 vertex color attribute`)
   }
 
+  const skins = root.listSkins()
+  const maxJointCount = skins.reduce((mx, s) => Math.max(mx, s.listJoints().length), 0)
+  if (spec.requireSkin) {
+    assert(skins.length > 0, `${fileName}: requireSkin=true but GLB has no skins`)
+    const skinNodeNames = new Set(
+      root.listNodes().filter((n) => n.getSkin() !== null && n.getMesh() !== null).map((n) => n.getMesh().getName()),
+    )
+    assert(skinNodeNames.size > 0, `${fileName}: requireSkin=true but no mesh node references a skin`)
+    for (const node of root.listNodes()) {
+      if (!node.getSkin() || !node.getMesh()) continue
+      for (const prim of node.getMesh().listPrimitives()) {
+        assert(
+          prim.getAttribute('JOINTS_0') !== null && prim.getAttribute('WEIGHTS_0') !== null,
+          `${fileName}: skinned mesh '${node.getMesh().getName()}' is missing JOINTS_0 or WEIGHTS_0`,
+        )
+      }
+    }
+  }
+  if (spec.maxJoints !== undefined) {
+    assert(maxJointCount <= spec.maxJoints, `${fileName}: skin joints=${maxJointCount} exceeds maxJoints=${spec.maxJoints}`)
+  }
+
+  const animations = root.listAnimations()
+  const animNames = animations.map((a) => a.getName())
+  if (Array.isArray(spec.requiredAnimations) && spec.requiredAnimations.length > 0) {
+    const animByName = new Map(animations.map((a) => [a.getName(), a]))
+    for (const reqAnim of spec.requiredAnimations) {
+      const anim = animByName.get(reqAnim)
+      assert(anim, `${fileName}: missing required animation '${reqAnim}' (found: ${animNames.join(', ')})`)
+      const channels = anim.listChannels()
+      assert(channels.length > 0, `${fileName}: animation '${reqAnim}' has no channels`)
+      let maxTime = 0
+      for (const ch of channels) {
+        const input = ch.getSampler()?.getInput()
+        if (!input || input.getCount() === 0) continue
+        const lastT = input.getElement(input.getCount() - 1, [0])[0]
+        if (lastT > maxTime) maxTime = lastT
+      }
+      assert(maxTime > 0.001, `${fileName}: animation '${reqAnim}' has zero/non-positive duration (${maxTime})`)
+    }
+  }
+
   let totalTriangles = 0
   const warnings = []
   const box = {
@@ -234,8 +276,10 @@ export async function auditGlbBuffer(bytes, spec, palette = null) {
   const minY = box.min[1]
 
   if (spec.bounds) {
-    const [loMinY, hiMinY] = spec.bounds.minY
-    assert(minY >= loMinY && minY <= hiMinY, `${fileName}: minY=${minY.toFixed(4)} outside [${loMinY}, ${hiMinY}] (asset base must match declared minY ground/pivot contact)`)
+    if (spec.bounds.minY) {
+      const [loMinY, hiMinY] = spec.bounds.minY
+      assert(minY >= loMinY && minY <= hiMinY, `${fileName}: minY=${minY.toFixed(4)} outside [${loMinY}, ${hiMinY}] (asset base must match declared minY ground/pivot contact)`)
+    }
     const [loW, hiW] = spec.bounds.widthX
     assert(widthX >= loW && widthX <= hiW, `${fileName}: widthX=${widthX.toFixed(3)} outside [${loW}, ${hiW}]`)
     const [loH, hiH] = spec.bounds.heightY
@@ -253,6 +297,9 @@ export async function auditGlbBuffer(bytes, spec, palette = null) {
     bytes: buf.byteLength,
     triangles: totalTriangles,
     materials: materials.length,
+    skins: skins.length,
+    maxJoints: maxJointCount,
+    animations: animNames,
     meshes: Array.from(meshesByName.keys()),
     validatorErrors: validation.issues.numErrors,
     validatorWarnings: validation.issues.numWarnings,

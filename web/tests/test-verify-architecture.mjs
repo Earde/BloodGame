@@ -156,4 +156,205 @@ runCase('pycache-excluded-from-map', (root) => {
   assert.equal(report.mapFresh, true)
 })
 
+runCase('local-light-cap-at-cap-passes', (root) => {
+  writeFixtureFile(root, 'web/src/slices/a/mod.ts', [
+    "import { TELEMETRY_FLOATS } from '../world-abi'",
+    'export function setupA(createLocalLightManager: any, scene: any, tier: string) {',
+    '  const shared = createLocalLightManager(scene, 7)',
+    "  shared.setMaxActive(tier === 'low' ? 0 : tier === 'medium' ? 3 : 7)",
+    '  return TELEMETRY_FLOATS',
+    '}',
+    'export const A_VAL = 1',
+    '',
+  ].join('\n'))
+  writeFixtureFile(root, 'web/src/slices/b/mod.ts', [
+    "import { INSTANCE_STRIDE } from '../../engine/abi'",
+    'export function setupB(createLocalLightManager: any, scene: any) {',
+    '  createLocalLightManager(scene, 1)',
+    '  return INSTANCE_STRIDE',
+    '}',
+    'export const B_VAL = 1',
+    '',
+  ].join('\n'))
+  writeFixtureFile(root, 'web/src/slices/c/mod.ts', [
+    'export function setupC(createLocalLightManager: any, scene: any, tier: string) {',
+    '  const lm = createLocalLightManager(scene, 2)',
+    "  lm.setMaxActive(tier === 'low' ? 0 : 2)",
+    '  return 1',
+    '}',
+    '',
+  ].join('\n'))
+  writeFixtureFile(root, 'web/src/app/bootstrap.ts', [
+    "import { A_VAL } from '../slices/a/mod'",
+    "import { B_VAL } from '../slices/b/mod'",
+    "import { setupC } from '../slices/c/mod'",
+    'export function boot() { return A_VAL + B_VAL + setupC(null, null, "low") }',
+    '',
+  ].join('\n'))
+  writeFixtureFile(root, 'docs/CODEBASE_MAP.json', canonicalJson(buildCodebaseMap(root, null)))
+}, (status, report) => {
+  assert.equal(status, 0)
+  assert.equal(report.ok, true)
+  assert.equal(report.localLights.medium, 6)
+  assert.equal(report.localLights.high, 10)
+})
+
+runCase('local-light-cap-over-cap-fails', (root) => {
+  writeFixtureFile(root, 'web/src/slices/a/mod.ts', [
+    "import { TELEMETRY_FLOATS } from '../world-abi'",
+    'export function setupA(createLocalLightManager: any, scene: any, tier: string) {',
+    '  const shared = createLocalLightManager(scene, 8)',
+    "  shared.setMaxActive(tier === 'low' ? 0 : tier === 'medium' ? 4 : 8)",
+    '  return TELEMETRY_FLOATS',
+    '}',
+    'export const A_VAL = 1',
+    '',
+  ].join('\n'))
+  writeFixtureFile(root, 'web/src/slices/b/mod.ts', [
+    "import { INSTANCE_STRIDE } from '../../engine/abi'",
+    'export function setupB(createLocalLightManager: any, scene: any, tier: string) {',
+    '  const lm = createLocalLightManager(scene, 3)',
+    "  lm.setMaxActive(tier === 'low' ? 0 : 3)",
+    '  return INSTANCE_STRIDE',
+    '}',
+    'export const B_VAL = 1',
+    '',
+  ].join('\n'))
+  writeFixtureFile(root, 'docs/CODEBASE_MAP.json', canonicalJson(buildCodebaseMap(root, null)))
+}, (status, report) => {
+  assert.equal(status, 1)
+  const hits = report.issues.filter((i) => i.kind === 'local-light-cap-exceeded')
+  assert.ok(hits.some((h) => h.tier === 'medium' && h.total === 7))
+  assert.ok(hits.some((h) => h.tier === 'high' && h.total === 11))
+})
+
+runCase('prompt-parity-pass', (root) => {
+  writeFixtureFile(root, 'sim/game/slices/a/prompts.blood', [
+    'namespace sim.slices.a',
+    'pub const PROMPT_NONE: u32 = 0u32',
+    'pub const PROMPT_CAR: u32 = 1u32',
+    'pub const PROMPT_ATM: u32 = 11u32',
+    '',
+  ].join('\n'))
+  writeFixtureFile(root, 'web/src/app/hud.ts', [
+    'const PROMPT_LABELS: Record<number, string> = {',
+    "  1: 'ENTER CAR',",
+    "  11: 'HACK ATM',",
+    '}',
+    'export function promptCount() { return Object.keys(PROMPT_LABELS).length }',
+    '',
+  ].join('\n'))
+  writeFixtureFile(root, 'web/src/app/bootstrap.ts', [
+    "import { A_VAL } from '../slices/a/mod'",
+    "import { B_VAL } from '../slices/b/mod'",
+    "import { promptCount } from './hud'",
+    'export function boot() { return A_VAL + B_VAL + promptCount() }',
+    '',
+  ].join('\n'))
+  writeFixtureFile(root, 'docs/CODEBASE_MAP.json', canonicalJson(buildCodebaseMap(root, null)))
+}, (status, report) => {
+  assert.equal(status, 0)
+  assert.equal(report.ok, true)
+  assert.equal(report.promptParity.checked, true)
+  assert.equal(report.promptParity.bloodPrompts, 2)
+  assert.equal(report.promptParity.hudLabels, 2)
+  assert.equal(report.promptParity.mismatches, 0)
+})
+
+runCase('prompt-parity-fail-missing-label', (root) => {
+  writeFixtureFile(root, 'sim/game/slices/a/prompts.blood', [
+    'namespace sim.slices.a',
+    'pub const PROMPT_NONE: u32 = 0u32',
+    'pub const PROMPT_CAR: u32 = 1u32',
+    'pub const PROMPT_VAULT: u32 = 12u32',
+    '',
+  ].join('\n'))
+  writeFixtureFile(root, 'web/src/app/hud.ts', [
+    'const PROMPT_LABELS: Record<number, string> = {',
+    "  1: 'ENTER CAR',",
+    '}',
+    'export function promptCount() { return Object.keys(PROMPT_LABELS).length }',
+    '',
+  ].join('\n'))
+  writeFixtureFile(root, 'web/src/app/bootstrap.ts', [
+    "import { A_VAL } from '../slices/a/mod'",
+    "import { B_VAL } from '../slices/b/mod'",
+    "import { promptCount } from './hud'",
+    'export function boot() { return A_VAL + B_VAL + promptCount() }',
+    '',
+  ].join('\n'))
+  writeFixtureFile(root, 'docs/CODEBASE_MAP.json', canonicalJson(buildCodebaseMap(root, null)))
+}, (status, report) => {
+  assert.equal(status, 1)
+  const hits = report.issues.filter((i) => i.kind === 'prompt-parity-mismatch')
+  assert.equal(hits.length, 1)
+  assert.equal(hits[0].name, 'PROMPT_VAULT')
+  assert.equal(hits[0].value, 12)
+  assert.equal(hits[0].bloodFile, 'sim/game/slices/a/prompts.blood')
+})
+
+runCase('lod1-texture-share-pass', (root) => {
+  writeFixtureFile(root, 'web/src/slices/a/mod.ts', [
+    "import { TELEMETRY_FLOATS } from '../world-abi'",
+    'declare function extractLod1PoolsSharingMaterials(scene: any): any[]',
+    'declare function extractGltfPoolsPreserveMaps(scene: any): any[]',
+    'export function loadA(loader: any, fullGltf: any, lod1Gltf: any) {',
+    "  const url = './assets/prop_lod1.glb'",
+    '  const full = extractGltfPoolsPreserveMaps(fullGltf.scene)',
+    '  const lod1 = extractLod1PoolsSharingMaterials(lod1Gltf.scene)',
+    '  return url.length + full.length + lod1.length + TELEMETRY_FLOATS + Boolean(loader).valueOf()',
+    '}',
+    'export const A_VAL = 1',
+    '',
+  ].join('\n'))
+  writeFixtureFile(root, 'docs/CODEBASE_MAP.json', canonicalJson(buildCodebaseMap(root, null)))
+}, (status, report) => {
+  assert.equal(status, 0)
+  assert.equal(report.ok, true)
+  assert.equal(report.lod1TextureShare.lod1Files, 1)
+  assert.equal(report.lod1TextureShare.violations, 0)
+})
+
+runCase('lod1-texture-share-fail-missing-helper', (root) => {
+  writeFixtureFile(root, 'web/src/slices/a/mod.ts', [
+    "import { TELEMETRY_FLOATS } from '../world-abi'",
+    'declare function extractGltfPoolsPreserveMaps(scene: any): any[]',
+    'export function loadA(lod1Gltf: any) {',
+    "  const url = './assets/prop_lod1.glb'",
+    '  const lod1 = extractGltfPoolsPreserveMaps(lod1Gltf.scene)',
+    '  return url.length + lod1.length + TELEMETRY_FLOATS',
+    '}',
+    'export const A_VAL = 1',
+    '',
+  ].join('\n'))
+  writeFixtureFile(root, 'docs/CODEBASE_MAP.json', canonicalJson(buildCodebaseMap(root, null)))
+}, (status, report) => {
+  assert.equal(status, 1)
+  const hits = report.issues.filter((i) => i.kind === 'lod1-texture-duplication')
+  assert.equal(hits.length, 1)
+  assert.equal(hits[0].file, 'web/src/slices/a/mod.ts')
+})
+
+runCase('lod1-texture-share-fail-preserve-maps-on-lod1', (root) => {
+  writeFixtureFile(root, 'web/src/slices/a/mod.ts', [
+    "import { TELEMETRY_FLOATS } from '../world-abi'",
+    'declare function extractLod1PoolsSharingMaterials(scene: any): any[]',
+    'declare function extractGltfPoolsPreserveMaps(scene: any): any[]',
+    'export function loadA(lod1A: any, lod1B: any) {',
+    "  const url = './assets/prop_lod1.glb'",
+    '  const a = extractLod1PoolsSharingMaterials(lod1A.scene)',
+    '  const b = extractGltfPoolsPreserveMaps(lod1B.scene)',
+    '  return url.length + a.length + b.length + TELEMETRY_FLOATS',
+    '}',
+    'export const A_VAL = 1',
+    '',
+  ].join('\n'))
+  writeFixtureFile(root, 'docs/CODEBASE_MAP.json', canonicalJson(buildCodebaseMap(root, null)))
+}, (status, report) => {
+  assert.equal(status, 1)
+  const hits = report.issues.filter((i) => i.kind === 'lod1-texture-duplication')
+  assert.equal(hits.length, 1)
+  assert.equal(hits[0].file, 'web/src/slices/a/mod.ts')
+})
+
 console.log(JSON.stringify({ ok: true, passed: results.length, cases: results }, null, 2))

@@ -1,0 +1,331 @@
+namespace sim.slices.interactions
+
+test "inventory starts with pistol and crowbar equips cycles and reloads cleanly" {
+    let inv = make_inventory()
+    assert inv.equipped == WEAPON_FISTS
+    assert has_weapon(inv, WEAPON_PISTOL)
+    assert has_weapon(inv, WEAPON_CROWBAR)
+    assert !has_weapon(inv, WEAPON_RIFLE)
+
+    let _ = step_inventory(mut inv, sim.core.INPUT_SLOT_2, true, 0.016f32)
+    assert inv.equipped == WEAPON_PISTOL
+    let _ = step_inventory(mut inv, sim.core.INPUT_SLOT_4, true, 0.016f32)
+    assert inv.equipped == WEAPON_PISTOL
+
+    let shot = step_inventory(mut inv, sim.core.INPUT_FIRE, true, 0.016f32)
+    assert shot.fired_pistol
+    assert inv.pistol_mag == PISTOL_MAG_MAX - 1u32
+
+    let _ = step_inventory(mut inv, 0u32, true, 0.30f32)
+    let rel = step_inventory(mut inv, sim.core.INPUT_RELOAD, true, 0.016f32)
+    assert rel.reloaded
+    assert inv.reload_timer > 0.0f32
+    for _ in 0u64..60u64 {
+        let _ = step_inventory(mut inv, 0u32, true, 0.016f32)
+    }
+    assert inv.pistol_mag == PISTOL_MAG_MAX
+    assert inv.pistol_res == 35u32
+
+    let _ = step_inventory(mut inv, sim.core.INPUT_WEAPON_CYCLE, true, 0.016f32)
+    assert inv.equipped == WEAPON_CROWBAR
+    let _ = step_inventory(mut inv, 0u32, true, 0.016f32)
+    let _ = step_inventory(mut inv, sim.core.INPUT_WEAPON_CYCLE, true, 0.016f32)
+    assert inv.equipped == WEAPON_FISTS
+}
+
+test "door cracking with crowbar is twice as fast as bare hands and emits tumbler ticks" {
+    let ls_hand = LockupState.new()
+    let rng_h = sim.core.Rng.new(7u32)
+    for _ in 0u64..60u64 {
+        let _ = step_door_crack(mut ls_hand, mut rng_h, true, CRACK_RATE_BARE, 0.016f32)
+    }
+    assert ls_hand.door_state == DOOR_CRACKING
+    assert ls_hand.crack_progress > 0.45f32 && ls_hand.crack_progress < 0.70f32
+    assert ls_hand.sfx_lock_tick_seq >= 1u32
+
+    let ls_cb = LockupState.new()
+    let rng_c = sim.core.Rng.new(7u32)
+    let opened = false
+    for _ in 0u64..65u64 {
+        if step_door_crack(mut ls_cb, mut rng_c, true, CRACK_RATE_CROWBAR, 0.016f32) {
+            opened = true
+        }
+    }
+    assert opened
+    assert ls_cb.door_state == DOOR_OPEN
+    assert ls_cb.padlock.state != sim.core.DESTRUCT_INTACT
+    assert ls_cb.sfx_door_breach_seq == 1u32
+    assert ls_cb.active_spark_count > 0u32
+}
+
+test "hitscan pistol breaches padlock spawns sparks and opens locked doorway collision" {
+    let ls = LockupState.new()
+    let rng = sim.core.Rng.new(99u32)
+    // Door closed blocks movement from x=-12.8 toward interior.
+    let (bx, _) = resolve_lockup_collision(ls, -12.8f32, 18.0f32, 0.42f32)
+    assert bx > -12.75f32
+
+    // Fire 2 shots straight west (-X => yaw = pi/2) at padlock z=18.52.
+    let h1 = apply_weapon_hit(mut ls, mut rng, -10.0f32, 18.52f32, 1.5707963f32, 24.0f32, 28.0f32)
+    assert h1
+    assert ls.door_state == DOOR_LOCKED
+    let h2 = apply_weapon_hit(mut ls, mut rng, -10.0f32, 18.52f32, 1.5707963f32, 24.0f32, 28.0f32)
+    assert h2
+    assert ls.door_state == DOOR_BREACHED
+    assert ls.sfx_door_breach_seq == 1u32
+
+    for _ in 0u64..40u64 { step_lockup(mut ls, 0.016f32, false) }
+    assert ls.door_angle > 1.2f32
+    let (ox, _) = resolve_lockup_collision(ls, -12.8f32, 18.0f32, 0.42f32)
+    assert sim.core.abs_f32(ox - (-12.8f32)) < 0.02f32
+}
+
+test "crate looting grants rifle and restocks after cooldown while sparks decay to zero" {
+    let ls = LockupState.new()
+    let inv = make_inventory()
+    let rng = sim.core.Rng.new(5u32)
+    assert try_loot_crate(mut ls)
+    grant_rifle_and_refill(mut inv)
+    assert ls.crate_looted
+    assert ls.sfx_pickup_seq == 1u32
+    assert has_weapon(inv, WEAPON_RIFLE)
+    assert !try_loot_crate(mut ls)
+
+    spawn_sparks(mut ls, mut rng, -13.0f32, 1.0f32, 18.5f32, 12u64)
+    assert ls.active_spark_count == 12u32
+    for _ in 0u64..40u64 { step_sparks(mut ls, 0.02f32) }
+    assert ls.active_spark_count == 0u32
+
+    for _ in 0u64..30u64 { step_lockup(mut ls, 0.8f32, false) }
+    assert !ls.crate_looted
+}
+
+test "interior light reacts to world clock and manual wall switch override" {
+    let ls = LockupState.new()
+    assert !is_interior_light_on(ls, 0.0f32)
+    assert is_interior_light_on(ls, 1.0f32)
+    toggle_light_switch(mut ls, 0.0f32)
+    assert is_interior_light_on(ls, 0.0f32)
+    toggle_light_switch(mut ls, 0.0f32)
+    assert !is_interior_light_on(ls, 0.0f32)
+}
+
+test "inventory and lockup snapshot round-trip and NaN rejection" {
+    let invs: Vec<PlayerInventory> = Vec.with_capacity<PlayerInventory>(2u64)
+    let iv0 = make_inventory(); grant_rifle_and_refill(mut iv0); iv0.equipped = WEAPON_RIFLE; iv0.rifle_mag = 3u32
+    invs.push(iv0); invs.push(make_inventory())
+    let ls = LockupState.new()
+    ls.door_state = DOOR_OPEN; ls.door_angle = 1.8f32; ls.sfx_door_breach_seq = 2u32
+
+    let buf: [f32; 28] = [0.0f32; 28]
+    let wc = sim.core.FloatCursor.new(0u64)
+    assert write_inventories_snapshot(invs, mut wc, mut buf)
+    assert write_lockup_snapshot(ls, mut wc, mut buf)
+
+    let invs2: Vec<PlayerInventory> = Vec.with_capacity<PlayerInventory>(2u64)
+    invs2.push(make_inventory()); invs2.push(make_inventory())
+    let ls2 = LockupState.new()
+    let rc = sim.core.FloatCursor.new(0u64)
+    assert read_inventories_snapshot(mut invs2, mut rc, buf)
+    assert read_lockup_snapshot(mut ls2, mut rc, buf)
+    assert invs2[0].equipped == WEAPON_RIFLE
+    assert invs2[0].owned_mask == 7u32
+    assert invs2[0].rifle_mag == 3u32
+    assert ls2.door_state == DOOR_OPEN
+    assert ls2.sfx_door_breach_seq == 2u32
+
+    let bad = buf
+    bad[14] = 0.0f32 / 0.0f32
+    let bc = sim.core.FloatCursor.new(12u64)
+    assert !read_lockup_snapshot(mut ls2, mut bc, bad)
+}
+
+test "DOOR_OPEN padlock 24s repair re-locks door cleanly" {
+    let ls = LockupState.new()
+    let rng = sim.core.Rng.new(11u32)
+    let opened = false
+    for _ in 0u64..80u64 {
+        if step_door_crack(mut ls, mut rng, true, CRACK_RATE_CROWBAR, 0.016f32) {
+            opened = true
+        }
+    }
+    assert opened
+    assert ls.door_state == DOOR_OPEN
+    assert ls.padlock.state != sim.core.DESTRUCT_INTACT
+
+    // Step past fall (0.25s) + broken hold (24.0s) + repair (1.2s) = 25.45s -> 280 * 0.1s = 28.0s.
+    for _ in 0u64..280u64 {
+        step_lockup(mut ls, 0.1f32, false)
+    }
+    assert ls.padlock.state == sim.core.DESTRUCT_INTACT
+    assert ls.door_state == DOOR_LOCKED
+    assert ls.door_target == 0.0f32
+    assert ls.crack_progress == 0.0f32
+    assert ls.last_tick_bucket == 0u32
+}
+
+test "open-doorway raycast emits zero mid-air sparks and interior shot stays inside" {
+    // Open doorway: interior shot east (+X => yaw = -pi/2) misses completely -> zero sparks.
+    let ls_open = LockupState.new()
+    let rng_o = sim.core.Rng.new(13u32)
+    ls_open.door_state = DOOR_OPEN
+    ls_open.door_angle = DOOR_CRACKED_ANGLE
+    ls_open.door_target = DOOR_CRACKED_ANGLE
+    ls_open.padlock.trigger_break()
+    let hit_out = apply_weapon_hit(mut ls_open, mut rng_o, -15.0f32, 18.0f32, -1.5707963f32, 24.0f32, 28.0f32)
+    assert !hit_out
+    assert ls_open.active_spark_count == 0u32
+
+    // Open doorway: exterior shot west (-X => yaw = pi/2) skips east wall doorway, hits west wall inside.
+    let hit_in = apply_weapon_hit(mut ls_open, mut rng_o, -10.0f32, 18.0f32, 1.5707963f32, 24.0f32, 28.0f32)
+    assert hit_in
+    assert ls_open.active_spark_count == 6u32
+    for i in 0u64..MAX_SPARKS {
+        if ls_open.sparks[i].active {
+            assert ls_open.sparks[i].x < -17.5f32
+        }
+    }
+
+    // Closed east wall: interior shot east (+X => yaw = -pi/2) spawns sparks on interior face only.
+    let ls_closed = LockupState.new()
+    let rng_c = sim.core.Rng.new(17u32)
+    let hit_wall = apply_weapon_hit(mut ls_closed, mut rng_c, -15.0f32, 18.0f32, -1.5707963f32, 24.0f32, 28.0f32)
+    assert hit_wall
+    assert ls_closed.active_spark_count == 6u32
+    for i in 0u64..MAX_SPARKS {
+        if ls_closed.sparks[i].active {
+            assert ls_closed.sparks[i].x <= -13.30f32
+        }
+    }
+}
+
+test "inventory snapshot round-trips muzzle_timer and reload_timer bit flags" {
+    let invs: Vec<PlayerInventory> = Vec.with_capacity<PlayerInventory>(2u64)
+    let iv0 = make_inventory()
+    iv0.equipped = WEAPON_PISTOL
+    iv0.muzzle_timer = 0.06f32
+    iv0.reload_timer = 0.50f32
+    let iv1 = make_inventory()
+    iv1.equipped = WEAPON_CROWBAR
+    iv1.muzzle_timer = 0.0f32
+    iv1.reload_timer = 0.0f32
+    invs.push(iv0)
+    invs.push(iv1)
+
+    let buf: [f32; 12] = [0.0f32; 12]
+    let wc = sim.core.FloatCursor.new(0u64)
+    assert write_inventories_snapshot(invs, mut wc, mut buf)
+
+    let invs2: Vec<PlayerInventory> = Vec.with_capacity<PlayerInventory>(2u64)
+    invs2.push(make_inventory())
+    invs2.push(make_inventory())
+    let rc = sim.core.FloatCursor.new(0u64)
+    assert read_inventories_snapshot(mut invs2, mut rc, buf)
+    assert invs2[0].equipped == WEAPON_PISTOL
+    assert invs2[0].muzzle_timer > 0.0f32
+    assert invs2[0].reload_timer > 0.0f32
+    assert invs2[1].equipped == WEAPON_CROWBAR
+    assert invs2[1].muzzle_timer == 0.0f32
+    assert invs2[1].reload_timer == 0.0f32
+}
+
+test "NW ammo rack collider blocks walk-through inside stash house" {
+    let ls = LockupState.new()
+    // Center of NW ammo rack AABB [-17.51..-16.47] x [15.79..16.22]
+    let (px, pz) = resolve_lockup_collision(ls, -17.0f32, 16.0f32, 0.42f32)
+    assert px <= -17.51f32 || px >= -16.47f32 || pz <= 15.79f32 || pz >= 16.22f32
+    // Approaching south face pushes actor south out of rack.
+    let (_, sz) = resolve_lockup_collision(ls, -17.0f32, 16.4f32, 0.42f32)
+    assert sz >= 16.63f32
+}
+
+test "toggle_unlocked_door and toggle_light_switch do not bump sfx_lock_tick_seq" {
+    let ls = LockupState.new()
+    ls.door_state = DOOR_OPEN
+    ls.door_target = DOOR_CRACKED_ANGLE
+    ls.door_angle = DOOR_CRACKED_ANGLE
+    let ticks_before = ls.sfx_lock_tick_seq
+    assert toggle_unlocked_door(mut ls)
+    assert toggle_unlocked_door(mut ls)
+    toggle_light_switch(mut ls, 0.0f32)
+    toggle_light_switch(mut ls, 1.0f32)
+    assert ls.sfx_lock_tick_seq == ticks_before
+}
+
+test "try_loot_crate sets pickup_reveal_timer and emits MESH_WEAPON_PICKUP while lid opens" {
+    let ls = LockupState.new()
+    assert try_loot_crate(mut ls)
+    assert ls.pickup_reveal_timer > 0.0f32
+    // Step lid open while reveal timer is still positive.
+    for _ in 0u64..15u64 {
+        step_lockup(mut ls, 0.05f32, false)
+    }
+    assert ls.crate_lid_angle > 0.35f32
+    assert ls.pickup_reveal_timer > 0.0f32
+    let out: Vec<f32> = Vec.with_capacity<f32>(16u64 * sim.core.INSTANCE_STRIDE)
+    emit_lockup(ls, mut out, 16u64, 1.0f32, 2.0f32, 3.0f32, 4.0f32, 5.0f32, 0.0f32)
+    let saw_pickup = false
+    let count = out.len() / sim.core.INSTANCE_STRIDE
+    for i in 0u64..count {
+        if out[i * sim.core.INSTANCE_STRIDE] == 4.0f32 {
+            saw_pickup = true
+        }
+    }
+    assert saw_pickup
+}
+
+test "padlock repair is deferred while any_inside is true and completes once vacated" {
+    let ls = LockupState.new()
+    ls.door_state = DOOR_OPEN
+    ls.door_angle = DOOR_CRACKED_ANGLE
+    ls.door_target = DOOR_CRACKED_ANGLE
+    assert ls.padlock.trigger_break()
+    // Step past fall (0.25s) + broken hold (24.0s) + repair (1.2s) while occupied.
+    for _ in 0u64..280u64 {
+        step_lockup(mut ls, 0.1f32, true)
+    }
+    assert ls.door_state == DOOR_OPEN
+    assert ls.padlock.state == sim.core.DESTRUCT_REPAIRING
+
+    // Once vacated, repair completes within ~1.5s and re-locks the door.
+    for _ in 0u64..20u64 {
+        step_lockup(mut ls, 0.1f32, false)
+    }
+    assert ls.padlock.state == sim.core.DESTRUCT_INTACT
+    assert ls.door_state == DOOR_LOCKED
+    assert ls.door_target == 0.0f32
+}
+
+test "step_inventory ignores weapon slot switches while in vehicle" {
+    let inv = make_inventory()
+    assert inv.equipped == WEAPON_FISTS
+    let _ = step_inventory(mut inv, sim.core.INPUT_SLOT_2, false, 0.016f32)
+    assert inv.equipped == WEAPON_FISTS
+    let _ = step_inventory(mut inv, sim.core.INPUT_SLOT_2, true, 0.016f32)
+    assert inv.equipped == WEAPON_FISTS
+    let _ = step_inventory(mut inv, sim.core.INPUT_WEAPON_CYCLE, false, 0.016f32)
+    assert inv.equipped == WEAPON_FISTS
+    let _ = step_inventory(mut inv, sim.core.INPUT_WEAPON_CYCLE, true, 0.016f32)
+    assert inv.equipped == WEAPON_FISTS
+}
+
+test "tightened crate AABB parity and is_inside_lockup bounds" {
+    let ls = LockupState.new()
+    // Tightened rotated 0.62m crate X span: [-16.71, -16.09], Z span: [17.42, 18.58].
+    let (ux_w, _) = resolve_lockup_collision(ls, -16.85f32, 18.0f32, 0.10f32)
+    assert sim.core.abs_f32(ux_w - (-16.85f32)) < 0.001f32
+    let (px_w, _) = resolve_lockup_collision(ls, -16.65f32, 18.0f32, 0.10f32)
+    assert px_w <= -16.809f32
+    let (ux_e, _) = resolve_lockup_collision(ls, -15.95f32, 18.0f32, 0.10f32)
+    assert sim.core.abs_f32(ux_e - (-15.95f32)) < 0.001f32
+    let (px_e, _) = resolve_lockup_collision(ls, -16.15f32, 18.0f32, 0.10f32)
+    assert px_e >= -15.991f32
+
+    assert is_inside_lockup(-15.5f32, 18.0f32)
+    assert is_inside_lockup(-17.75f32, 15.55f32)
+    assert is_inside_lockup(-12.95f32, 20.45f32)
+    assert !is_inside_lockup(-17.76f32, 18.0f32)
+    assert !is_inside_lockup(-12.94f32, 18.0f32)
+    assert !is_inside_lockup(-15.5f32, 15.54f32)
+    assert !is_inside_lockup(-15.5f32, 20.46f32)
+}

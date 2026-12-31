@@ -2,39 +2,24 @@
 
 from __future__ import annotations
 
+import json
 import math
 import os
+import re
+import struct
 import bmesh
 import bpy
 
 from lib.blender_utils import (
-    SOURCES_DIR,
-    apply_bevel_and_weighted_normals,
-    apply_box_uv,
-    apply_transform_and_unparent,
-    bake_ao_cavity_height_vcol,
-    clear_scene,
-    decimate_object,
-    drop_unused_images,
-    export_glb,
-    hex_to_linear,
-    join_and_assign,
-    mesh_objs,
-    normalize_root_and_center,
-    reground_z0,
-    tri_count,
-    world_bounds,
+    SOURCES_DIR, apply_bevel_and_weighted_normals, apply_box_uv, apply_transform_and_unparent,
+    bake_ao_cavity_height_vcol, clear_scene, decimate_object, drop_unused_images, export_glb,
+    export_lod1_glb, hex_to_linear, join_and_assign, mesh_objs, normalize_root_and_center,
+    reground_z0, tri_count, world_bounds,
 )
 from lib.pbr_materials import (
-    apply_edge_split,
-    assign_mat_no_rejoin,
-    clean_weld_and_normals,
-    delete_faces_in_edit,
-    make_clearcoat_paint_mat,
-    make_emissive_mat,
-    make_matte_dielectric_mat,
-    make_satin_alloy_mat,
-    make_tinted_glass_mat,
+    apply_edge_split, assign_mat_no_rejoin, clean_weld_and_normals, delete_faces_in_edit,
+    make_clearcoat_paint_mat, make_emissive_mat, make_matte_dielectric_mat,
+    make_satin_alloy_mat, make_tinted_glass_mat,
 )
 from slices.vehicle.sports_car_details import (
     build_contoured_wheel_well_liner as _build_contoured_wheel_well_liner,
@@ -51,11 +36,8 @@ from slices.vehicle.sports_car_details import (
     smooth_car_body_normals as _smooth_car_body_normals,
 )
 from slices.vehicle.wheel_hardware import (
-    build_brake_rotors_and_calipers,
-    build_front_intake_radiator,
-    build_taillight_reflector_housing,
-    compute_wheel_hubs,
-    rebuild_flush_taillight_rings,
+    build_brake_rotors_and_calipers, build_front_intake_radiator,
+    build_taillight_reflector_housing, compute_wheel_hubs, rebuild_flush_taillight_rings,
 )
 
 DROP_NAMES = ("carpet", "steering_")
@@ -75,23 +57,18 @@ TRIM_SUB_BUDGETS = {
 }
 
 TARGET_BUDGETS = {
-    "car_body": 16500,
-    "car_glass": 1400,
-    "car_tires": 2200,
-    "car_rims": 4400,
-    "car_trim": 5200,
-    "car_headlights": 1400,
-    "car_taillights": 1800,
+    "car_body": 16500, "car_glass": 1400, "car_tires": 2200, "car_rims": 4400,
+    "car_trim": 5200, "car_headlights": 1400, "car_taillights": 1800,
 }
 
 
 def _build_role_materials() -> dict[str, bpy.types.Material]:
     return {
-        "car_body": make_clearcoat_paint_mat("mat_car_body", hex_to_linear("#c8ccd2"), 0.28, 0.12, coat_weight=1.0, coat_roughness=0.06),
+        "car_body": make_clearcoat_paint_mat("mat_car_body", hex_to_linear("#c8ccd2"), 0.30, 0.12, coat_weight=1.0, coat_roughness=0.10),
         "car_glass": make_tinted_glass_mat("mat_car_glass", hex_to_linear("#141e2a"), 0.06, 0.0, ior=1.52, alpha=0.86, specular_ior_level=0.75),
-        "car_tires": make_matte_dielectric_mat("mat_car_tires", hex_to_linear("#2c3038"), 0.90, 0.0),
-        "car_rims": make_satin_alloy_mat("mat_car_rims", (0.64, 0.68, 0.74, 1.0), 0.22, 0.92),
-        "car_trim": make_matte_dielectric_mat("mat_car_trim", hex_to_linear("#262a32"), 0.46, 0.25),
+        "car_tires": make_matte_dielectric_mat("mat_car_tires", hex_to_linear("#2a2e36"), 0.95, 0.0),
+        "car_rims": make_satin_alloy_mat("mat_car_rims", (0.48, 0.52, 0.58, 1.0), 0.24, 0.92),
+        "car_trim": make_matte_dielectric_mat("mat_car_trim", hex_to_linear("#262a32"), 0.74, 0.04),
         "car_headlights": make_emissive_mat("mat_car_headlights", (1.0, 0.95, 0.84, 1.0), 0.08, (1.0, 0.93, 0.78, 1.0), 4.8),
         "car_taillights": make_emissive_mat("mat_car_taillights", (0.28, 0.002, 0.002, 1.0), 0.30, (1.0, 0.003, 0.003, 1.0), 4.2),
     }
@@ -307,6 +284,27 @@ def _finalize_car_trim(
     return _merge_extras_into(joined, extra_trim, trim_mat, "car_trim")
 
 
+def _strip_lod1_dup_suffixes(glb_path: str) -> None:
+    """Restore base mesh/node names stripped of Blender's .001 duplicate suffix in LOD1 GLB."""
+    with open(glb_path, "rb") as fp:
+        data = fp.read()
+    magic, version, _total = struct.unpack_from("<III", data, 0)
+    json_len, json_type = struct.unpack_from("<II", data, 12)
+    assert magic == 0x46546C67 and json_type == 0x4E4F534A
+    doc = json.loads(data[20 : 20 + json_len].decode("utf-8"))
+    for key in ("meshes", "nodes"):
+        for item in doc.get(key, ()):
+            if isinstance(item.get("name"), str):
+                item["name"] = re.sub(r"\.\d{3}$", "", item["name"])
+    raw = json.dumps(doc, separators=(",", ":")).encode("utf-8")
+    pad = (4 - (len(raw) % 4)) % 4
+    raw += b" " * pad
+    tail = data[20 + json_len :]
+    header = struct.pack("<III", magic, version, 20 + len(raw) + len(tail))
+    with open(glb_path, "wb") as fp:
+        fp.write(header + struct.pack("<II", len(raw), json_type) + raw + tail)
+
+
 def build_sports_car(out_dir: str) -> None:
     print("\n--- Building sports_car.glb (Ferrari 458 Spider) ---")
     clear_scene()
@@ -444,4 +442,8 @@ def build_sports_car(out_dir: str) -> None:
 
     drop_unused_images()
     reground_z0(list(joined_map.values()))
-    export_glb(os.path.join(out_dir, "sports_car.glb"), export_vertex_color="ACTIVE")
+    out_path = os.path.join(out_dir, "sports_car.glb")
+    export_glb(out_path, export_vertex_color="ACTIVE")
+    lod1_path = export_lod1_glb(out_path, ratio=0.225, min_tris=120)
+    if lod1_path and os.path.exists(lod1_path):
+        _strip_lod1_dup_suffixes(lod1_path)

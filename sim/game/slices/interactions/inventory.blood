@@ -1,0 +1,278 @@
+namespace sim.slices.interactions
+
+/// Equipped weapon slot tags (mirrored in HUD & character slice).
+pub const WEAPON_FISTS: u32 = 0u32
+pub const WEAPON_PISTOL: u32 = 1u32
+pub const WEAPON_CROWBAR: u32 = 2u32
+pub const WEAPON_RIFLE: u32 = 3u32
+
+/// Owned weapon bitmask bits (default = 3 -> Pistol + Crowbar).
+pub const OWN_PISTOL: u32 = 1u32
+pub const OWN_CROWBAR: u32 = 2u32
+pub const OWN_RIFLE: u32 = 4u32
+
+pub const PISTOL_MAG_MAX: u32 = 12u32
+pub const PISTOL_RES_MAX: u32 = 48u32
+pub const RIFLE_MAG_MAX: u32 = 5u32
+pub const RIFLE_RES_MAX: u32 = 25u32
+pub const PISTOL_RELOAD_S: f32 = 0.85f32
+pub const RIFLE_RELOAD_S: f32 = 1.25f32
+pub const SNAPSHOT_INV_FLOATS: u64 = 6u64
+
+@derive(Copy)
+pub struct PlayerInventory {
+    pub equipped: u32 = 0u32
+    pub owned_mask: u32 = 3u32
+    pub pistol_mag: u32 = 12u32
+    pub pistol_res: u32 = 36u32
+    pub rifle_mag: u32 = 5u32
+    pub rifle_res: u32 = 20u32
+    pub fire_cd: f32 = 0.0f32
+    pub reload_timer: f32 = 0.0f32
+    pub muzzle_timer: f32 = 0.0f32
+    pub prev_fire: bool = false
+    pub prev_reload: bool = false
+    pub prev_cycle: bool = false
+    pub prev_slot_bits: u32 = 0u32
+}
+
+@derive(Copy)
+pub struct WeaponActionResult {
+    pub fired_pistol: bool = false
+    pub fired_rifle: bool = false
+    pub melee_swing: bool = false
+    pub reloaded: bool = false
+    pub range: f32 = 0.0f32
+    pub damage: f32 = 0.0f32
+}
+
+pub fn make_inventory() -> PlayerInventory {
+    PlayerInventory {
+        equipped: WEAPON_FISTS,
+        owned_mask: OWN_PISTOL | OWN_CROWBAR,
+        pistol_mag: PISTOL_MAG_MAX,
+        pistol_res: 36u32,
+        rifle_mag: RIFLE_MAG_MAX,
+        rifle_res: 20u32,
+        fire_cd: 0.0f32,
+        reload_timer: 0.0f32,
+        muzzle_timer: 0.0f32,
+        prev_fire: false,
+        prev_reload: false,
+        prev_cycle: false,
+        prev_slot_bits: 0u32,
+    }
+}
+
+pub fn has_weapon(inv: PlayerInventory, slot: u32) -> bool {
+    if slot == WEAPON_FISTS {
+        true
+    } else if slot == WEAPON_PISTOL {
+        (inv.owned_mask & OWN_PISTOL) != 0u32
+    } else if slot == WEAPON_CROWBAR {
+        (inv.owned_mask & OWN_CROWBAR) != 0u32
+    } else if slot == WEAPON_RIFLE {
+        (inv.owned_mask & OWN_RIFLE) != 0u32
+    } else {
+        false
+    }
+}
+
+pub fn current_ammo(inv: PlayerInventory) -> (u32, u32) {
+    if inv.equipped == WEAPON_PISTOL {
+        (inv.pistol_mag, inv.pistol_res)
+    } else if inv.equipped == WEAPON_RIFLE {
+        (inv.rifle_mag, inv.rifle_res)
+    } else {
+        (0u32, 0u32)
+    }
+}
+
+pub fn reload_progress(inv: PlayerInventory) -> f32 {
+    if inv.reload_timer <= 0.0f32 {
+        return 0.0f32
+    }
+    let dur = if inv.equipped == WEAPON_RIFLE { RIFLE_RELOAD_S } else { PISTOL_RELOAD_S }
+    sim.core.clamp_f32(1.0f32 - inv.reload_timer / dur, 0.0f32, 1.0f32)
+}
+
+pub fn grant_rifle_and_refill(mut inv: PlayerInventory) {
+    inv.owned_mask |= OWN_RIFLE
+    inv.pistol_mag = PISTOL_MAG_MAX
+    inv.pistol_res = PISTOL_RES_MAX
+    inv.rifle_mag = RIFLE_MAG_MAX
+    inv.rifle_res = RIFLE_RES_MAX
+}
+
+priv fn finish_reload(mut inv: PlayerInventory) {
+    if inv.equipped == WEAPON_PISTOL && inv.pistol_res > 0u32 {
+        let need = PISTOL_MAG_MAX - inv.pistol_mag
+        let take = if need < inv.pistol_res { need } else { inv.pistol_res }
+        inv.pistol_mag += take
+        inv.pistol_res -= take
+    } else if inv.equipped == WEAPON_RIFLE && inv.rifle_res > 0u32 {
+        let need = RIFLE_MAG_MAX - inv.rifle_mag
+        let take = if need < inv.rifle_res { need } else { inv.rifle_res }
+        inv.rifle_mag += take
+        inv.rifle_res -= take
+    }
+    inv.reload_timer = 0.0f32
+}
+
+priv fn try_start_reload(mut inv: PlayerInventory) -> bool {
+    if inv.reload_timer > 0.0f32 {
+        return false
+    }
+    if inv.equipped == WEAPON_PISTOL && inv.pistol_mag < PISTOL_MAG_MAX && inv.pistol_res > 0u32 {
+        inv.reload_timer = PISTOL_RELOAD_S
+        true
+    } else if inv.equipped == WEAPON_RIFLE && inv.rifle_mag < RIFLE_MAG_MAX && inv.rifle_res > 0u32 {
+        inv.reload_timer = RIFLE_RELOAD_S
+        true
+    } else {
+        false
+    }
+}
+
+priv fn handle_slot_inputs(mut inv: PlayerInventory, input_bits: u32) {
+    let slot_mask = sim.core.INPUT_SLOT_1 | sim.core.INPUT_SLOT_2 | sim.core.INPUT_SLOT_3 | sim.core.INPUT_SLOT_4
+    let cur_slots = input_bits & slot_mask
+    let newly_pressed = cur_slots & (0xFFFF_FFFFu32 ^ inv.prev_slot_bits)
+    inv.prev_slot_bits = cur_slots
+
+    let wanted = inv.equipped
+    if (newly_pressed & sim.core.INPUT_SLOT_1) != 0u32 { wanted = WEAPON_FISTS }
+    else if (newly_pressed & sim.core.INPUT_SLOT_2) != 0u32 { wanted = WEAPON_PISTOL }
+    else if (newly_pressed & sim.core.INPUT_SLOT_3) != 0u32 { wanted = WEAPON_CROWBAR }
+    else if (newly_pressed & sim.core.INPUT_SLOT_4) != 0u32 { wanted = WEAPON_RIFLE }
+
+    let cycle_btn = (input_bits & sim.core.INPUT_WEAPON_CYCLE) != 0u32
+    if cycle_btn && !inv.prev_cycle {
+        let next = (inv.equipped + 1u32) % 4u32
+        for _ in 0u64..4u64 {
+            if has_weapon(inv, next) { break }
+            next = (next + 1u32) % 4u32
+        }
+        wanted = next
+    }
+    inv.prev_cycle = cycle_btn
+
+    if wanted != inv.equipped && has_weapon(inv, wanted) {
+        inv.equipped = wanted
+        inv.reload_timer = 0.0f32
+        inv.muzzle_timer = 0.0f32
+    }
+}
+
+pub fn step_inventory(mut inv: PlayerInventory, input_bits: u32, on_foot: bool, dt: f32) -> WeaponActionResult {
+    let res = WeaponActionResult {
+        fired_pistol: false, fired_rifle: false, melee_swing: false, reloaded: false,
+        range: 0.0f32, damage: 0.0f32,
+    }
+    if inv.fire_cd > 0.0f32 { inv.fire_cd = sim.core.clamp_f32(inv.fire_cd - dt, 0.0f32, 2.0f32) }
+    if inv.muzzle_timer > 0.0f32 { inv.muzzle_timer = sim.core.clamp_f32(inv.muzzle_timer - dt, 0.0f32, 0.5f32) }
+    if inv.reload_timer > 0.0f32 {
+        inv.reload_timer -= dt
+        if inv.reload_timer <= 0.0f32 {
+            finish_reload(mut inv)
+        }
+    }
+
+    if on_foot {
+        handle_slot_inputs(mut inv, input_bits)
+    } else {
+        let slot_mask = sim.core.INPUT_SLOT_1 | sim.core.INPUT_SLOT_2 | sim.core.INPUT_SLOT_3 | sim.core.INPUT_SLOT_4
+        inv.prev_slot_bits = input_bits & slot_mask
+        inv.prev_cycle = (input_bits & sim.core.INPUT_WEAPON_CYCLE) != 0u32
+    }
+    let reload_btn = (input_bits & sim.core.INPUT_RELOAD) != 0u32
+    let reload_edge = reload_btn && !inv.prev_reload
+    inv.prev_reload = reload_btn
+    let fire_btn = (input_bits & sim.core.INPUT_FIRE) != 0u32
+    let fire_edge = fire_btn && !inv.prev_fire
+    inv.prev_fire = fire_btn
+
+    if !on_foot { return res }
+    if reload_edge && try_start_reload(mut inv) {
+        res.reloaded = true
+        return res
+    }
+    if !fire_edge || inv.fire_cd > 0.0f32 || inv.reload_timer > 0.0f32 {
+        return res
+    }
+
+    if inv.equipped == WEAPON_PISTOL {
+        if inv.pistol_mag > 0u32 {
+            inv.pistol_mag -= 1u32
+            inv.fire_cd = 0.24f32
+            inv.muzzle_timer = 0.08f32
+            res.fired_pistol = true; res.range = 24.0f32; res.damage = 28.0f32
+        } else if try_start_reload(mut inv) {
+            res.reloaded = true
+        }
+    } else if inv.equipped == WEAPON_RIFLE {
+        if inv.rifle_mag > 0u32 {
+            inv.rifle_mag -= 1u32
+            inv.fire_cd = 0.58f32
+            inv.muzzle_timer = 0.11f32
+            res.fired_rifle = true; res.range = 42.0f32; res.damage = 55.0f32
+        } else if try_start_reload(mut inv) {
+            res.reloaded = true
+        }
+    } else if inv.equipped == WEAPON_CROWBAR {
+        inv.fire_cd = 0.42f32
+        res.melee_swing = true; res.range = 2.6f32; res.damage = 30.0f32
+    }
+    res
+}
+
+pub fn write_inventories_snapshot(invs: Vec<PlayerInventory>, mut c: sim.core.FloatCursor, mut out: [f32]) -> bool {
+    let count = invs.len()
+    if c.pos + count * SNAPSHOT_INV_FLOATS > out.len() { return false }
+    for i in 0u64..count {
+        let iv = invs[i]
+        let muzzle_bit: u32 = if iv.muzzle_timer > 0.0f32 { 128u32 } else { 0u32 }
+        let reload_bit: u32 = if iv.reload_timer > 0.0f32 { 256u32 } else { 0u32 }
+        let _ = c.write_f32(mut out, (iv.equipped | muzzle_bit | reload_bit).to_f32())
+        let _ = c.write_f32(mut out, iv.owned_mask.to_f32())
+        let _ = c.write_f32(mut out, iv.pistol_mag.to_f32())
+        let _ = c.write_f32(mut out, iv.pistol_res.to_f32())
+        let _ = c.write_f32(mut out, iv.rifle_mag.to_f32())
+        let _ = c.write_f32(mut out, iv.rifle_res.to_f32())
+    }
+    true
+}
+
+pub fn validate_inventories_snapshot(data: [f32], start: u64, count: u64) -> bool {
+    let total = count * SNAPSHOT_INV_FLOATS
+    if start + total > data.len() { return false }
+    for k in 0u64..total {
+        if !std.f32.is_finite(data[start + k]) { return false }
+    }
+    true
+}
+
+pub fn read_inventories_snapshot(mut invs: Vec<PlayerInventory>, mut c: sim.core.FloatCursor, data: [f32]) -> bool {
+    let count = invs.len()
+    if !validate_inventories_snapshot(data, c.pos, count) { return false }
+    for i in 0u64..count {
+        let iv = invs[i]
+        let (_, raw_eq) = c.read_u32(data)
+        let (_, own) = c.read_u32(data)
+        let (_, pmag) = c.read_u32(data)
+        let (_, pres) = c.read_u32(data)
+        let (_, rmag) = c.read_u32(data)
+        let (_, rres) = c.read_u32(data)
+        let eq = raw_eq & 3u32
+        iv.equipped = if eq <= WEAPON_RIFLE { eq } else { WEAPON_FISTS }
+        iv.muzzle_timer = if (raw_eq & 128u32) != 0u32 { 0.08f32 } else { 0.0f32 }
+        iv.reload_timer = if (raw_eq & 256u32) != 0u32 { 0.40f32 } else { 0.0f32 }
+        iv.owned_mask = own & 7u32
+        iv.pistol_mag = if pmag <= PISTOL_MAG_MAX { pmag } else { PISTOL_MAG_MAX }
+        iv.pistol_res = if pres <= PISTOL_RES_MAX { pres } else { PISTOL_RES_MAX }
+        iv.rifle_mag = if rmag <= RIFLE_MAG_MAX { rmag } else { RIFLE_MAG_MAX }
+        iv.rifle_res = if rres <= RIFLE_RES_MAX { rres } else { RIFLE_RES_MAX }
+        invs[i] = iv
+    }
+    true
+}

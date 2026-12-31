@@ -65,6 +65,9 @@ async function buildGlb({
   armName = 'wood_arm_1k',
   attachOcclusion = false,
   materialCount = 1,
+  withSkin = false,
+  jointCount = 2,
+  animations = [],
 } = {}) {
   const doc = new Document()
   const buf = doc.createBuffer()
@@ -107,10 +110,45 @@ async function buildGlb({
     if (colors) {
       prim.setAttribute('COLOR_0', doc.createAccessor(`col_${m}`).setBuffer(buf).setType('VEC4').setArray(new Float32Array(colors)))
     }
+    if (withSkin) {
+      prim.setAttribute('JOINTS_0', doc.createAccessor(`jnt_${m}`).setBuffer(buf).setType('VEC4').setArray(new Uint16Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])))
+      prim.setAttribute('WEIGHTS_0', doc.createAccessor(`wgt_${m}`).setBuffer(buf).setType('VEC4').setArray(new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0])))
+    }
     mesh.addPrimitive(prim)
   }
 
-  scene.addChild(doc.createNode('node_0').setMesh(mesh))
+  const meshNode = doc.createNode('node_0').setMesh(mesh)
+  scene.addChild(meshNode)
+
+  let rootJoint = null
+  if (withSkin) {
+    const skin = doc.createSkin('skin_0')
+    for (let j = 0; j < jointCount; j++) {
+      const joint = doc.createNode(`joint_${j}`)
+      if (!rootJoint) {
+        rootJoint = joint
+        scene.addChild(joint)
+      } else {
+        rootJoint.addChild(joint)
+      }
+      skin.addJoint(joint)
+    }
+    meshNode.setSkin(skin)
+  }
+
+  for (const animSpec of animations) {
+    const anim = doc.createAnimation(animSpec.name)
+    const duration = animSpec.duration ?? 1.0
+    const targetNode = rootJoint || meshNode
+    const input = doc.createAccessor(`anim_in_${animSpec.name}`).setBuffer(buf).setType('SCALAR').setArray(
+      new Float32Array(duration <= 0 ? [0, 0.0005] : [0, duration]),
+    )
+    const output = doc.createAccessor(`anim_out_${animSpec.name}`).setBuffer(buf).setType('VEC3').setArray(new Float32Array([0, 0, 0, 0, 0.1, 0]))
+    const sampler = doc.createAnimationSampler().setInput(input).setOutput(output).setInterpolation('LINEAR')
+    const ch = doc.createAnimationChannel().setTargetNode(targetNode).setTargetPath('translation').setSampler(sampler)
+    anim.addSampler(sampler).addChannel(ch)
+  }
+
   return io.writeBinary(doc)
 }
 
@@ -193,6 +231,43 @@ let passed = 0
   const validOccGlb = await buildGlb({ armPng, armName: 'wood_arm_1k', attachOcclusion: true })
   const res = await auditGlbBuffer(validOccGlb, baseSpec)
   assert.equal(res.qaWarnings.length, 0)
+  passed++
+}
+
+// (h) requireSkin, maxJoints, and requiredAnimations checks
+{
+  const noSkinGlb = await buildGlb()
+  await assert.rejects(
+    () => auditGlbBuffer(noSkinGlb, { ...baseSpec, requireSkin: true }),
+    /no skins/,
+  )
+  const riggedGlb = await buildGlb({
+    withSkin: true,
+    jointCount: 4,
+    animations: [{ name: 'Idle', duration: 1.2 }, { name: 'Walk', duration: 0.9 }],
+  })
+  const okRes = await auditGlbBuffer(riggedGlb, {
+    ...baseSpec,
+    requireSkin: true,
+    maxJoints: 6,
+    requiredAnimations: ['Idle', 'Walk'],
+  })
+  assert.equal(okRes.skins, 1)
+  assert.equal(okRes.maxJoints, 4)
+  assert.deepEqual(okRes.animations, ['Idle', 'Walk'])
+  await assert.rejects(
+    () => auditGlbBuffer(riggedGlb, { ...baseSpec, requireSkin: true, maxJoints: 2 }),
+    /exceeds maxJoints=2/,
+  )
+  await assert.rejects(
+    () => auditGlbBuffer(riggedGlb, { ...baseSpec, requiredAnimations: ['Idle', 'Run'] }),
+    /missing required animation 'Run'/,
+  )
+  const zeroDurGlb = await buildGlb({ withSkin: true, animations: [{ name: 'Idle', duration: 0 }] })
+  await assert.rejects(
+    () => auditGlbBuffer(zeroDurGlb, { ...baseSpec, requiredAnimations: ['Idle'] }),
+    /zero\/non-positive duration/,
+  )
   passed++
 }
 

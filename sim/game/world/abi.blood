@@ -4,19 +4,49 @@ namespace sim.world
 // Every `pub const` here is referenced by live simulation code so dead-code lint stays clean.
 
 /// Number of `f32` values packed in the telemetry buffer:
-/// `[0..2 cam, 3..5 target, 6..10 car x/y/z/yaw/speed, 11 tick,
+/// `[0..2 cam, 3..5 target, 6..10 actor x/y/z/yaw/speed, 11 tick,
 ///   12 time_of_day, 13 engine_rpm, 14 tire_slip, 15 braking_flag,
 ///   16 headlight_intensity, 17 cam_fov, 18 impact_shake,
 ///   19 sfx_wall_bump_seq, 20 sfx_reset_seq, 21 sfx_tire_slip_frames,
-///   22 active_smoke_count, 23 active_skid_count]`
-pub const TELEMETRY_FLOATS: u64 = 24u64
+///   22 active_smoke_count, 23 active_skid_count,
+///   24 char_mode, 25 char_anim_state, 26 char_stamina, 27 char_near_vehicle,
+///   28 char_grounded, 29 char_crouching,
+///   30 sfx_footstep_seq, 31 sfx_jump_seq, 32 sfx_land_seq, 33 sfx_door_seq,
+///   34 sfx_door_enter_seq, 35 sfx_door_exit_seq,
+///   36 equipped_weapon, 37 owned_weapons_mask, 38 ammo_in_mag, 39 ammo_reserve,
+///   40 reload_progress, 41 prompt_kind, 42 crack_progress, 43 door_state,
+///   44 crate_looted, 45 interior_light_on, 46 active_spark_count,
+///   47 sfx_shot_pistol_seq, 48 sfx_shot_rifle_seq, 49 sfx_melee_seq,
+///   50 sfx_reload_seq, 51 sfx_lock_tick_seq, 52 sfx_door_breach_seq, 53 sfx_pickup_seq,
+///   54 broken_lamp_count, 55 broken_hydrant_count, 56 active_spray_count,
+///   57 sfx_lamp_break_seq, 58 sfx_hydrant_burst_seq, 59 sfx_prop_repair_seq,
+///   60 broken_furniture_count, 61 sfx_furniture_break_seq,
+///   62 broken_pump_count, 63 active_fireball_count, 64 player_cash, 65 wanted_level,
+///   66 fuel_store_door_open, 67 fuel_register_looted, 68 sfx_pump_explode_seq,
+///   69 sfx_refuel_seq, 70 sfx_register_rob_seq, 71 sfx_alarm_seq,
+///   72 broken_billboard_light_count, 73 atm_cooldown_active, 74 atm_hack_count,
+///   75 sfx_billboard_shatter_seq, 76 sfx_atm_hack_seq, 77 sfx_skyline_repair_seq,
+///   78 active_traffic_count, 79 vcpd_pursuit_active, 80 disabled_traffic_count,
+///   81 traffic_hijack_count, 82 sfx_traffic_horn_seq, 83 sfx_traffic_siren_seq,
+///   84 sfx_traffic_hijack_seq, 85 sfx_traffic_disable_seq]`
+pub const TELEMETRY_FLOATS: u64 = 86u64
 
 /// Multiplayer snapshot wire format:
-/// 4 header + 8*10 players + 2 clock + 6 fx/sfx = 92 floats (368 bytes).
-pub const SNAPSHOT_MAGIC: f32 = 1341.0f32
+/// 4 header + 8*10 vehicles + 2 clock + 6 fx/sfx + 8*10 characters + 8 char/pickup sfx
+/// + 8*6 inventory + 16 world interactions/sfx + 96 boulevard + 28 fuel + 16 skyline
+/// + 72 traffic = 456 floats.
+pub const SNAPSHOT_MAGIC: f32 = 1348.0f32
 pub const SNAPSHOT_CLOCK_OFFSET: u64 = 84u64
 pub const SNAPSHOT_FX_OFFSET: u64 = 86u64
-pub const SNAPSHOT_FLOATS: u64 = 92u64
+pub const SNAPSHOT_CHAR_OFFSET: u64 = 92u64
+pub const SNAPSHOT_CHAR_SFX_OFFSET: u64 = 172u64
+pub const SNAPSHOT_INV_OFFSET: u64 = 180u64
+pub const SNAPSHOT_WORLD_INT_OFFSET: u64 = 228u64
+pub const SNAPSHOT_BOULEVARD_OFFSET: u64 = 244u64
+pub const SNAPSHOT_FUEL_OFFSET: u64 = 340u64
+pub const SNAPSHOT_SKYLINE_OFFSET: u64 = 368u64
+pub const SNAPSHOT_TRAFFIC_OFFSET: u64 = 384u64
+pub const SNAPSHOT_FLOATS: u64 = 456u64
 
 /// Pre-allocated upper bound on emitted render instances per frame.
 pub const MAX_INSTANCES: u64 = 2048u64
@@ -24,6 +54,33 @@ pub const MAX_INSTANCES: u64 = 2048u64
 /// Render mesh kind tags consumed by the Three.js projector.
 pub const MESH_BOX: f32 = 0.0f32
 pub const MESH_CAR: f32 = 2.0f32
+pub const MESH_CHARACTER: f32 = 4.0f32
 pub const MESH_SMOKE: f32 = 8.0f32
 pub const MESH_ROAD: f32 = 10.0f32
+pub const MESH_STASH_HOUSE: f32 = 12.0f32
+pub const MESH_SECURITY_DOOR: f32 = 14.0f32
+pub const MESH_STASH_CRATE: f32 = 16.0f32
+pub const MESH_WEAPON_PICKUP: f32 = 18.0f32
+pub const MESH_SPARK: f32 = 20.0f32
 pub const MESH_SKID: f32 = 22.0f32
+pub const MESH_SIDEWALK: f32 = 24.0f32
+pub const MESH_STREETLAMP: f32 = 26.0f32
+pub const MESH_HYDRANT: f32 = 28.0f32
+pub const MESH_PALM: f32 = 30.0f32
+pub const MESH_SEAWALL: f32 = 32.0f32
+pub const MESH_WATER_SPRAY: f32 = 34.0f32
+pub const MESH_PAVILION: f32 = 36.0f32
+pub const MESH_BENCH: f32 = 38.0f32
+pub const MESH_BOLLARD: f32 = 40.0f32
+pub const MESH_FUEL_STORE: f32 = 42.0f32
+pub const MESH_FUEL_CANOPY: f32 = 44.0f32
+pub const MESH_FUEL_PUMP: f32 = 46.0f32
+pub const MESH_FUEL_DOOR: f32 = 48.0f32
+pub const MESH_FIREBALL: f32 = 50.0f32
+pub const MESH_DECO_HOTEL: f32 = 52.0f32
+pub const MESH_DECO_TOWER: f32 = 54.0f32
+pub const MESH_DECO_PLANTER: f32 = 56.0f32
+pub const MESH_NEON_BILLBOARD: f32 = 58.0f32
+pub const MESH_HOTEL_ATM: f32 = 60.0f32
+pub const MESH_VICE_CRUISER: f32 = 62.0f32
+pub const MESH_VCPD_CRUISER: f32 = 64.0f32

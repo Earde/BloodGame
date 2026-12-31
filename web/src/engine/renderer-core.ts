@@ -146,7 +146,7 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
   const n8aoPass = new N8AOPostPass(scene, camera, initW, initH) as unknown as N8AOPostPassHandle
   const aoCfg = n8aoPass.configuration
   aoCfg.halfRes = true; aoCfg.aoSamples = 16; aoCfg.denoiseSamples = 8
-  aoCfg.aoRadius = 1.3; aoCfg.intensity = 1.85; aoCfg.distanceFalloff = 0.55
+  aoCfg.aoRadius = 1.85; aoCfg.intensity = 2.95; aoCfg.distanceFalloff = 0.64
   aoCfg.gammaCorrection = false; aoCfg.transparencyAware = true
   aoCfg.colorMultiply = true; aoCfg.renderMode = 0
   setN8aoSrgbColor(aoCfg, 0x14 / 255, 0x22 / 255, 0x44 / 255)
@@ -205,24 +205,24 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
 
     n8aoPass.enabled = useComposer && !isDataAov
     gradePass.enabled = useComposer && !isDataAov && !isAo
-    smaaPass.enabled = useComposer && !isDataAov
+    smaaPass.enabled = useComposer && !isDataAov && !isAo
     valuePass.enabled = useComposer && isValue
 
     if (isAo) {
       aoCfg.renderMode = 1
       aoCfg.colorMultiply = false
       aoCfg.gammaCorrection = false
-      aoCfg.intensity = 4.2
-      aoCfg.aoRadius = 1.9
-      aoCfg.distanceFalloff = 0.85
+      aoCfg.intensity = 9.5
+      aoCfg.aoRadius = 2.8
+      aoCfg.distanceFalloff = 0.42
       setN8aoSrgbColor(aoCfg, 0, 0, 0)
     } else {
       aoCfg.renderMode = 0
       aoCfg.colorMultiply = true
       aoCfg.gammaCorrection = false
-      aoCfg.intensity = 1.85 - currentNightMix * 0.40
-      aoCfg.aoRadius = 1.3
-      aoCfg.distanceFalloff = 0.55
+      aoCfg.intensity = 2.95 - currentNightMix * 0.50
+      aoCfg.aoRadius = 1.85
+      aoCfg.distanceFalloff = 0.64
       applyCobaltAoTint(currentNightMix)
     }
 
@@ -286,7 +286,7 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
     baseLutOpacity = 1.0 - m * 0.28
     vignetteEffect.darkness = 0.22 + m * 0.02
     if (activeMode !== 'ao') {
-      aoCfg.intensity = 1.85 - m * 0.40
+      aoCfg.intensity = 2.95 - m * 0.50
       applyCobaltAoTint(m)
     }
     if (activeMode === 'beauty') {

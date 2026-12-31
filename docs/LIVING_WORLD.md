@@ -1,4 +1,4 @@
-# BloodGame — Living World Depth & Interactivity Contract (Loop v5.1)
+# BloodGame — Living World Depth & Interactivity Contract (Loop v5.4)
 
 > **Quality over Quantity.** Every feature ships **deep, reactive, interactive, and alive** — never a static placeholder or hollow shell.
 
@@ -32,8 +32,8 @@ All Living World state is fixed-capacity, zero-allocation (`@budget(max_heap_all
 - **Multi-system features:** Decompose in Stage 1 into ordered deep vertical sub-slices — each passes `verify.ps1` + all 4 Quad Critics before starting the next.
 - **Proof required:** Sibling `*_tests.blood` (all transitions, edge cases, recovery, snapshot round-trip) + labeled **6-frame filmstrip** (`04-filmstrip.png`, `48px` footer) + deterministic telemetry/audio assertions (`assertDeltaGreater`).
 
-## 5. Core Invariants (Loop v5.1)
-1. **No static polish props:** Any added roadside/playable prop is interactive/destructible + repairable — or omitted.
+## 5. Core Invariants (Loop v5.4)
+1. **No static polish props & zero TS-only playable obstacles:** Any added roadside/playable prop is interactive/destructible + repairable — or omitted. Never place uncollided TS-only raised props inside playable bounds (enforced by `verify-resources.mjs`).
 2. **Shared pool-cap parity:** One `POOL_CAP` constant shared between `makePool(..., POOL_CAP)` and its write guard.
 3. **Single Client SFX path + typed events:** Clients fire discrete one-shot SFX **only** from reliable `control` events (`skipDiscreteEvents = true` in `updateFromTelemetry()`, `syncCounters()` on first snapshot). Never conflate event classes across props.
 4. **Relative delta assertions:** Use `assertDeltaGreater(after, baseline, minDelta, label)` — never hardcoded idle assumptions.
@@ -41,3 +41,5 @@ All Living World state is fixed-capacity, zero-allocation (`@budget(max_heap_all
 6. **Client transient particle decay:** `world.apply_snapshot` steps slice-local transient VFX/sparks so client bursts animate and decay cleanly to `0`.
 7. **Two-phase P2P verification:** `verify-p2p.mjs` separates Phase 1 open-area convergence (`zeroAccidentalDriftBreaks`) from Phase 2 live interaction/destruction sync, audio parity, and client particle decay (`activeSparks === 0`).
 8. **Resource hygiene & zero-alloc:** Dispose raw HDRIs right after `pmrem.fromEquirectangular`, dispose GLB maps on `beforeunload`, pre-allocate temporaries, cache WASM `Float32Array` views keyed on `memory.buffer`.
+9. **Automated Boulevard↔Feature spatial clearance:** `sim/game/world/spatial_tests.blood` verifies zero overlap between every boulevard prop (lamps, hydrants, palms, pavilions, benches, bollards) and every feature apron/building footprint without introducing cross-slice imports.
+10. **Multi-slice local light cap & `LOD1` reclamation:** `web/tests/verify-architecture.mjs` enforces the combined `createLocalLightManager` active PointLight cap across all slices (`medium <= 6`, `high <= 10`; backdrop/skyline emissives use `FLAG_EMISSIVE` + AgX bloom with `+0` PointLights). Whenever `lowTwoCar` triangles exceed **`85%`** of `presets.low.maxTriangles` (`255k / 300k`), mandatory `*_lod1.glb` variants (`export_lod1_glb`) must reclaim headroom on `low` tier.

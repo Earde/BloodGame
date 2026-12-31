@@ -1,0 +1,203 @@
+namespace sim.world
+
+pub fn is_traffic_vehicle(vid: u32) -> bool {
+    let mp = sim.core.MAX_PLAYERS.to_u32()
+    vid >= mp && vid < mp + sim.slices.traffic.TRAFFIC_COUNT.to_u32()
+}
+
+pub fn traffic_idx_of(vid: u32) -> u64 {
+    (vid - sim.core.MAX_PLAYERS.to_u32()).to_u64()
+}
+
+pub fn step_actor_in_traffic(
+    mut w: World, i: u64, dt: f32, actor_flags: u32, raw_in: u32,
+) {
+    let even_smoke_gate = (actor_flags & 1u32) != 0u32
+    let is_local = (actor_flags & 2u32) != 0u32
+    let ch = w.characters[i]
+    let inv = w.inventories[i]
+    let _ = sim.slices.interactions.step_inventory(mut inv, raw_in, false, dt)
+    w.inventories[i] = inv
+    let ti = traffic_idx_of(ch.vehicle_id)
+    let car = w.traffic.cars[ti]
+    let prev_speed = car.speed
+    let (wall_bumped, drifting) = sim.slices.traffic.step_driven_traffic_car(mut car, raw_in, dt)
+    let (lx, lz) = sim.slices.interactions.resolve_lockup_collision(w.lockup, car.x, car.z, sim.slices.character.VEHICLE_COLLIDE_RADIUS)
+    car.x = lx; car.z = lz
+    let (fx, fz, _, _) = sim.slices.fuel.resolve_fuel_collisions(mut w.fuel, car.x, car.z, car.speed, sim.slices.character.VEHICLE_COLLIDE_RADIUS, true)
+    let (bx, bz, _, _, _) = sim.slices.boulevard.step_boulevard_collisions(mut w.boulevard, mut w.rng, fx, fz, car.speed, sim.slices.character.VEHICLE_COLLIDE_RADIUS, true)
+    let (sx, sz, s_bump) = sim.slices.skyline.resolve_skyline_collisions(bx, bz, sim.slices.character.VEHICLE_COLLIDE_RADIUS)
+    car.x = sx; car.z = sz
+    let pav_y = sim.slices.boulevard.pavilion_floor_height(car.x, car.z)
+    let fuel_y = sim.slices.fuel.fuel_island_floor_height(car.x, car.z)
+    car.y = if fuel_y > pav_y { fuel_y } else { pav_y }
+    if (wall_bumped || s_bump) && sim.core.abs_f32(prev_speed) > 4.0f32 {
+        w.sfx_wall_bump_seq += 1u32
+        if w.impact_shake < 0.35f32 { w.impact_shake = 0.35f32 }
+    }
+    w.traffic.cars[ti] = car
+    if drifting {
+        if is_local { w.sfx_tire_slip_frames += 1u32 }
+        if even_smoke_gate {
+            let p_proxy = sim.slices.vehicle.Player {
+                active: true, x: car.x, y: car.y, z: car.z, yaw: car.yaw,
+                pitch: car.pitch, roll: car.roll, speed: car.speed, slip: car.slip,
+                braking: car.braking, input_bits: raw_in, color_r: car.color_r, color_g: car.color_g, color_b: car.color_b,
+            }
+            sim.slices.vehicle.emit_player_trails(mut w.trails, mut w.rng, p_proxy, true)
+        }
+    }
+    if is_local { w.prompt_kind = sim.slices.interactions.PROMPT_NONE }
+    let exit_req = sim.slices.character.sync_character_in_vehicle(mut ch, raw_in, car.x, car.y, car.z, car.yaw, car.speed, dt)
+    if exit_req {
+        sim.slices.character.exit_vehicle(mut ch, car.x, car.z, car.yaw)
+        sim.slices.traffic.release_traffic_driver(mut w.traffic, ti)
+        w.sfx_door_seq += 1u32; w.sfx_door_exit_seq += 1u32
+    } else {
+        ch.near_vehicle = false
+    }
+    ch.equipped_slot = w.inventories[i].equipped
+    w.characters[i] = ch
+}
+
+priv fn check_traffic_blocked(w: World, idx: u64, car: sim.slices.traffic.TrafficCar, wanted: u32) -> (bool, bool) {
+    let scan = if car.kind == sim.slices.traffic.KIND_VCPD && wanted >= 1u32 {
+        sim.slices.traffic.PURSUIT_STOP_DIST
+    } else {
+        sim.slices.traffic.YIELD_SCAN_DIST
+    }
+    let blocked = false
+    let respawn_clear = true
+    let respawn_z = if car.lane_dir > 0.0f32 {
+        sim.slices.traffic.TRAFFIC_RESPAWN_NB_Z
+    } else {
+        sim.slices.traffic.TRAFFIC_RESPAWN_SB_Z
+    }
+    for j in 0u64..sim.core.MAX_PLAYERS {
+        let p = w.players[j]
+        if p.active {
+            if sim.slices.traffic.is_ahead_in_lane(car, p.x, p.z, scan) { blocked = true }
+            if sim.core.abs_f32(p.x - car.x) < 3.0f32 && sim.core.abs_f32(p.z - respawn_z) < 8.0f32 { respawn_clear = false }
+        }
+        let ch = w.characters[j]
+        if ch.active && ch.mode == sim.slices.character.MODE_ON_FOOT {
+            if sim.slices.traffic.is_ahead_in_lane(car, ch.x, ch.z, scan) { blocked = true }
+        }
+    }
+    for k in 0u64..sim.slices.traffic.TRAFFIC_COUNT {
+        if k == idx { continue }
+        let other = w.traffic.cars[k]
+        if sim.slices.traffic.is_ahead_in_lane(car, other.x, other.z, scan) { blocked = true }
+    }
+    for li in 0u64..sim.slices.boulevard.LAMP_COUNT {
+        if w.boulevard.lamps[li].state != sim.core.DESTRUCT_INTACT {
+            let (lx, lz) = sim.slices.boulevard.lamp_pos(li)
+            if sim.slices.traffic.is_ahead_in_lane(car, lx, lz, scan) { blocked = true }
+        }
+    }
+    (blocked, respawn_clear)
+}
+
+priv fn resolve_traffic_vs_actors(mut w: World) {
+    for ti in 0u64..sim.slices.traffic.TRAFFIC_COUNT {
+        let tc = w.traffic.cars[ti]
+        for j in 0u64..sim.core.MAX_PLAYERS {
+            let p = w.players[j]
+            if !p.active { continue }
+            let hit = sim.core.resolve_circle_pair(p.x, p.z, tc.x, tc.z, sim.slices.vehicle.CAR_COLLISION_DIST)
+            if !hit.hit { continue }
+            let push = hit.depth * 0.5f32
+            p.x = sim.core.clamp_f32(p.x - hit.nx * push, -sim.slices.traffic.TRAFFIC_HALF_X, sim.slices.traffic.TRAFFIC_HALF_X)
+            p.z = sim.core.clamp_f32(p.z - hit.nz * push, -sim.slices.traffic.TRAFFIC_HALF_Z, sim.slices.traffic.TRAFFIC_HALF_Z)
+            tc.x = sim.core.clamp_f32(tc.x + hit.nx * push, -sim.slices.traffic.TRAFFIC_HALF_X, sim.slices.traffic.TRAFFIC_HALF_X)
+            tc.z = sim.core.clamp_f32(tc.z + hit.nz * push, -sim.slices.traffic.TRAFFIC_HALF_Z, sim.slices.traffic.TRAFFIC_HALF_Z)
+            let rel_spd = sim.core.abs_f32(p.speed - tc.speed)
+            p.speed *= 0.80f32; tc.speed *= 0.80f32
+            w.players[j] = p; w.traffic.cars[ti] = tc
+            if rel_spd > sim.slices.traffic.TRAFFIC_RAM_SPEED && tc.d.state == sim.core.DESTRUCT_INTACT {
+                w.sfx_wall_bump_seq += 1u32
+                if w.impact_shake < 0.45f32 { w.impact_shake = 0.45f32 }
+                let broke = sim.slices.traffic.damage_traffic_car(mut w.traffic, ti, 25.0f32)
+                sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, tc.x, 0.9f32, tc.z, 6u64)
+                if broke {
+                    if w.fuel.wanted_level < 1u32 { w.fuel.wanted_level = 1u32 }
+                    w.fuel.heat_timer = 25.0f32; w.fuel.sfx_alarm_seq += 1u32
+                }
+                tc = w.traffic.cars[ti]
+            }
+        }
+        for j in 0u64..sim.core.MAX_PLAYERS {
+            let ch = w.characters[j]
+            if ch.active && ch.mode == sim.slices.character.MODE_ON_FOOT {
+                let _ = sim.slices.character.resolve_char_vs_vehicle(mut ch, tc.x, tc.z)
+                w.characters[j] = ch
+            }
+        }
+    }
+}
+
+pub fn step_world_traffic(mut w: World, dt: f32) {
+    let wanted = w.fuel.wanted_level
+    for i in 0u64..sim.slices.traffic.TRAFFIC_COUNT {
+        let car = w.traffic.cars[i]
+        if car.driver_id != sim.slices.traffic.NO_DRIVER {
+            // Hijacked car driven in step_actor_in_traffic; check idle resume.
+            continue
+        }
+        if car.idle_timer > 0.0f32 {
+            let safe_dt = sim.core.clamp_f32(sim.core.sanitize_f32(dt, 0.0f32), 0.0f32, 0.1f32)
+            let ev = car.d.step(sim.slices.traffic.TRAFFIC_CFG, safe_dt)
+            if ev.repaired {
+                let (_, dir, sx, _, syaw, _, _, _) = sim.slices.traffic.traffic_spawn(i)
+                car.lane_dir = dir; car.x = sx; car.yaw = syaw
+                car.pitch = 0.0f32; car.roll = 0.0f32; car.y = 0.0f32; car.speed = 0.0f32
+                car.hijack_paid = false
+            }
+            car.idle_timer = sim.core.clamp_f32(car.idle_timer - safe_dt, 0.0f32, 60.0f32)
+            car.braking = false
+            w.traffic.cars[i] = car
+            if car.d.state != sim.core.DESTRUCT_INTACT && (w.tick % 6u64) == 0u64 {
+                sim.slices.vehicle.spawn_engine_smoke(mut w.trails, mut w.rng, car.x, car.y, car.z, car.yaw)
+            }
+            continue
+        }
+        let (blocked, respawn_clear) = check_traffic_blocked(w, i, car, wanted)
+        let ai_flags: u32 = (if blocked { sim.slices.traffic.AI_FLAG_BLOCKED } else { 0u32 })
+            | (if respawn_clear { sim.slices.traffic.AI_FLAG_RESPAWN_CLEAR } else { 0u32 })
+        sim.slices.traffic.step_traffic_ai_car(mut w.traffic, i, ai_flags, wanted, dt)
+        let post = w.traffic.cars[i]
+        if post.d.state != sim.core.DESTRUCT_INTACT && (w.tick % 6u64) == 0u64 {
+            sim.slices.vehicle.spawn_engine_smoke(mut w.trails, mut w.rng, post.x, post.y, post.z, post.yaw)
+        }
+    }
+    resolve_traffic_vs_actors(mut w)
+    sim.slices.traffic.recount_traffic(mut w.traffic)
+}
+
+pub fn sync_traffic_driver_links(mut w: World) {
+    let mp = sim.core.MAX_PLAYERS.to_u32()
+    for i in 0u64..sim.slices.traffic.TRAFFIC_COUNT {
+        let tc = w.traffic.cars[i]
+        if tc.driver_id < mp {
+            let ch = w.characters[tc.driver_id.to_u64()]
+            ch.mode = sim.slices.character.MODE_IN_VEHICLE
+            ch.vehicle_id = mp + i.to_u32()
+            w.characters[tc.driver_id.to_u64()] = ch
+        }
+    }
+}
+
+pub fn sync_local_traffic_mirror(mut w: World, ch: sim.slices.character.Character) {
+    let tc = w.traffic.cars[traffic_idx_of(ch.vehicle_id)]
+    w.car_x = tc.x; w.car_y = tc.y; w.car_z = tc.z; w.car_yaw = tc.yaw; w.car_speed = tc.speed
+}
+
+pub fn update_traffic_camera(mut w: World, ch: sim.slices.character.Character) {
+    let tc = w.traffic.cars[traffic_idx_of(ch.vehicle_id)]
+    let p_proxy = sim.slices.vehicle.Player {
+        active: true, x: tc.x, y: tc.y, z: tc.z, yaw: tc.yaw,
+        pitch: tc.pitch, roll: tc.roll, speed: tc.speed, slip: tc.slip,
+        braking: tc.braking, input_bits: 0u32, color_r: tc.color_r, color_g: tc.color_g, color_b: tc.color_b,
+    }
+    update_chase_camera(mut w.cam, p_proxy, w.tick, w.impact_shake)
+}

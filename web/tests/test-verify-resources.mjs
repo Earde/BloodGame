@@ -268,4 +268,72 @@ runCase('nondeterministic-slice-clock', (root) => {
   assert.deepEqual(hits.map((h) => h.call), ['performance.now', 'Date.now', 'Math.random'])
 })
 
+runCase('unsafe-glsl-normalize', (root) => {
+  writeFixtureFile(root, 'web/src/slices/bad_norm.ts', [
+    'const FRAG = `',
+    '  uniform vec3 uSunDir;',
+    '  varying vec3 vA; varying vec3 vB;',
+    '  void main() {',
+    '    vec3 h = normalize(vA + vB);',
+    '    vec3 l = normalize(uSunDir);',
+    '    vec3 ok = normalize(vA + vB + vec3(1e-5));',
+    '    gl_FragColor = vec4(h + l + ok, 1.0);',
+    '  }',
+    '`',
+    'export const F = FRAG',
+    '',
+  ].join('\n'))
+}, (report) => {
+  assert.equal(report.ok, false)
+  const hits = report.issues.filter((i) => i.kind === 'unsafe-glsl-normalize')
+  assert.deepEqual(hits.map((h) => h.arg), ['vA + vB', 'uSunDir'])
+})
+
+runCase('csm-chain-order-extended-patch-helpers', (root) => {
+  writeFixtureFile(root, 'web/src/slices/bad_csm_ext.ts', [
+    'export function bad(setupMaterial, applyWetAsphaltPatch, applyWorldWeatheringPatch, matA, matB) {',
+    '  applyWetAsphaltPatch(matA, {})',
+    '  setupMaterial(matA)',
+    '  applyWorldWeatheringPatch(matB, {})',
+    '  setupMaterial(matB)',
+    '}',
+    '',
+  ].join('\n'))
+}, (report) => {
+  assert.equal(report.ok, false)
+  const hits = report.issues.filter((i) => i.kind === 'csm-chain-order')
+  assert.deepEqual(hits.map((h) => [h.variable, h.patchHelper]), [
+    ['matA', 'applyWetAsphaltPatch'],
+    ['matB', 'applyWorldWeatheringPatch'],
+  ])
+})
+
+runCase('unsafe-glsl-normalize-in-chain-patch', (root) => {
+  writeFixtureFile(root, 'web/src/slices/bad_norm_patch.ts', [
+    'export function patch(chainOnBeforeCompile, mat) {',
+    "  chainOnBeforeCompile(mat, 'k', (shader) => {",
+    "    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', 'vec3 n = normalize(vA + vB);')",
+    '  })',
+    '}',
+    '',
+  ].join('\n'))
+}, (report) => {
+  assert.equal(report.ok, false)
+  const hits = report.issues.filter((i) => i.kind === 'unsafe-glsl-normalize')
+  assert.deepEqual(hits.map((h) => h.arg), ['vA + vB'])
+})
+
+runCase('driver-unsafe-cell-hash-global-and-playable-ts-prop', (root) => {
+  writeFixtureFile(root, 'web/src/slices/sandbox/backdrop.ts', [
+    'const PLANTERS = [[0, 0, 1, 1]]',
+    "const frag = 'float h = fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5);'",
+    'export { PLANTERS, frag }',
+    '',
+  ].join('\n'))
+}, (report) => {
+  assert.equal(report.ok, false)
+  assert.ok(report.issues.some((i) => i.kind === 'driver-unsafe-cell-hash' && i.file.endsWith('backdrop.ts')))
+  assert.ok(report.issues.some((i) => i.kind === 'playable-zone-ts-prop' && i.file.endsWith('backdrop.ts')))
+})
+
 console.log(JSON.stringify({ ok: true, passed: results.length, cases: results }, null, 2))

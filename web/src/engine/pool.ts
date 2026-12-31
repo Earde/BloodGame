@@ -232,10 +232,17 @@ export function extractGltfPoolsPreserveMaps(
       frustumCulled: opts.frustumCulled ?? false,
       scene: targetScene,
     })
+    pool.name = key
     pools.set(key, pool)
   })
 
   return pools
+}
+
+export function disposeGltfGeometriesOnly(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) obj.geometry.dispose()
+  })
 }
 
 export function disposeGltfScene(root: THREE.Object3D): void {
@@ -246,6 +253,55 @@ export function disposeGltfScene(root: THREE.Object3D): void {
       for (const m of mats) m.dispose()
     }
   })
+}
+
+export function disposeGltfTexturesAndScene(root: THREE.Object3D): void {
+  const texSet = new Set<THREE.Texture>()
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
+    for (const raw of mats) {
+      const m = raw as THREE.MeshStandardMaterial
+      for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap, m.emissiveMap, m.alphaMap]) {
+        if (t) texSet.add(t)
+      }
+    }
+  })
+  for (const t of texSet) t.dispose()
+  disposeGltfScene(root)
+}
+
+export function extractLod1PoolsSharingMaterials(
+  gltfScene: THREE.Object3D,
+  cap: number,
+  scene: THREE.Scene,
+  fullPools: readonly THREE.InstancedMesh[],
+  opts?: { nameSuffix?: string },
+): THREE.InstancedMesh[] {
+  const byMat = new Map<string, THREE.Material>()
+  const byName = new Map<string, THREE.Material>()
+  for (const p of fullPools) {
+    const m = Array.isArray(p.material) ? p.material[0] : p.material
+    if (m.name) byMat.set(m.name, m)
+    byName.set(p.name.split('#')[0], m)
+  }
+  gltfScene.updateMatrixWorld(true)
+  const out: THREE.InstancedMesh[] = []
+  let idx = 0
+  gltfScene.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return
+    const rawMat = Array.isArray(obj.material) ? obj.material[0] : obj.material
+    const baseName = obj.name.replace(/\.\d+$/, '')
+    const shared = byMat.get(rawMat.name) ?? byName.get(baseName)
+    if (!shared) return
+    const geo = obj.geometry.clone()
+    geo.applyMatrix4(obj.matrixWorld)
+    const pool = createMeshPool(geo, shared, cap, { scene, castShadow: false, receiveShadow: true })
+    pool.name = `${obj.name || baseName}${opts?.nameSuffix ?? `#lod1_${idx++}`}`
+    out.push(pool)
+  })
+  disposeGltfTexturesAndScene(gltfScene)
+  return out
 }
 
 export function flushMeshPools(pools: readonly THREE.InstancedMesh[]): void {

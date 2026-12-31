@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js'
 import { sampleCanvasStats, type CanvasStats } from './engine/canvas-stats'
+import { computeSkinnedBounds } from './engine/character-rig'
 import { createRenderPipeline, DEFAULT_BLOOM_THRESHOLD, type RenderMode } from './engine/renderer-core'
 
 type TurntableView = 'front34' | 'side' | 'rear34' | 'closeup' | 'night' | 'top34' | 'clay' | 'roughness'
@@ -81,6 +82,9 @@ async function boot(): Promise<void> {
   const tintColor = params.get('tint') || ''
   const frontYawDeg = Number(params.get('frontYaw') || '0')
   const frontYawRad = Number.isFinite(frontYawDeg) ? (frontYawDeg * Math.PI) / 180 : 0
+  const poseClip = params.get('poseClip') || ''
+  const rawPoseTime = Number(params.get('poseTime') || '0.5')
+  const poseTime = Number.isFinite(rawPoseTime) && rawPoseTime >= 0 ? rawPoseTime : 0.5
 
   const labelEl = document.getElementById('label')
   if (labelEl) {
@@ -228,9 +232,20 @@ async function boot(): Promise<void> {
   if (Math.abs(frontYawRad) > 0.0001) {
     root.rotation.y = frontYawRad
   }
+
+  let posedMixer: THREE.AnimationMixer | null = null
+  if (poseClip && gltf.animations && gltf.animations.length > 0) {
+    const clip = gltf.animations.find((a) => a.name === poseClip) ?? gltf.animations[0]
+    if (clip) {
+      posedMixer = new THREE.AnimationMixer(root)
+      const action = posedMixer.clipAction(clip)
+      action.play()
+      posedMixer.setTime(Math.min(Math.max(0, poseTime), Math.max(0, clip.duration - 0.01)))
+    }
+  }
   root.updateMatrixWorld(true)
 
-  const box = new THREE.Box3().setFromObject(root)
+  const box = posedMixer ? computeSkinnedBounds(root) : new THREE.Box3().setFromObject(root)
   const size = new THREE.Vector3()
   const center = new THREE.Vector3()
   box.getSize(size)
@@ -238,10 +253,21 @@ async function boot(): Promise<void> {
 
   const sphere = new THREE.Sphere()
   box.getBoundingSphere(sphere)
-  const radius = Math.max(sphere.radius, 0.5)
+  const radius = Math.max(sphere.radius, 0.08)
+  camera.near = Math.min(camera.near, Math.max(0.01, radius * 0.25))
+  camera.updateProjectionMatrix()
+
+  // Auto-lift grip-centered floating props (weapons) so full silhouette clears the studio floor.
+  if (box.min.y < -0.025 && sphere.radius < 0.75) {
+    const liftY = -box.min.y + 0.025
+    root.position.y += liftY
+    root.updateMatrixWorld(true)
+    box.translate(new THREE.Vector3(0, liftY, 0))
+    box.getCenter(center)
+  }
 
   // Matte studio floor disc at y = 0.0 + subtle metric reference grid.
-  const floorRadius = Math.max(radius * 5, 10)
+  const floorRadius = Math.max(radius * 5, 1.5)
   const floorGeo = new THREE.CircleGeometry(floorRadius, 64)
   floorGeo.rotateX(-Math.PI / 2)
   const floorMat = new THREE.MeshStandardMaterial({
@@ -253,12 +279,13 @@ async function boot(): Promise<void> {
   pipeline.setupMaterial(floorMat)
   const floor = new THREE.Mesh(floorGeo, floorMat)
   floor.name = 'turntable_floor'
+  floor.position.y = Math.min(0.0, box.min.y - 0.01)
   floor.receiveShadow = true
   scene.add(floor)
 
-  const gridSize = Math.ceil(radius * 6)
+  const gridSize = Math.max(2, Math.ceil(radius * 6))
   const grid = new THREE.GridHelper(gridSize, Math.max(6, gridSize), '#5b667c', '#3b4354')
-  grid.position.y = 0.002
+  grid.position.y = floor.position.y + 0.002
   grid.userData = { skipAov: true }
   scene.add(grid)
 
@@ -372,7 +399,7 @@ async function boot(): Promise<void> {
         ? closeupPreset === 'head'
           ? new THREE.Vector3(center.x, box.min.y + size.y * 0.78, center.z)
           : new THREE.Vector3(center.x, center.y, center.z)
-        : new THREE.Vector3(center.x, Math.max(center.y, size.y * 0.45), center.z)
+        : new THREE.Vector3(center.x, sphere.radius < 0.4 ? center.y : Math.max(center.y, size.y * 0.45), center.z)
 
     // Game forward is -Z, so front34 looks from (-Z, +X) toward the asset nose.
     const dir = new THREE.Vector3()
@@ -392,11 +419,13 @@ async function boot(): Promise<void> {
         if (closeupPreset === 'rear') dir.set(-0.62, 0.22, 0.78)
         else if (closeupPreset === 'head') dir.set(0.50, 0.16, -0.85)
         else if (closeupPreset === 'top') dir.set(0.45, 0.75, -0.55)
-        else if (closeupPreset === 'center') dir.set(0.0, 0.10, -1.0)
+        else if (closeupPreset === 'center') dir.set(0.55, 0.22, -0.82)
         else dir.set(0.62, 0.22, -0.78)
         break
       case 'night':
-        dir.set(-0.66, 0.24, 0.78)
+        // Show front 3/4 for head/character closeups (shades + watch); rear 3/4 for vehicles (taillights).
+        if (closeupPreset === 'head' || closeupPreset === 'front') dir.set(0.62, 0.20, -0.80)
+        else dir.set(-0.66, 0.24, 0.78)
         break
       case 'top34':
         dir.set(0.62, 0.78, -0.62)
@@ -409,7 +438,7 @@ async function boot(): Promise<void> {
 
   const setView = (viewName: TurntableView): TurntableStats => {
     activeView = viewName
-    scaleBar.visible = viewName === 'side'
+    scaleBar.visible = viewName === 'side' && sphere.radius >= 0.4
     applyLighting(viewName === 'night')
     positionCamera(viewName)
     if (viewName === 'clay') pipeline.setRenderMode('clay')
@@ -424,6 +453,8 @@ async function boot(): Promise<void> {
   }
 
   window.addEventListener('beforeunload', () => {
+    posedMixer?.stopAllAction()
+    if (posedMixer) posedMixer.uncacheRoot(root)
     pipeline.dispose()
     hdrTex.dispose()
     envRT.dispose()

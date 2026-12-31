@@ -116,12 +116,22 @@ async function main() {
     assertBudget('mediumTwoCar', twoCarTel, getActiveBudget(budgets, 'medium'))
     presetBudgets.mediumTwoCar = { drawCalls: twoCarTel.drawCalls, triangles: twoCarTel.triangles, textureVramMB: twoCarTel.textureVramMB }
 
-    // 1. Golden Hour hero beauty shot (medium preset).
+    // 1. Golden Hour hero beauty shot (medium preset, settled idle pose).
     const heroState = await runShot(
-      page, 'hero', 17.6, [[1, 20, 16]],
+      page, 'hero', 17.6, [[0, 4, 16]],
       'return { pos: [v.x + fwdX*4.8 + rightX*3.1, 1.42, v.z + fwdZ*4.8 + rightZ*3.1], target: [v.x + fwdX*1.1 + rightX*0.25, 0.85, v.z + fwdZ*1.1 + rightZ*0.25] }',
     )
-    const heroFrame = await assertBoxInFrame(page, [heroState.car.x, 0.72, heroState.car.z], [0.95, 0.65, 2.25], '01-golden-hero', 0.98, heroState.car.yaw)
+    const readSubjectBox = async (fallbackCar) => page.evaluate((car) => {
+      const dbg = window.__GAME_DEBUG__
+      const s = typeof dbg.getLookDevSubject === 'function' ? dbg.getLookDevSubject() : null
+      return {
+        label: s?.label || 'vehicle',
+        center: s?.center || [car.x, 0.72, car.z],
+        halfExtents: s?.halfExtents || [0.95, 0.65, 2.25],
+      }
+    }, fallbackCar)
+    const heroBox = await readSubjectBox(heroState.car)
+    const heroFrame = await assertBoxInFrame(page, heroBox.center, heroBox.halfExtents, '01-golden-hero', 0.98, heroState.car.yaw)
     const heroLightingRects = await page.evaluate((car) => {
       const dbg = window.__GAME_DEBUG__
       const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v)
@@ -157,7 +167,7 @@ async function main() {
 
     // AOV diagnostic passes at the exact hero camera angle.
     const hasAov = await page.evaluate(() => typeof window.__GAME_DEBUG__?.setRenderMode === 'function')
-    let aovSheetWritten = false, clayBuf = null, roughnessBuf = null, albedoWritten = false, aoWritten = false
+    let aovSheetWritten = false, clayBuf = null, roughnessBuf = null, aoBuf = null, albedoWritten = false, aoWritten = false
     if (hasAov) {
       const captureMode = async (mode, outFile = null) => {
         await page.evaluate((m) => window.__GAME_DEBUG__.setRenderMode(m), mode)
@@ -169,7 +179,7 @@ async function main() {
       roughnessBuf = await captureMode('roughness')
       const normalBuf = await captureMode('normal', path.join(OUT_DIR, '07-normal-aov.png'))
       try { await captureMode('albedo', path.join(OUT_DIR, '08-albedo-aov.png')); albedoWritten = true } catch { /* pending 1A */ }
-      try { await captureMode('ao', path.join(OUT_DIR, '09-ao-aov.png')); aoWritten = true } catch { /* pending 1A */ }
+      try { aoBuf = await captureMode('ao', path.join(OUT_DIR, '09-ao-aov.png')); aoWritten = true } catch { /* pending 1A */ }
       await page.evaluate(() => window.__GAME_DEBUG__.setRenderMode('beauty'))
       await createAovContactSheet(browser, {
         referencePath: REF_HERO_PATH, beautyBuf, clayBuf, valueBuf, roughnessBuf, normalBuf,
@@ -179,49 +189,50 @@ async function main() {
       aovSheetWritten = true
     }
 
-    // 2-5. Chase, Overview, Night, and Braking Close-Up shots.
+    // 2. Chase shot (slightly further right/back so VICE LOCKUP 04 signage isn't left-clipped).
     const chaseState = await runShot(
-      page, 'chase', 17.6, [[1, 35, 16], [1 | 4, 28, 16], [1 | 4, 12, 16]],
-      'return { pos: [v.x - fwdX*6.2 + rightX*2.1, 1.85, v.z - fwdZ*6.2 + rightZ*2.1], target: [v.x + fwdX*2.5, 0.85, v.z + fwdZ*2.5] }',
+      page, 'chase', 17.6, [[16, 2, 16], [0, 2, 16], [1, 45, 16], [1 | 4, 32, 16]],
+      'return { pos: [v.x - fwdX*7.6 + rightX*3.4, 2.0, v.z - fwdZ*7.6 + rightZ*3.4], target: [v.x + fwdX*2.0 - rightX*1.3, 0.90, v.z + fwdZ*2.0 - rightZ*1.3] }',
     )
-    const chaseFrame = await assertBoxInFrame(page, [chaseState.tel.vehicle.x, 0.72, chaseState.tel.vehicle.z], [0.95, 0.65, 2.25], '02-chase-action', 0.98, chaseState.tel.vehicle.yaw)
+    const chaseBox = await readSubjectBox(chaseState.tel.vehicle)
+    const chaseFrame = await assertBoxInFrame(page, chaseBox.center, chaseBox.halfExtents, '02-chase-action', 0.98, chaseState.tel.vehicle.yaw)
     const chasePath = path.join(OUT_DIR, '02-chase-action.png')
     const chaseBuf = await page.screenshot({ path: chasePath })
 
     const overviewState = await runShot(
-      page, 'overview', 17.6, [[1, 18, 16]],
+      page, 'overview', 17.6, [[0, 4, 16]],
       'return { pos: [v.x + 12.0, 10.5, v.z + 20.0], target: [v.x, 0.9, v.z - 6.0] }',
     )
-    const overviewFrame = await assertBoxInFrame(page, [overviewState.tel.vehicle.x, 0.72, overviewState.tel.vehicle.z], [0.95, 0.65, 2.25], '03-street-overview', 0.98, overviewState.tel.vehicle.yaw)
+    const overviewBox = await readSubjectBox(overviewState.tel.vehicle)
+    const overviewFrame = await assertBoxInFrame(page, overviewBox.center, overviewBox.halfExtents, '03-street-overview', 0.98, overviewState.tel.vehicle.yaw)
     const overviewPath = path.join(OUT_DIR, '03-street-overview.png')
     const overviewBuf = await page.screenshot({ path: overviewPath })
 
     const nightState = await runShot(
-      page, 'night', 21.5, [[1, 12, 16]],
+      page, 'night', 21.5, [[0, 4, 16]],
       'return { pos: [-14.5, 11.5, 34.0], target: [6.5, 1.2, -10.0] }',
     )
     const nightPath = path.join(OUT_DIR, '04-night-street.png')
     await page.screenshot({ path: nightPath })
 
     const closeupState = await runShot(
-      page, 'closeup', 17.6, [[1, 20, 16], [2, 6, 16]],
+      page, 'closeup', 17.6, [[0, 4, 16]],
       'return { pos: [v.x - fwdX*3.8 + rightX*3.0, 0.95, v.z - fwdZ*3.8 + rightZ*3.0], target: [v.x - fwdX*0.2, 0.65, v.z - fwdZ*0.2] }',
     )
     const closeupFrame = await assertInFrame(page, [closeupState.tel.vehicle.x, 0.7, closeupState.tel.vehicle.z], '05-closeup-car')
     const closeupPath = path.join(OUT_DIR, '05-closeup-car.png')
     await page.screenshot({ path: closeupPath })
 
-    // 6. Calibration spheres beside the hero car (4-sphere rig: chrome=-1.35, grey18=-0.45, y=0.87).
+    // 6. Calibration spheres on open flat asphalt clear of curb (-9.2m), hydrant & Ferrari.
     const hasCalib = await page.evaluate(() => typeof window.__GAME_DEBUG__?.setCalibrationRig === 'function')
     let calibrationStats = null
     if (hasCalib) {
-      const calibRects = await page.evaluate(({ rightX, rightZ, camPos }) => {
+      const calibRects = await page.evaluate(() => {
         const dbg = window.__GAME_DEBUG__
         dbg.reset(42); dbg.setQuality('medium'); dbg.setTimeOfDay(17.6); dbg.setRenderMode?.('beauty')
-        const t = dbg.stepTicks(1, 20, 16)
-        const rigX = t.vehicle.x + rightX * 3.0, rigZ = t.vehicle.z + rightZ * 3.0
+        const rigX = -5.2, rigZ = 16.5
         dbg.setCalibrationRig(true, rigX, 0.0, rigZ)
-        dbg.setCamera([camPos[0] + rightX * 1.4, camPos[1] + 0.25, camPos[2] + rightZ * 1.4], [t.vehicle.x + rightX * 1.45, 0.85, t.vehicle.z + rightZ * 1.45])
+        dbg.setCamera([rigX + 0.2, 1.48, rigZ + 5.8], [rigX, 0.72, rigZ], 48)
         const projSphere = (ox, oy, oz, r) => {
           const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v)
           let x0 = 1, y0 = 1, x1 = 0, y1 = 0
@@ -234,7 +245,7 @@ async function main() {
           return x1 <= x0 || y1 <= y0 ? [0.4, 0.4, 0.6, 0.6] : [x0, y0, x1, y1]
         }
         return { grey: projSphere(-0.45, 0.87, 0.0, 0.14), chrome: projSphere(-1.35, 0.87, 0.0, 0.28) }
-      }, heroState)
+      })
       await page.waitForTimeout(40)
       const calibBuf = await page.screenshot({ path: path.join(OUT_DIR, '06-calibration.png') })
       calibrationStats = await computeCalibrationSphereStats(browser, calibBuf, calibRects.grey, calibRects.chrome)
@@ -263,7 +274,32 @@ async function main() {
     }
 
     const imageMetrics = await computeImageMetrics(browser, goldenPath)
+    const referenceMetrics = fs.existsSync(REF_HERO_PATH) ? await computeImageMetrics(browser, REF_HERO_PATH) : null
+    const edgeDensityRatio = referenceMetrics && referenceMetrics.edgeDensity > 0
+      ? Number((imageMetrics.edgeDensity / referenceMetrics.edgeDensity).toFixed(4))
+      : null
     const roughnessAov = roughnessBuf ? await computeRoughnessAovStats(browser, roughnessBuf) : null
+    const aoAov = aoBuf ? await computeZoneHistogram(browser, aoBuf) : null
+    const aoMetrics = aoBuf ? await computeImageMetrics(browser, path.join(OUT_DIR, '09-ao-aov.png')) : null
+    const aoAovStats = aoAov && aoMetrics
+      ? {
+          meanLuminance: aoMetrics.meanLuminance,
+          luminanceContrast: aoMetrics.luminanceContrast,
+          p10: aoAov.p10,
+          occludedRatio: Number((1.0 - aoAov.clippedWhiteRatio).toFixed(4)),
+          clippedWhiteRatio: aoAov.clippedWhiteRatio,
+        }
+      : null
+    const budgetHeadroom = {}
+    for (const [tierKey, val] of Object.entries(presetBudgets)) {
+      const baseTier = tierKey.startsWith('low') ? 'low' : tierKey.startsWith('medium') ? 'medium' : 'high'
+      const cap = getActiveBudget(budgets, baseTier)
+      budgetHeadroom[tierKey] = {
+        drawPct: Number(((val.drawCalls / cap.maxDrawCalls) * 100).toFixed(1)),
+        triPct: Number(((val.triangles / cap.maxTriangles) * 100).toFixed(1)),
+        vramPct: Number(((val.textureVramMB / cap.maxTextureVramMB) * 100).toFixed(1)),
+      }
+    }
     const beautyHero = await computeRegionLightingMetrics(browser, goldenPath, heroLightingRects.hero)
     const beautyRoad = await computeRegionLightingMetrics(browser, goldenPath, heroLightingRects.road)
     const clayHero = clayBuf ? await computeRegionLightingMetrics(browser, clayBuf, heroLightingRects.hero) : null
@@ -284,6 +320,7 @@ async function main() {
     const gates = {
       heroShadowNotBuried: heroShadowBuried === false,
       roughnessStdDev: roughnessAov ? roughnessAov.stdDev >= heroLightingRects.minRoughnessStdDev : false,
+      aoAovValid: aoAovStats ? aoAovStats.meanLuminance >= 0.45 && aoAovStats.meanLuminance <= 0.96 && aoAovStats.occludedRatio >= 0.12 && aoAovStats.p10 <= 0.88 : true,
       heroCrushedBlack: shotMetrics.hero.zoneHistogram.crushedBlackRatio < 0.08,
       heroClippedWhite: shotMetrics.hero.zoneHistogram.clippedWhiteRatio < 0.10,
       cameraDistinctness: cameraDistinctness.passed,
@@ -293,7 +330,7 @@ async function main() {
     const failedGates = Object.entries(gates).filter(([, pass]) => !pass).map(([name]) => name)
     const ok = errors.consoleErrors.length === 0 && errors.pageErrors.length === 0 && errors.failedRequests.length === 0 && failedGates.length === 0
     const metrics = {
-      ok, gates, failedGates, presetBudgets,
+      ok, gates, failedGates, presetBudgets, budgetHeadroom, aoAovStats,
       golden: { drawCalls: heroState.tel.drawCalls, triangles: heroState.tel.triangles, textureVramMB: heroState.tel.textureVramMB },
       chase: { drawCalls: chaseState.tel.drawCalls, triangles: chaseState.tel.triangles, activeSmoke: chaseState.tel.fx?.activeSmoke ?? 0, activeSkids: chaseState.tel.fx?.activeSkids ?? 0, tireSlip: chaseState.tel.fx?.tireSlip ?? 0 },
       overview: { drawCalls: overviewState.tel.drawCalls, triangles: overviewState.tel.triangles },
@@ -302,7 +339,8 @@ async function main() {
       framing: { hero: heroFrame, chase: chaseFrame, overview: overviewFrame, closeup: closeupFrame },
       cameraDistinctness, roughnessAov, calibrationStats, shotMetrics,
       heroLighting: { subject: heroLightingRects.label, beautyHero, beautyRoad, clayHero, clayRoad, heroShadowBuried },
-      referenceMetrics: fs.existsSync(REF_HERO_PATH) ? await computeImageMetrics(browser, REF_HERO_PATH) : null,
+      referenceMetrics,
+      edgeDensityRatio,
       imageMetrics, errors,
     }
     const artifacts = [

@@ -1,0 +1,394 @@
+namespace sim.slices.traffic
+
+/// Fixed-capacity living boulevard traffic slice: pastel Vice Cruisers & VCPD 06 patrol cars.
+pub const TRAFFIC_COUNT: u64 = 6u64
+/// 6 * 11 per-car floats + 6 summary/sfx floats = 72 floats.
+pub const TRAFFIC_SNAPSHOT_FLOATS: u64 = 72u64
+
+pub const KIND_CRUISER: u32 = 0u32
+pub const KIND_VCPD: u32 = 1u32
+
+pub const LANE_NB_X: f32 = 6.15f32
+pub const LANE_SB_X: f32 = -6.15f32
+pub const TRAFFIC_HALF_X: f32 = 24.0f32
+pub const TRAFFIC_HALF_Z: f32 = 90.0f32
+pub const LANE_HALF_W: f32 = 2.25f32
+pub const YIELD_SCAN_DIST: f32 = 13.5f32
+pub const PURSUIT_STOP_DIST: f32 = 6.5f32
+pub const CRUISE_SPEED: f32 = 9.5f32
+pub const PURSUIT_SPEED: f32 = 14.5f32
+pub const TRAFFIC_MAX_SPEED: f32 = 34.0f32
+pub const TRAFFIC_MAX_REVERSE: f32 = 11.0f32
+pub const HORN_COOLDOWN_S: f32 = 2.8f32
+pub const SIREN_COOLDOWN_S: f32 = 2.6f32
+pub const HIJACK_IDLE_RESUME_S: f32 = 16.0f32
+pub const HIJACK_RADIUS: f32 = 3.2f32
+pub const HIJACK_MAX_SPEED: f32 = 6.5f32
+pub const HIJACK_REWARD_CASH: u32 = 100u32
+pub const NO_DRIVER: u32 = 99u32
+pub const TRAFFIC_HIT_RADIUS: f32 = 1.65f32
+pub const TRAFFIC_RAM_SPEED: f32 = 5.5f32
+pub const TRAFFIC_WRAP_MIN_Z: f32 = -86.0f32
+pub const TRAFFIC_WRAP_MAX_Z: f32 = 86.0f32
+pub const TRAFFIC_RESPAWN_NB_Z: f32 = 84.0f32
+pub const TRAFFIC_RESPAWN_SB_Z: f32 = -84.0f32
+pub const NIGHT_ON_THRESHOLD: f32 = 0.02f32
+pub const PROMPT_HIJACK_CAR: u32 = 12u32
+/// Slice-local instance flags packed in slot 13 bits 4..5 (zero collision with Tier 1 bits 0..3).
+pub const FLAG_TRAFFIC_SIREN: f32 = 16.0f32
+pub const FLAG_TRAFFIC_DISABLED: f32 = 32.0f32
+
+pub const TRAFFIC_CFG: sim.core.DestructibleConfig = sim.core.DestructibleConfig {
+    max_hp: 50.0f32, fall_duration: 0.25f32, broken_hold: 20.0f32, repair_duration: 1.5f32,
+}
+
+@derive(Copy)
+pub struct TrafficCar {
+    pub kind: u32 = 0u32
+    pub lane_dir: f32 = 1.0f32
+    pub x: f32 = 6.15f32
+    pub y: f32 = 0.0f32
+    pub z: f32 = 62.0f32
+    pub yaw: f32 = 0.0f32
+    pub pitch: f32 = 0.0f32
+    pub roll: f32 = 0.0f32
+    pub speed: f32 = 0.0f32
+    pub slip: f32 = 0.0f32
+    pub braking: bool = false
+    pub siren_on: bool = false
+    pub driver_id: u32 = 99u32
+    pub idle_timer: f32 = 0.0f32
+    pub hijack_paid: bool = false
+    pub horn_cd: f32 = 0.0f32
+    pub siren_cd: f32 = 0.0f32
+    pub d: sim.core.Destructible = sim.core.Destructible { state: 0u32, hp: 50.0f32, timer: 0.0f32 }
+    pub color_r: f32 = 1.0f32
+    pub color_g: f32 = 1.0f32
+    pub color_b: f32 = 1.0f32
+}
+
+pub struct TrafficState {
+    pub cars: Vec<TrafficCar> = []
+    pub active_traffic_count: u32 = 0u32
+    pub vcpd_pursuit_active: u32 = 0u32
+    pub disabled_traffic_count: u32 = 0u32
+    pub traffic_hijack_count: u32 = 0u32
+    pub sfx_traffic_horn_seq: u32 = 0u32
+    pub sfx_traffic_siren_seq: u32 = 0u32
+    pub sfx_traffic_hijack_seq: u32 = 0u32
+    pub sfx_traffic_disable_seq: u32 = 0u32
+}
+
+pub fn traffic_spawn(idx: u64) -> (u32, f32, f32, f32, f32, f32, f32, f32) {
+    // Returns (kind, lane_dir, x, z, yaw, r, g, b)
+    let pi: f32 = 3.1415927f32
+    if idx == 0u64 {
+        (KIND_CRUISER, 1.0f32, LANE_NB_X, 62.0f32, 0.0f32, 0.518f32, 0.831f32, 0.776f32) // seafoam mint
+    } else if idx == 1u64 {
+        (KIND_CRUISER, -1.0f32, LANE_SB_X, -56.0f32, pi, 0.949f32, 0.604f32, 0.525f32) // sunset coral
+    } else if idx == 2u64 {
+        (KIND_CRUISER, 1.0f32, LANE_NB_X, -46.0f32, 0.0f32, 0.941f32, 0.808f32, 0.471f32) // warm gold
+    } else if idx == 3u64 {
+        (KIND_CRUISER, -1.0f32, LANE_SB_X, 58.0f32, pi, 0.478f32, 0.729f32, 0.910f32) // ocean azure
+    } else if idx == 4u64 {
+        (KIND_VCPD, 1.0f32, LANE_NB_X, 2.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32) // VCPD NB
+    } else {
+        (KIND_VCPD, -1.0f32, LANE_SB_X, -18.0f32, pi, 1.0f32, 1.0f32, 1.0f32) // VCPD SB
+    }
+}
+
+priv fn make_traffic_car(idx: u64) -> TrafficCar {
+    let (kind, dir, x, z, yaw, r, g, b) = traffic_spawn(idx)
+    TrafficCar {
+        kind: kind, lane_dir: dir, x: x, y: 0.0f32, z: z, yaw: yaw,
+        pitch: 0.0f32, roll: 0.0f32, speed: CRUISE_SPEED, slip: 0.0f32,
+        braking: false, siren_on: false, driver_id: NO_DRIVER, idle_timer: 0.0f32, hijack_paid: false,
+        horn_cd: 0.0f32, siren_cd: 0.0f32, d: sim.core.Destructible.new(TRAFFIC_CFG),
+        color_r: r, color_g: g, color_b: b,
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn recount_traffic(mut t: TrafficState) {
+    let active: u32 = 0u32
+    let disabled: u32 = 0u32
+    let pursuit: u32 = 0u32
+    for i in 0u64..TRAFFIC_COUNT {
+        let c = t.cars[i]
+        if c.d.state == sim.core.DESTRUCT_INTACT {
+            active += 1u32
+            if c.siren_on { pursuit = 1u32 }
+        } else {
+            disabled += 1u32
+        }
+    }
+    t.active_traffic_count = active
+    t.disabled_traffic_count = disabled
+    t.vcpd_pursuit_active = pursuit
+}
+
+pub fn TrafficState.new() -> TrafficState {
+    let cars: Vec<TrafficCar> = Vec.with_capacity<TrafficCar>(TRAFFIC_COUNT)
+    for i in 0u64..TRAFFIC_COUNT { cars.push(make_traffic_car(i)) }
+    let t = TrafficState {
+        cars: move cars,
+        active_traffic_count: TRAFFIC_COUNT.to_u32(), vcpd_pursuit_active: 0u32,
+        disabled_traffic_count: 0u32, traffic_hijack_count: 0u32,
+        sfx_traffic_horn_seq: 0u32, sfx_traffic_siren_seq: 0u32,
+        sfx_traffic_hijack_seq: 0u32, sfx_traffic_disable_seq: 0u32,
+    }
+    t
+}
+
+pub fn TrafficState.reset(mut t: TrafficState) {
+    for i in 0u64..TRAFFIC_COUNT { t.cars[i] = make_traffic_car(i) }
+    t.active_traffic_count = TRAFFIC_COUNT.to_u32()
+    t.vcpd_pursuit_active = 0u32
+    t.disabled_traffic_count = 0u32
+    t.traffic_hijack_count = 0u32
+    t.sfx_traffic_horn_seq = 0u32
+    t.sfx_traffic_siren_seq = 0u32
+    t.sfx_traffic_hijack_seq = 0u32
+    t.sfx_traffic_disable_seq = 0u32
+}
+
+/// Returns true if an obstacle at `(ox, oz)` lies inside the forward scan corridor of `car`.
+@budget(max_heap_allocs: 0)
+pub fn is_ahead_in_lane(car: TrafficCar, ox: f32, oz: f32, scan_dist: f32) -> bool {
+    if sim.core.abs_f32(ox - car.x) >= LANE_HALF_W { return false }
+    let fwd_x = -std.f32.sin(car.yaw)
+    let fwd_z = -std.f32.cos(car.yaw)
+    let along = (ox - car.x) * fwd_x + (oz - car.z) * fwd_z
+    along > 1.2f32 && along <= scan_dist
+}
+
+pub const AI_FLAG_BLOCKED: u32 = 1u32
+pub const AI_FLAG_RESPAWN_CLEAR: u32 = 2u32
+
+/// Steps one AI-controlled traffic car's cruise/yield/pursuit/wrap cycle.
+@budget(max_heap_allocs: 0)
+pub fn step_traffic_ai_car(
+    mut t: TrafficState,
+    idx: u64,
+    ai_flags: u32,
+    wanted_level: u32,
+    dt: f32,
+) {
+    let blocked = (ai_flags & AI_FLAG_BLOCKED) != 0u32
+    let respawn_clear = (ai_flags & AI_FLAG_RESPAWN_CLEAR) != 0u32
+    let safe_dt = sim.core.clamp_f32(sim.core.sanitize_f32(dt, 0.0f32), 0.0f32, 0.1f32)
+    let c = t.cars[idx]
+    let ev = c.d.step(TRAFFIC_CFG, safe_dt)
+    if ev.repaired {
+        let (_, dir, sx, _, syaw, _, _, _) = traffic_spawn(idx)
+        c.lane_dir = dir; c.x = sx; c.yaw = syaw
+        c.pitch = 0.0f32; c.roll = 0.0f32; c.y = 0.0f32; c.speed = 0.0f32
+        c.hijack_paid = false
+    }
+    if c.horn_cd > 0.0f32 { c.horn_cd = sim.core.clamp_f32(c.horn_cd - safe_dt, 0.0f32, 10.0f32) }
+    if c.siren_cd > 0.0f32 { c.siren_cd = sim.core.clamp_f32(c.siren_cd - safe_dt, 0.0f32, 10.0f32) }
+
+    if c.d.state != sim.core.DESTRUCT_INTACT {
+        c.braking = false; c.siren_on = false; c.slip = 0.0f32
+        c.speed = sim.core.clamp_f32(c.speed - 22.0f32 * safe_dt, 0.0f32, TRAFFIC_MAX_SPEED)
+        c.pitch = 0.05f32
+        t.cars[idx] = c
+        return
+    }
+
+    let pursue = c.kind == KIND_VCPD && wanted_level >= 1u32
+    c.siren_on = pursue
+    if pursue && c.siren_cd <= 0.0f32 {
+        c.siren_cd = SIREN_COOLDOWN_S
+        t.sfx_traffic_siren_seq += 1u32
+    }
+
+    let target_spd: f32 = if blocked {
+        if c.horn_cd <= 0.0f32 && c.speed > 1.5f32 {
+            c.horn_cd = HORN_COOLDOWN_S
+            t.sfx_traffic_horn_seq += 1u32
+        }
+        0.0f32
+    } else if pursue { PURSUIT_SPEED } else { CRUISE_SPEED }
+
+    c.braking = blocked || (c.speed > target_spd + 1.2f32)
+    let rate: f32 = if blocked { 20.0f32 } else if target_spd > c.speed { 7.5f32 } else { 9.0f32 }
+    let delta = target_spd - c.speed
+    let step_v = sim.core.clamp_f32(delta, -rate * safe_dt, rate * safe_dt)
+    c.speed = sim.core.clamp_f32(c.speed + step_v, 0.0f32, TRAFFIC_MAX_SPEED)
+    let target_pitch: f32 = if c.braking && c.speed > 0.5f32 { -0.025f32 } else { 0.008f32 }
+    c.pitch += (target_pitch - c.pitch) * sim.core.clamp_f32(safe_dt * 8.0f32, 0.0f32, 1.0f32)
+    c.roll *= sim.core.clamp_f32(1.0f32 - safe_dt * 8.0f32, 0.0f32, 1.0f32)
+    c.slip = 0.0f32
+    c.y = 0.0f32
+
+    // Gently re-align back to home outer lane after being abandoned or nudged.
+    let (_, dir, home_x, _, home_yaw, _, _, _) = traffic_spawn(idx)
+    c.lane_dir = dir
+    c.x += (home_x - c.x) * sim.core.clamp_f32(safe_dt * 0.9f32, 0.0f32, 1.0f32)
+    let yaw_err = sim.core.wrap_angle(home_yaw - c.yaw)
+    c.yaw = sim.core.wrap_angle(c.yaw + yaw_err * sim.core.clamp_f32(safe_dt * 2.5f32, 0.0f32, 1.0f32))
+
+    let fwd_x = -std.f32.sin(c.yaw)
+    let fwd_z = -std.f32.cos(c.yaw)
+    c.x = sim.core.clamp_f32(c.x + fwd_x * c.speed * safe_dt, -TRAFFIC_HALF_X, TRAFFIC_HALF_X)
+    c.z += fwd_z * c.speed * safe_dt
+
+    if c.lane_dir > 0.0f32 && c.z < TRAFFIC_WRAP_MIN_Z && respawn_clear {
+        c.z = TRAFFIC_RESPAWN_NB_Z; c.x = home_x; c.yaw = home_yaw; c.hijack_paid = false
+    } else if c.lane_dir < 0.0f32 && c.z > TRAFFIC_WRAP_MAX_Z && respawn_clear {
+        c.z = TRAFFIC_RESPAWN_SB_Z; c.x = home_x; c.yaw = home_yaw; c.hijack_paid = false
+    }
+    c.z = sim.core.clamp_f32(c.z, -TRAFFIC_HALF_Z, TRAFFIC_HALF_Z)
+    t.cars[idx] = c
+}
+
+/// Steps a player-hijacked traffic car using arcade driving controls.
+@budget(max_heap_allocs: 0)
+pub fn step_driven_traffic_car(mut c: TrafficCar, input_bits: u32, dt: f32) -> (bool, bool) {
+    let throttle = (input_bits & sim.core.INPUT_THROTTLE) != 0u32
+    let brake = (input_bits & sim.core.INPUT_BRAKE) != 0u32
+    c.braking = false
+    let target_pitch: f32 = 0.0f32
+    if throttle {
+        c.speed += 16.5f32 * dt; target_pitch = 0.022f32
+    } else if brake {
+        c.braking = true
+        if c.speed > 0.25f32 { c.speed -= 26.0f32 * dt; target_pitch = -0.040f32 }
+        else { c.speed -= 10.0f32 * dt; target_pitch = -0.016f32 }
+    } else {
+        c.speed -= 1.45f32 * c.speed * dt
+        if sim.core.abs_f32(c.speed) < 0.04f32 { c.speed = 0.0f32 }
+    }
+    c.speed = sim.core.clamp_f32(c.speed, -TRAFFIC_MAX_REVERSE, TRAFFIC_MAX_SPEED)
+    let left = (input_bits & sim.core.INPUT_LEFT) != 0u32
+    let right = (input_bits & sim.core.INPUT_RIGHT) != 0u32
+    let steer: f32 = if left && !right { 1.0f32 } else if right && !left { -1.0f32 } else { 0.0f32 }
+    let snorm = sim.core.clamp_f32(sim.core.abs_f32(c.speed) / TRAFFIC_MAX_SPEED, 0.0f32, 1.0f32)
+    if sim.core.abs_f32(c.speed) > 0.15f32 && steer != 0.0f32 {
+        let ds: f32 = if c.speed >= 0.0f32 { 1.0f32 } else { -1.0f32 }
+        let sf = sim.core.clamp_f32(sim.core.abs_f32(c.speed) / 7.5f32, 0.30f32, 1.0f32)
+        let db = if c.braking && snorm > 0.25f32 { 1.30f32 } else { 1.0f32 }
+        c.yaw = sim.core.wrap_angle(c.yaw + steer * ds * sf * db * 1.65f32 * dt)
+    }
+    let damp = sim.core.clamp_f32(dt * 8.5f32, 0.0f32, 1.0f32)
+    c.pitch += (target_pitch - c.pitch) * damp
+    c.roll += (-steer * snorm * 0.042f32 - c.roll) * damp
+    let bslip: f32 = if c.braking && snorm > 0.18f32 { 0.55f32 } else { 0.0f32 }
+    c.slip += (sim.core.clamp_f32(sim.core.abs_f32(steer) * snorm * 1.2f32 + bslip, 0.0f32, 1.0f32) - c.slip) * sim.core.clamp_f32(dt * 10.0f32, 0.0f32, 1.0f32)
+    c.y = sim.core.abs_f32(std.f32.sin(c.pitch)) * 1.1f32 + sim.core.abs_f32(std.f32.sin(c.roll)) * 0.5f32
+    let fx = -std.f32.sin(c.yaw); let fz = -std.f32.cos(c.yaw)
+    c.x += fx * c.speed * dt; c.z += fz * c.speed * dt
+    let hit = false
+    if c.x > TRAFFIC_HALF_X { c.x = TRAFFIC_HALF_X; c.speed *= 0.58f32; hit = true }
+    else if c.x < -TRAFFIC_HALF_X { c.x = -TRAFFIC_HALF_X; c.speed *= 0.58f32; hit = true }
+    if c.z > TRAFFIC_HALF_Z { c.z = TRAFFIC_HALF_Z; c.speed *= 0.58f32; hit = true }
+    else if c.z < -TRAFFIC_HALF_Z { c.z = -TRAFFIC_HALF_Z; c.speed *= 0.58f32; hit = true }
+    (hit, c.slip > 0.35f32)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn damage_traffic_car(mut t: TrafficState, idx: u64, damage: f32) -> bool {
+    let c = t.cars[idx]
+    let broke = c.d.damage(damage)
+    if broke {
+        c.siren_on = false; c.braking = false
+        t.sfx_traffic_disable_seq += 1u32
+    }
+    t.cars[idx] = c
+    if broke { recount_traffic(mut t) }
+    broke
+}
+
+/// Ray-casts weapon shots against intact unoccupied traffic cars.
+/// Returns `(hit, hx, hy, hz, broke_now)`.
+@budget(max_heap_allocs: 0)
+pub fn apply_traffic_weapon_hit(
+    mut t: TrafficState, ox: f32, oz: f32, yaw: f32, range: f32, damage: f32,
+) -> (bool, f32, f32, f32, bool) {
+    let ray = sim.core.Ray2 { ox: ox, oz: oz, dx: -std.f32.sin(yaw), dz: -std.f32.cos(yaw) }
+    let best_t = range + 1.0f32
+    let best_idx: u64 = 0u64
+    let found = false
+    for i in 0u64..TRAFFIC_COUNT {
+        let c = t.cars[i]
+        if c.d.state != sim.core.DESTRUCT_INTACT || c.driver_id != NO_DRIVER { continue }
+        let hit_t = sim.core.ray_vs_circle(ray, sim.core.Circle2 { x: c.x, z: c.z, r: TRAFFIC_HIT_RADIUS }, range)
+        if hit_t >= 0.0f32 && hit_t < best_t {
+            best_t = hit_t; best_idx = i; found = true
+        }
+    }
+    if !found { return (false, 0.0f32, 0.0f32, 0.0f32, false) }
+    let broke = damage_traffic_car(mut t, best_idx, damage)
+    let c = t.cars[best_idx]
+    (true, c.x, c.y + 0.9f32, c.z, broke)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn nearest_hijack_prompt(t: TrafficState, x: f32, z: f32) -> (u32, u64, f32) {
+    let best_d_sq = HIJACK_RADIUS * HIJACK_RADIUS + 0.01f32
+    let best_idx: u64 = 0u64
+    let found = false
+    for i in 0u64..TRAFFIC_COUNT {
+        let c = t.cars[i]
+        if c.d.state != sim.core.DESTRUCT_INTACT || c.driver_id != NO_DRIVER { continue }
+        if sim.core.abs_f32(c.speed) > HIJACK_MAX_SPEED { continue }
+        let dx = x - c.x; let dz = z - c.z
+        let d_sq = dx * dx + dz * dz
+        if d_sq <= HIJACK_RADIUS * HIJACK_RADIUS && d_sq < best_d_sq {
+            best_d_sq = d_sq; best_idx = i; found = true
+        }
+    }
+    if found { (PROMPT_HIJACK_CAR, best_idx, best_d_sq) } else { (0u32, 0u64, 1.0e9f32) }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn hijack_traffic_car(mut t: TrafficState, idx: u64, actor_id: u32) -> (bool, u32) {
+    if idx >= TRAFFIC_COUNT { return (false, 0u32) }
+    let c = t.cars[idx]
+    if c.d.state != sim.core.DESTRUCT_INTACT || c.driver_id != NO_DRIVER { return (false, 0u32) }
+    c.driver_id = actor_id
+    c.idle_timer = 0.0f32
+    c.hijack_paid = true
+    t.cars[idx] = c
+    t.traffic_hijack_count += 1u32
+    t.sfx_traffic_hijack_seq += 1u32
+    let wanted_add: u32 = if c.kind == KIND_VCPD { 2u32 } else { 1u32 }
+    (true, wanted_add)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn release_traffic_driver(mut t: TrafficState, idx: u64) {
+    if idx >= TRAFFIC_COUNT { return }
+    let c = t.cars[idx]
+    c.driver_id = NO_DRIVER
+    c.idle_timer = HIJACK_IDLE_RESUME_S
+    c.speed = 0.0f32
+    c.braking = false
+    c.slip = 0.0f32
+    t.cars[idx] = c
+}
+
+@budget(max_heap_allocs: 0)
+pub fn emit_traffic(t: TrafficState, mut out: Vec<f32>, max_inst: u64, m_cruiser: f32, m_vcpd: f32, night: f32) {
+    let night_em = if night > NIGHT_ON_THRESHOLD { sim.core.FLAG_EMISSIVE } else { sim.core.FLAG_NONE }
+    for i in 0u64..TRAFFIC_COUNT {
+        let c = t.cars[i]
+        let mesh = if c.kind == KIND_VCPD { m_vcpd } else { m_cruiser }
+        let intact = c.d.state == sim.core.DESTRUCT_INTACT
+        let tint = if intact { 1.0f32 } else { 0.38f32 }
+        let flags = if !intact {
+            FLAG_TRAFFIC_DISABLED
+        } else {
+            night_em
+                + (if c.siren_on { FLAG_TRAFFIC_SIREN } else { sim.core.FLAG_NONE })
+                + (if c.braking { sim.core.FLAG_BRAKING } else { sim.core.FLAG_NONE })
+        }
+        let _ = sim.core.push_instance(
+            mut out, max_inst, mesh,
+            c.x, c.y, c.z, c.yaw, c.pitch, c.roll,
+            1.0f32, 1.0f32, 1.0f32,
+            c.color_r * tint, c.color_g * tint, c.color_b * tint, flags,
+        )
+    }
+}

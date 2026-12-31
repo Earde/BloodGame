@@ -15,10 +15,465 @@
       "turntable": {
         "closeup": "rear",
         "tintMesh": "car_body",
-        "tint": "#b8181f",
+        "tint": "#7a0910",
         "nightEmissives": {
-          "car_headlights": { "color": "#ffe8be", "intensity": 6.2, "base": "#fff5e0" },
-          "car_taillights": { "color": "#ff0810", "intensity": 14.0, "base": "#ff121a" }
+          "car_headlights": { "color": "#ffe8be", "intensity": 4.2, "base": "#fff5e0" },
+          "car_taillights": { "color": "#ff0810", "intensity": 4.8, "base": "#ff121a" }
+        }
+      }
+    },
+    {
+      "file": "protagonist.glb",
+      "archetype": "character",
+      "maxBytes": 8388608,
+      "maxTriangles": 40000,
+      "requireSkin": true,
+      "maxJoints": 120,
+      "requiredMeshes": ["char_body", "char_jacket", "char_hair", "char_sunglasses_lens", "char_metal_acc", "char_watch_glow"],
+      "requiredAnimations": ["Idle", "Walk", "Run", "Jump", "Crouch", "Drive", "Emote", "Aim", "Interact"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [0.35, 1.85],
+        "heightY": [1.58, 1.82],
+        "lengthZ": [0.22, 0.75]
+      },
+      "turntable": {
+        "closeup": "head",
+        "poseClip": "Idle",
+        "poseTime": 0.5,
+        "tintMesh": "char_jacket",
+        "tint": "#c83a44",
+        "nightEmissives": {
+          "char_watch_glow": { "color": "#3edbd4", "intensity": 4.8, "base": "#56e4dc" }
+        }
+      }
+    },
+    {
+      "file": "weapon_pistol.glb",
+      "archetype": "weapon",
+      "maxBytes": 8388608,
+      "maxTriangles": 25000,
+      "requiredMeshes": ["weapon_pistol_body"],
+      "bounds": {
+        "widthX": [0.02, 0.14],
+        "heightY": [0.08, 0.28],
+        "lengthZ": [0.16, 0.36]
+      },
+      "turntable": {
+        "closeup": "center"
+      }
+    },
+    {
+      "file": "weapon_crowbar.glb",
+      "archetype": "weapon",
+      "maxBytes": 8388608,
+      "maxTriangles": 15000,
+      "requiredMeshes": ["weapon_crowbar_body"],
+      "bounds": {
+        "widthX": [0.02, 0.22],
+        "heightY": [0.02, 0.24],
+        "lengthZ": [0.45, 0.80]
+      },
+      "turntable": {
+        "closeup": "center"
+      }
+    },
+    {
+      "file": "weapon_rifle.glb",
+      "archetype": "weapon",
+      "maxBytes": 8388608,
+      "maxTriangles": 45000,
+      "requiredMeshes": ["weapon_rifle_body"],
+      "bounds": {
+        "widthX": [0.03, 0.22],
+        "heightY": [0.10, 0.42],
+        "lengthZ": [0.75, 1.25]
+      },
+      "turntable": {
+        "closeup": "center"
+      }
+    },
+    {
+      "file": "stash_crate.glb",
+      "archetype": "prop",
+      "maxBytes": 8388608,
+      "maxTriangles": 30000,
+      "requiredMeshes": ["crate_body", "crate_lid", "crate_latch_led"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [0.85, 1.45],
+        "heightY": [0.40, 0.78],
+        "lengthZ": [0.42, 0.88]
+      },
+      "turntable": {
+        "closeup": "front",
+        "nightEmissives": {
+          "crate_latch_led": { "color": "#2fe0a4", "intensity": 3.2, "base": "#3df0b4" }
+        }
+      }
+    },
+    {
+      "file": "security_door.glb",
+      "archetype": "prop",
+      "maxBytes": 8388608,
+      "maxTriangles": 20000,
+      "requiredMeshes": ["door_panel", "door_padlock", "door_keypad_led"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [1.18, 1.56],
+        "heightY": [2.05, 2.38],
+        "lengthZ": [0.06, 0.36]
+      },
+      "turntable": {
+        "closeup": "front",
+        "nightEmissives": {
+          "door_keypad_led": { "color": "#ff4238", "intensity": 3.6, "base": "#ff5b52" }
+        }
+      }
+    },
+    {
+      "file": "stash_house.glb",
+      "archetype": "building",
+      "maxBytes": 8388608,
+      "maxTriangles": 45000,
+      "requiredMeshes": ["lockup_walls", "lockup_floor", "lockup_trim", "lockup_glass", "lockup_sign", "lockup_lamp_bulb"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [4.2, 5.2],
+        "heightY": [2.9, 3.6],
+        "lengthZ": [4.6, 5.6]
+      },
+      "turntable": {
+        "closeup": "front",
+        "nightEmissives": {
+          "lockup_lamp_bulb": { "color": "#ffcf86", "intensity": 4.2, "base": "#ffe2ad" }
+        }
+      }
+    },
+    {
+      "file": "streetlamp.glb",
+      "archetype": "prop",
+      "maxBytes": 8388608,
+      "maxTriangles": 3000,
+      "requiredMeshes": ["lamp_pole", "lamp_globe"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [0.30, 1.45],
+        "heightY": [3.80, 5.40],
+        "lengthZ": [0.30, 1.45]
+      },
+      "turntable": {
+        "closeup": "top",
+        "nightEmissives": {
+          "lamp_globe": { "color": "#ffd28a", "intensity": 3.8, "base": "#ffe8bc" }
+        }
+      }
+    },
+    {
+      "file": "fire_hydrant.glb",
+      "archetype": "prop",
+      "maxBytes": 8388608,
+      "maxTriangles": 2500,
+      "requiredMeshes": ["hydrant_body", "hydrant_bonnet"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [0.22, 0.65],
+        "heightY": [0.65, 1.05],
+        "lengthZ": [0.22, 0.65]
+      },
+      "turntable": {
+        "closeup": "front"
+      }
+    },
+    {
+      "file": "palm_tree.glb",
+      "archetype": "prop",
+      "maxBytes": 8388608,
+      "maxTriangles": 2800,
+      "requiredMeshes": ["palm_trunk", "palm_fronds"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [2.80, 6.80],
+        "heightY": [6.50, 10.50],
+        "lengthZ": [2.80, 6.80]
+      },
+      "turntable": {
+        "closeup": "top"
+      }
+    },
+    {
+      "file": "seawall_segment.glb",
+      "archetype": "prop",
+      "maxBytes": 8388608,
+      "maxTriangles": 1200,
+      "requiredMeshes": ["seawall_body", "seawall_trim"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [7.50, 8.50],
+        "heightY": [0.85, 1.45],
+        "lengthZ": [0.35, 1.05]
+      },
+      "turntable": {
+        "closeup": "front"
+      }
+    },
+    {
+      "file": "deco_pavilion.glb",
+      "archetype": "prop",
+      "maxBytes": 8388608,
+      "maxTriangles": 4200,
+      "requiredMeshes": ["pavilion_body", "pavilion_trim", "pavilion_lantern"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [5.4, 6.6],
+        "heightY": [3.2, 4.2],
+        "lengthZ": [3.8, 5.0]
+      },
+      "turntable": {
+        "closeup": "front",
+        "nightEmissives": {
+          "pavilion_lantern": { "color": "#ffd28a", "intensity": 3.4, "base": "#ffe8bc" }
+        }
+      }
+    },
+    {
+      "file": "coastal_bench.glb",
+      "archetype": "prop",
+      "maxBytes": 8388608,
+      "maxTriangles": 1400,
+      "requiredMeshes": ["bench_body"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [1.55, 2.15],
+        "heightY": [0.72, 0.98],
+        "lengthZ": [0.52, 0.85]
+      },
+      "turntable": {
+        "closeup": "front"
+      }
+    },
+    {
+      "file": "coastal_bollard.glb",
+      "archetype": "prop",
+      "maxBytes": 8388608,
+      "maxTriangles": 650,
+      "requiredMeshes": ["bollard_body"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [0.18, 0.42],
+        "heightY": [0.76, 1.08],
+        "lengthZ": [0.18, 0.42]
+      },
+      "turntable": {
+        "closeup": "front"
+      }
+    },
+    {
+      "file": "fuel_store.glb",
+      "archetype": "building",
+      "maxBytes": 8388608,
+      "maxTriangles": 12000,
+      "requiredMeshes": ["fuel_store_walls", "fuel_store_trim", "fuel_store_interior", "fuel_store_glass", "fuel_store_sign", "fuel_store_lights"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [5.0, 6.2],
+        "heightY": [4.6, 5.9],
+        "lengthZ": [7.1, 8.2]
+      },
+      "turntable": {
+        "closeup": "front",
+        "nightEmissives": {
+          "fuel_store_lights": { "color": "#ffe2b0", "intensity": 2.4, "base": "#fff4dc" }
+        }
+      }
+    },
+    {
+      "file": "fuel_canopy.glb",
+      "archetype": "building",
+      "maxBytes": 8388608,
+      "maxTriangles": 4500,
+      "requiredMeshes": ["fuel_canopy_body", "fuel_canopy_trim", "fuel_canopy_lights"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [4.8, 5.6],
+        "heightY": [4.0, 4.7],
+        "lengthZ": [7.9, 8.9]
+      },
+      "turntable": {
+        "closeup": "front",
+        "nightEmissives": {
+          "fuel_canopy_lights": { "color": "#ffdc9e", "intensity": 2.8, "base": "#fff4d8" }
+        }
+      }
+    },
+    {
+      "file": "fuel_pump.glb",
+      "archetype": "prop",
+      "maxBytes": 8388608,
+      "maxTriangles": 2600,
+      "requiredMeshes": ["fuel_pump_body", "fuel_pump_trim", "fuel_pump_display"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [0.45, 0.85],
+        "heightY": [1.55, 2.05],
+        "lengthZ": [0.45, 0.95]
+      },
+      "turntable": {
+        "closeup": "front",
+        "nightEmissives": {
+          "fuel_pump_display": { "color": "#ffdc9e", "intensity": 2.2, "base": "#fff2d0" }
+        }
+      }
+    },
+    {
+      "file": "fuel_door.glb",
+      "archetype": "prop",
+      "maxBytes": 8388608,
+      "maxTriangles": 1400,
+      "requiredMeshes": ["fuel_door_frame", "fuel_door_glass"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [0.05, 0.25],
+        "heightY": [2.05, 2.45],
+        "lengthZ": [0.75, 1.05]
+      },
+      "turntable": {
+        "closeup": "front"
+      }
+    },
+    {
+      "file": "deco_hotel.glb",
+      "archetype": "building",
+      "maxBytes": 8388608,
+      "maxTriangles": 8500,
+      "requiredMeshes": ["hotel_walls", "hotel_trim", "hotel_windows", "hotel_sign"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [8.8, 10.4],
+        "heightY": [11.5, 13.8],
+        "lengthZ": [11.2, 13.0]
+      },
+      "turntable": {
+        "closeup": "front",
+        "nightEmissives": {
+          "hotel_windows": { "color": "#ffd194", "intensity": 2.2, "base": "#ffdfad" },
+          "hotel_sign": { "color": "#ffffff", "intensity": 3.2, "base": "#ffffff" }
+        }
+      }
+    },
+    {
+      "file": "deco_tower.glb",
+      "archetype": "building",
+      "maxBytes": 8388608,
+      "maxTriangles": 7500,
+      "requiredMeshes": ["tower_walls", "tower_trim", "tower_windows", "tower_crown_glow"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [10.0, 12.2],
+        "heightY": [19.0, 22.5],
+        "lengthZ": [13.0, 15.2]
+      },
+      "turntable": {
+        "closeup": "front",
+        "nightEmissives": {
+          "tower_windows": { "color": "#ffd194", "intensity": 2.0, "base": "#ffdfad" },
+          "tower_crown_glow": { "color": "#4ae3dc", "intensity": 3.2, "base": "#6ef0ea" }
+        }
+      }
+    },
+    {
+      "file": "deco_planter_wall.glb",
+      "archetype": "prop",
+      "maxBytes": 8388608,
+      "maxTriangles": 1800,
+      "requiredMeshes": ["planter_wall", "planter_foliage"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [1.0, 1.8],
+        "heightY": [1.2, 3.0],
+        "lengthZ": [7.4, 8.6]
+      },
+      "turntable": {
+        "closeup": "front"
+      }
+    },
+    {
+      "file": "neon_billboard.glb",
+      "archetype": "prop",
+      "maxBytes": 8388608,
+      "maxTriangles": 2200,
+      "requiredMeshes": ["billboard_frame", "billboard_sign", "billboard_floodlights"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [0.8, 2.2],
+        "heightY": [6.0, 11.5],
+        "lengthZ": [6.2, 8.4]
+      },
+      "turntable": {
+        "closeup": "front",
+        "nightEmissives": {
+          "billboard_sign": { "color": "#ffffff", "intensity": 3.2, "base": "#ffffff" },
+          "billboard_floodlights": { "color": "#ffe2b0", "intensity": 3.4, "base": "#fff2d0" }
+        }
+      }
+    },
+    {
+      "file": "hotel_atm.glb",
+      "archetype": "prop",
+      "maxBytes": 8388608,
+      "maxTriangles": 1600,
+      "requiredMeshes": ["atm_body", "atm_trim", "atm_screen"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [0.6, 1.2],
+        "heightY": [2.0, 2.8],
+        "lengthZ": [0.75, 1.25]
+      },
+      "turntable": {
+        "closeup": "front",
+        "nightEmissives": {
+          "atm_screen": { "color": "#4be0c8", "intensity": 2.6, "base": "#70f0da" }
+        }
+      }
+    },
+    {
+      "file": "vice_cruiser.glb",
+      "archetype": "vehicle",
+      "maxBytes": 8388608,
+      "maxTriangles": 10000,
+      "requiredMeshes": ["cruiser_body", "cruiser_glass", "cruiser_details"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [1.75, 2.20],
+        "heightY": [1.15, 1.48],
+        "lengthZ": [4.20, 4.90]
+      },
+      "turntable": {
+        "closeup": "front",
+        "tintMesh": "cruiser_body",
+        "tint": "#78c8bc",
+        "nightEmissives": {
+          "cruiser_details": { "color": "#ffe4b0", "intensity": 2.8 }
+        }
+      }
+    },
+    {
+      "file": "vcpd_cruiser.glb",
+      "archetype": "vehicle",
+      "maxBytes": 8388608,
+      "maxTriangles": 10500,
+      "requiredMeshes": ["vcpd_body", "vcpd_glass", "vcpd_details", "vcpd_strobe_red", "vcpd_strobe_blue"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [1.80, 2.25],
+        "heightY": [1.35, 1.72],
+        "lengthZ": [4.40, 5.15]
+      },
+      "turntable": {
+        "closeup": "front",
+        "nightEmissives": {
+          "vcpd_strobe_red": { "color": "#ff141c", "intensity": 4.4, "base": "#ff2028" },
+          "vcpd_strobe_blue": { "color": "#1478ff", "intensity": 4.4, "base": "#2888ff" }
         }
       }
     }

@@ -1,0 +1,487 @@
+namespace sim.slices.fuel
+
+/// Fixed-capacity Vice Fuel 24/7 service station slice (enterable store, twin glass doors,
+/// Art Deco canopy, explosive chain-reacting fuel pumps, cash register robbery & wanted heat).
+pub const PUMP_COUNT: u64 = 2u64
+pub const FIREBALL_CAP: u64 = 32u64
+/// 2*5 pumps + 2 door + 4 register + 3 cash/heat/light + 4 sfx + 5 spare = 28 floats.
+pub const FUEL_SNAPSHOT_FLOATS: u64 = 28u64
+
+pub const STORE_CX: f32 = -20.0f32
+pub const STORE_CZ: f32 = -30.0f32
+pub const STORE_DOOR_X: f32 = -17.62f32
+pub const STORE_DOOR_Z_MIN: f32 = -30.9f32
+pub const STORE_DOOR_Z_MAX: f32 = -29.1f32
+pub const STORE_DOOR_OPEN_ANGLE: f32 = 1.658f32 // 95 deg
+
+pub const CANOPY_CX: f32 = -12.8f32
+pub const CANOPY_CZ: f32 = -30.0f32
+pub const CANOPY_ISLAND_Y: f32 = 0.14f32
+pub const CANOPY_PILLAR_RADIUS: f32 = 0.28f32
+pub const PUMP_RADIUS: f32 = 0.42f32
+
+pub const REGISTER_X: f32 = -21.0f32
+pub const REGISTER_Z: f32 = -30.0f32
+pub const BREAKER_X: f32 = -17.835f32
+pub const BREAKER_Z: f32 = -28.75f32
+
+pub const PUMP_IGNITE_DURATION: f32 = 0.45f32
+pub const PUMP_CHAIN_DELAY: f32 = 0.35f32
+pub const PUMP_CHAIN_RADIUS: f32 = 5.2f32
+pub const PUMP_BLAST_RADIUS: f32 = 6.5f32
+pub const PUMP_RAM_SPEED: f32 = 4.5f32
+pub const REGISTER_REWARD_CASH: u32 = 500u32
+pub const REGISTER_RESTOCK_S: f32 = 25.0f32
+pub const HEAT_DURATION_S: f32 = 25.0f32
+
+pub const LIGHT_AUTO: u32 = 0u32
+pub const LIGHT_FORCED_ON: u32 = 1u32
+pub const LIGHT_FORCED_OFF: u32 = 2u32
+
+pub const FUEL_HIT_NONE: u32 = 0u32
+pub const FUEL_HIT_WALL: u32 = 1u32
+pub const FUEL_HIT_PUMP: u32 = 2u32
+
+pub const PUMP_CFG: sim.core.DestructibleConfig = sim.core.DestructibleConfig {
+    max_hp: 25.0f32, fall_duration: 0.35f32, broken_hold: 22.0f32, repair_duration: 1.5f32,
+}
+
+@derive(Copy)
+pub struct Fireball {
+    pub active: bool = false
+    pub x: f32 = 0.0f32
+    pub y: f32 = 0.0f32
+    pub z: f32 = 0.0f32
+    pub vx: f32 = 0.0f32
+    pub vy: f32 = 0.0f32
+    pub vz: f32 = 0.0f32
+    pub life: f32 = 0.0f32
+    pub max_life: f32 = 1.15f32
+    pub scale: f32 = 1.0f32
+}
+
+@derive(Copy)
+pub struct FuelPump {
+    pub d: sim.core.Destructible = sim.core.Destructible { state: 0u32, hp: 25.0f32, timer: 0.0f32 }
+    pub igniting: bool = false
+    pub ignite_timer: f32 = 0.0f32
+}
+
+pub struct FuelStationState {
+    pub pumps: Vec<FuelPump> = []
+    pub door_open: bool = false
+    pub door_angle: f32 = 0.0f32
+    pub register_it: sim.core.Interactable = sim.core.Interactable { state: 0u32, timer: 0.0f32, radius: 2.1f32, uses: 0u32 }
+    pub register_looted: bool = false
+    pub cash_total: u32 = 0u32
+    pub wanted_level: u32 = 0u32
+    pub heat_timer: f32 = 0.0f32
+    pub refuel_cd: f32 = 0.0f32
+    pub light_override: u32 = 0u32
+    pub fireballs: Vec<Fireball> = []
+    pub fireball_cursor: u64 = 0u64
+    pub active_fireball_count: u32 = 0u32
+    pub broken_pump_count: u32 = 0u32
+    pub sfx_pump_explode_seq: u32 = 0u32
+    pub sfx_refuel_seq: u32 = 0u32
+    pub sfx_register_rob_seq: u32 = 0u32
+    pub sfx_alarm_seq: u32 = 0u32
+    pub last_blast_x: f32 = 0.0f32
+    pub last_blast_z: f32 = 0.0f32
+}
+
+pub fn pump_pos(idx: u64) -> (f32, f32) {
+    let zs: [f32; 2] = [-31.2f32, -28.8f32]
+    let i = if idx < PUMP_COUNT { idx } else { 0u64 }
+    (CANOPY_CX, zs[i])
+}
+
+pub fn pillar_pos(idx: u64) -> (f32, f32) {
+    let zs: [f32; 2] = [-32.6f32, -27.4f32]
+    let i = if idx < 2u64 { idx } else { 0u64 }
+    (CANOPY_CX, zs[i])
+}
+
+pub fn is_inside_fuel_store(x: f32, z: f32) -> bool {
+    x >= -22.58f32 && x <= STORE_DOOR_X && z >= -33.66f32 && z <= -26.34f32
+}
+
+pub fn is_near_fuel_door(x: f32, z: f32) -> bool {
+    let dx = x - STORE_DOOR_X; let dz = z - STORE_CZ
+    is_inside_fuel_store(x, z) || (dx * dx + dz * dz <= 2.2f32 * 2.2f32)
+}
+
+pub fn fuel_island_floor_height(x: f32, z: f32) -> f32 {
+    if sim.core.abs_f32(x - CANOPY_CX) <= 0.62f32 && sim.core.abs_f32(z - CANOPY_CZ) <= 3.02f32 {
+        CANOPY_ISLAND_Y
+    } else {
+        0.0f32
+    }
+}
+
+pub fn can_refuel_vehicle(fs: FuelStationState, x: f32, z: f32) -> bool {
+    for i in 0u64..PUMP_COUNT {
+        if fs.pumps[i].d.state != sim.core.DESTRUCT_INTACT || fs.pumps[i].igniting { continue }
+        let (px, pz) = pump_pos(i)
+        if (x - px) * (x - px) + (z - pz) * (z - pz) <= 3.6f32 * 3.6f32 { return true }
+    }
+    false
+}
+
+pub fn is_store_light_on(fs: FuelStationState, night: f32) -> bool {
+    if fs.light_override == LIGHT_FORCED_ON { true }
+    else if fs.light_override == LIGHT_FORCED_OFF { false }
+    else { night > 0.25f32 }
+}
+
+pub fn FuelStationState.new() -> FuelStationState {
+    let pumps: Vec<FuelPump> = Vec.with_capacity<FuelPump>(PUMP_COUNT)
+    for _ in 0u64..PUMP_COUNT {
+        pumps.push(FuelPump { d: sim.core.Destructible.new(PUMP_CFG), igniting: false, ignite_timer: 0.0f32 })
+    }
+    let fb_init = Fireball {
+        active: false, x: 0.0f32, y: 0.0f32, z: 0.0f32,
+        vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, life: 0.0f32, max_life: 1.15f32, scale: 1.0f32,
+    }
+    FuelStationState {
+        pumps: move pumps,
+        door_open: false, door_angle: 0.0f32,
+        register_it: sim.core.Interactable.new(2.1f32),
+        register_looted: false, cash_total: 0u32, wanted_level: 0u32, heat_timer: 0.0f32,
+        refuel_cd: 0.0f32, light_override: LIGHT_AUTO,
+        fireballs: Vec.filled<Fireball>(FIREBALL_CAP, move fb_init),
+        fireball_cursor: 0u64, active_fireball_count: 0u32, broken_pump_count: 0u32,
+        sfx_pump_explode_seq: 0u32, sfx_refuel_seq: 0u32, sfx_register_rob_seq: 0u32, sfx_alarm_seq: 0u32,
+        last_blast_x: 0.0f32, last_blast_z: 0.0f32,
+    }
+}
+
+pub fn FuelStationState.reset(mut fs: FuelStationState) {
+    for i in 0u64..PUMP_COUNT {
+        fs.pumps[i] = FuelPump { d: sim.core.Destructible.new(PUMP_CFG), igniting: false, ignite_timer: 0.0f32 }
+    }
+    for i in 0u64..FIREBALL_CAP {
+        let f = fs.fireballs[i]; f.active = false; f.life = 0.0f32; fs.fireballs[i] = f
+    }
+    fs.door_open = false; fs.door_angle = 0.0f32
+    fs.register_it = sim.core.Interactable.new(2.1f32)
+    fs.register_looted = false; fs.cash_total = 0u32; fs.wanted_level = 0u32; fs.heat_timer = 0.0f32
+    fs.refuel_cd = 0.0f32; fs.light_override = LIGHT_AUTO
+    fs.fireball_cursor = 0u64; fs.active_fireball_count = 0u32; fs.broken_pump_count = 0u32
+    fs.sfx_pump_explode_seq = 0u32; fs.sfx_refuel_seq = 0u32; fs.sfx_register_rob_seq = 0u32; fs.sfx_alarm_seq = 0u32
+    fs.last_blast_x = 0.0f32; fs.last_blast_z = 0.0f32
+}
+
+pub fn recount_broken(mut fs: FuelStationState) {
+    let n: u32 = 0u32
+    for i in 0u64..PUMP_COUNT {
+        if fs.pumps[i].d.state != sim.core.DESTRUCT_INTACT { n += 1u32 }
+    }
+    fs.broken_pump_count = n
+}
+
+@budget(max_heap_allocs: 0)
+pub fn spawn_fireball_burst(mut fs: FuelStationState, mut rng: sim.core.Rng, cx: f32, cz: f32, count: u64) {
+    for i in 0u64..count {
+        let slot = fs.fireball_cursor % FIREBALL_CAP
+        fs.fireball_cursor += 1u64
+        let ang = rng.next_unit() * 6.2831853f32
+        let rad = 0.2f32 + rng.next_unit() * 1.15f32
+        let spd = 1.4f32 + rng.next_unit() * 3.8f32
+        let is_core = i < (count / 2u64)
+        fs.fireballs[slot] = Fireball {
+            active: true,
+            x: cx + std.f32.cos(ang) * rad * 0.45f32,
+            y: 0.7f32 + rng.next_unit() * 1.1f32,
+            z: cz + std.f32.sin(ang) * rad * 0.45f32,
+            vx: std.f32.cos(ang) * spd * 0.55f32,
+            vy: if is_core { 2.6f32 + rng.next_unit() * 3.8f32 } else { 4.2f32 + rng.next_unit() * 4.4f32 },
+            vz: std.f32.sin(ang) * spd * 0.55f32,
+            life: 0.0f32,
+            max_life: if is_core { 0.85f32 + rng.next_unit() * 0.45f32 } else { 1.45f32 + rng.next_unit() * 0.65f32 },
+            scale: if is_core { 1.1f32 + rng.next_unit() * 1.1f32 } else { 1.5f32 + rng.next_unit() * 1.5f32 },
+        }
+    }
+    let active: u32 = 0u32
+    for i in 0u64..FIREBALL_CAP { if fs.fireballs[i].active { active += 1u32 } }
+    fs.active_fireball_count = active
+}
+
+@budget(max_heap_allocs: 0)
+pub fn step_fireballs(mut fs: FuelStationState, dt: f32) {
+    let safe_dt = sim.core.clamp_f32(sim.core.sanitize_f32(dt, 0.0f32), 0.0f32, 0.1f32)
+    let active: u32 = 0u32
+    let damp_xz = sim.core.clamp_f32(1.0f32 - safe_dt * 2.5f32, 0.70f32, 1.0f32)
+    let damp_y = sim.core.clamp_f32(1.0f32 - safe_dt * 1.875f32, 0.75f32, 1.0f32)
+    for i in 0u64..FIREBALL_CAP {
+        let f = fs.fireballs[i]
+        if !f.active { continue }
+        f.life += safe_dt
+        if f.life >= f.max_life {
+            f.active = false
+            fs.fireballs[i] = f
+            continue
+        }
+        f.x += f.vx * safe_dt
+        f.y += f.vy * safe_dt
+        f.z += f.vz * safe_dt
+        f.vx *= damp_xz
+        f.vz *= damp_xz
+        f.vy *= damp_y
+        fs.fireballs[i] = f
+        active += 1u32
+    }
+    fs.active_fireball_count = active
+}
+
+priv fn ignite_pump(mut fs: FuelStationState, idx: u64, delay: f32) -> bool {
+    if idx >= PUMP_COUNT { return false }
+    let p = fs.pumps[idx]
+    if p.d.state != sim.core.DESTRUCT_INTACT || p.igniting { return false }
+    p.igniting = true
+    p.ignite_timer = delay
+    fs.pumps[idx] = p
+    true
+}
+
+priv fn detonate_pump(mut fs: FuelStationState, mut rng: sim.core.Rng, idx: u64) {
+    let p = fs.pumps[idx]
+    let _ = p.d.trigger_break()
+    p.igniting = false
+    p.ignite_timer = 0.0f32
+    fs.pumps[idx] = p
+
+    let (px, pz) = pump_pos(idx)
+    spawn_fireball_burst(mut fs, mut rng, px, pz, 14u64)
+    fs.sfx_pump_explode_seq += 1u32
+    fs.last_blast_x = px
+    fs.last_blast_z = pz
+    if fs.wanted_level < 1u32 { fs.wanted_level = 1u32 }
+    fs.heat_timer = HEAT_DURATION_S
+    fs.sfx_alarm_seq += 1u32
+
+    // Chain-ignite any intact adjacent pump within PUMP_CHAIN_RADIUS.
+    for j in 0u64..PUMP_COUNT {
+        if j == idx { continue }
+        let (ox, oz) = pump_pos(j)
+        let dx = ox - px
+        let dz = oz - pz
+        if dx * dx + dz * dz <= PUMP_CHAIN_RADIUS * PUMP_CHAIN_RADIUS {
+            let _ = ignite_pump(mut fs, j, PUMP_CHAIN_DELAY)
+        }
+    }
+}
+
+/// Advances pumps, chain detonations, doors, register restock, wanted heat, and fireballs.
+/// Returns `true` if a pump exploded on this tick (so World triggers camera shake/blast knockback).
+@budget(max_heap_allocs: 0)
+pub fn step_fuel(mut fs: FuelStationState, mut rng: sim.core.Rng, dt: f32, any_near_door: bool) -> bool {
+    let safe_dt = sim.core.clamp_f32(sim.core.sanitize_f32(dt, 0.0f32), 0.0f32, 0.1f32)
+    let exploded = false
+    for i in 0u64..PUMP_COUNT {
+        let p = fs.pumps[i]
+        if p.igniting && p.d.state == sim.core.DESTRUCT_INTACT {
+            p.ignite_timer -= safe_dt
+            fs.pumps[i] = p
+            if p.ignite_timer <= 0.0f32 {
+                detonate_pump(mut fs, mut rng, i)
+                exploded = true
+            }
+        } else {
+            let _ = p.d.step(PUMP_CFG, safe_dt)
+            fs.pumps[i] = p
+        }
+    }
+    recount_broken(mut fs)
+
+    let target_open = fs.door_open || any_near_door
+    let target_ang = if target_open { STORE_DOOR_OPEN_ANGLE } else { 0.0f32 }
+    fs.door_angle = sim.core.lerp_f32(fs.door_angle, target_ang, sim.core.clamp_f32(safe_dt * 6.5f32, 0.0f32, 1.0f32))
+
+    if fs.register_it.step(safe_dt) {
+        fs.register_looted = false
+    }
+    if fs.heat_timer > 0.0f32 {
+        fs.heat_timer -= safe_dt
+        if fs.heat_timer <= 0.0f32 {
+            fs.heat_timer = 0.0f32
+            fs.wanted_level = 0u32
+        }
+    }
+    if fs.refuel_cd > 0.0f32 {
+        fs.refuel_cd = sim.core.clamp_f32(fs.refuel_cd - safe_dt, 0.0f32, 10.0f32)
+    }
+    step_fireballs(mut fs, safe_dt)
+    exploded
+}
+
+/// Pure closest-hit weapon ray against fuel pumps (returns hit, px, py, pz).
+@budget(max_heap_allocs: 0)
+pub fn apply_fuel_weapon_hit(
+    mut fs: FuelStationState,
+    ox: f32, oz: f32, yaw: f32, range: f32, damage: f32,
+) -> (bool, f32, f32, f32) {
+    let ray = sim.core.Ray2 { ox: ox, oz: oz, dx: -std.f32.sin(yaw), dz: -std.f32.cos(yaw) }
+    let best_t = range
+    let best_idx: u64 = 0u64
+    let found = false
+    for i in 0u64..PUMP_COUNT {
+        if fs.pumps[i].d.state != sim.core.DESTRUCT_INTACT { continue }
+        let (px, pz) = pump_pos(i)
+        let t = sim.core.ray_vs_circle(ray, sim.core.Circle2 { x: px, z: pz, r: PUMP_RADIUS + 0.16f32 }, range)
+        if t >= 0.0f32 && t < best_t {
+            best_t = t; best_idx = i; found = true
+        }
+    }
+    if !found { return (false, 0.0f32, 0.0f32, 0.0f32) }
+    let p = fs.pumps[best_idx]
+    let safe_dmg = sim.core.clamp_f32(sim.core.sanitize_f32(damage, 0.0f32), 0.0f32, 200.0f32)
+    p.d.hp = sim.core.clamp_f32(p.d.hp - safe_dmg, 0.0f32, PUMP_CFG.max_hp)
+    fs.pumps[best_idx] = p
+    if p.d.hp <= 0.0f32 && !p.igniting {
+        let _ = ignite_pump(mut fs, best_idx, PUMP_IGNITE_DURATION)
+    }
+    let (hx, hz) = pump_pos(best_idx)
+    (true, hx, 1.05f32, hz)
+}
+
+/// Resolves 1:1 store walls (with 1.80 m East doorway open), counter, cooler, canopy pillars, and pumps.
+/// Returns `(out_x, out_z, bumped, hit_kind)`.
+@budget(max_heap_allocs: 0)
+pub fn resolve_fuel_collisions(
+    mut fs: FuelStationState,
+    x: f32, z: f32, speed: f32, radius: f32, is_vehicle: bool,
+) -> (f32, f32, bool, u32) {
+    let rx = x; let rz = z; let bumped = false; let kind = FUEL_HIT_NONE
+    // Store walls, counter, coolers & snack shelf (1:1 with fuel_store.py; East doorway z in [-30.9, -29.1]).
+    let walls: [sim.core.Aabb2; 8] = [
+        sim.core.Aabb2 { min_x: -22.72f32, min_z: -33.82f32, max_x: -22.42f32, max_z: -26.18f32 }, // West
+        sim.core.Aabb2 { min_x: -22.72f32, min_z: -33.82f32, max_x: STORE_DOOR_X, max_z: -33.50f32 }, // North
+        sim.core.Aabb2 { min_x: -22.72f32, min_z: -26.50f32, max_x: STORE_DOOR_X, max_z: -26.18f32 }, // South
+        sim.core.Aabb2 { min_x: -17.78f32, min_z: -33.82f32, max_x: STORE_DOOR_X, max_z: -30.90f32 }, // East N
+        sim.core.Aabb2 { min_x: -17.78f32, min_z: -29.10f32, max_x: STORE_DOOR_X, max_z: -26.18f32 }, // East S
+        sim.core.Aabb2 { min_x: -21.55f32, min_z: -31.17f32, max_x: -20.85f32, max_z: -28.83f32 }, // Counter
+        sim.core.Aabb2 { min_x: -22.05f32, min_z: -33.48f32, max_x: -19.45f32, max_z: -32.84f32 }, // Coolers
+        sim.core.Aabb2 { min_x: -21.26f32, min_z: -28.09f32, max_x: -19.34f32, max_z: -27.51f32 }, // Snack shelf
+    ]
+    for i in 0u64..8u64 {
+        let po = sim.core.push_out_aabb(sim.core.Circle2 { x: rx, z: rz, r: radius }, walls[i])
+        if po.hit {
+            rx += po.nx * po.depth; rz += po.nz * po.depth
+            bumped = true; kind = FUEL_HIT_WALL
+        }
+    }
+    for i in 0u64..2u64 {
+        let (px, pz) = pillar_pos(i)
+        let po = sim.core.push_out_circle(
+            sim.core.Circle2 { x: px, z: pz, r: CANOPY_PILLAR_RADIUS },
+            sim.core.Circle2 { x: rx, z: rz, r: radius },
+        )
+        if po.hit { rx += po.nx * po.depth; rz += po.nz * po.depth; bumped = true; kind = FUEL_HIT_WALL }
+    }
+    for i in 0u64..PUMP_COUNT {
+        if fs.pumps[i].d.state == sim.core.DESTRUCT_BROKEN { continue }
+        let (px, pz) = pump_pos(i)
+        let po = sim.core.push_out_circle(
+            sim.core.Circle2 { x: px, z: pz, r: PUMP_RADIUS },
+            sim.core.Circle2 { x: rx, z: rz, r: radius },
+        )
+        if po.hit {
+            rx += po.nx * po.depth; rz += po.nz * po.depth
+            bumped = true; kind = FUEL_HIT_PUMP
+            if is_vehicle && sim.core.abs_f32(speed) >= PUMP_RAM_SPEED && fs.pumps[i].d.state == sim.core.DESTRUCT_INTACT {
+                let _ = ignite_pump(mut fs, i, 0.08f32)
+            }
+        }
+    }
+    (rx, rz, bumped, kind)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn nearest_fuel_prompt(
+    fs: FuelStationState, x: f32, z: f32,
+    p_pump: u32, p_door: u32, p_reg: u32, p_brk: u32,
+) -> (u32, f32) {
+    let best_kind = 0u32
+    let best_d_sq = 1.0e9f32
+    for i in 0u64..PUMP_COUNT {
+        if fs.pumps[i].d.state != sim.core.DESTRUCT_INTACT || fs.pumps[i].igniting { continue }
+        let (px, pz) = pump_pos(i)
+        let d_sq = (x - px) * (x - px) + (z - pz) * (z - pz)
+        if d_sq <= 2.3f32 * 2.3f32 && d_sq < best_d_sq { best_kind = p_pump; best_d_sq = d_sq }
+    }
+    let d_reg_sq = (x - REGISTER_X) * (x - REGISTER_X) + (z - REGISTER_Z) * (z - REGISTER_Z)
+    if !fs.register_looted && d_reg_sq <= 2.15f32 * 2.15f32 && d_reg_sq < best_d_sq {
+        best_kind = p_reg; best_d_sq = d_reg_sq
+    }
+    let d_brk_sq = (x - BREAKER_X) * (x - BREAKER_X) + (z - BREAKER_Z) * (z - BREAKER_Z)
+    if d_brk_sq <= 1.55f32 * 1.55f32 && d_brk_sq < best_d_sq {
+        best_kind = p_brk; best_d_sq = d_brk_sq
+    }
+    let d_door_sq = (x - STORE_DOOR_X) * (x - STORE_DOOR_X) + (z - STORE_CZ) * (z - STORE_CZ)
+    if d_door_sq <= 2.0f32 * 2.0f32 && d_door_sq < best_d_sq {
+        best_kind = p_door; best_d_sq = d_door_sq
+    }
+    (best_kind, best_d_sq)
+}
+
+pub fn try_rob_register(mut fs: FuelStationState) -> bool {
+    if fs.register_looted || !fs.register_it.toggle(REGISTER_RESTOCK_S) { return false }
+    fs.register_looted = true
+    fs.cash_total += REGISTER_REWARD_CASH
+    fs.wanted_level = 1u32
+    fs.heat_timer = HEAT_DURATION_S
+    fs.sfx_register_rob_seq += 1u32
+    fs.sfx_alarm_seq += 1u32
+    true
+}
+
+pub fn toggle_store_door(mut fs: FuelStationState) { fs.door_open = !fs.door_open }
+
+pub fn toggle_store_lights(mut fs: FuelStationState, night: f32) {
+    let on = is_store_light_on(fs, night)
+    fs.light_override = if on { LIGHT_FORCED_OFF } else { LIGHT_FORCED_ON }
+}
+
+pub fn trigger_refuel(mut fs: FuelStationState) -> bool {
+    if fs.refuel_cd > 0.0f32 { return false }
+    fs.refuel_cd = 3.0f32
+    fs.sfx_refuel_seq += 1u32
+    true
+}
+
+@budget(max_heap_allocs: 0)
+pub fn emit_fuel_station(
+    fs: FuelStationState, mut out: Vec<f32>, max_inst: u64,
+    m_store: f32, m_canopy: f32, m_pump: f32, m_door: f32, m_fb: f32, night: f32,
+) {
+    let light_on = is_store_light_on(fs, night)
+    let alarm_on = fs.wanted_level > 0u32
+    let store_flags = (if light_on { sim.core.FLAG_EMISSIVE } else { sim.core.FLAG_NONE }) + (if alarm_on { sim.core.FLAG_SHINY } else { sim.core.FLAG_NONE })
+    let _ = sim.core.push_instance(mut out, max_inst, m_store, STORE_CX, 0.0f32, STORE_CZ, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, store_flags)
+    let canopy_flags = if night > 0.02f32 { sim.core.FLAG_EMISSIVE } else { sim.core.FLAG_NONE }
+    let _ = sim.core.push_instance(mut out, max_inst, m_canopy, CANOPY_CX, 0.0f32, CANOPY_CZ, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, canopy_flags)
+
+    // Twin storefront glass doors hinged at (STORE_DOOR_X, 0, -30.9 / -29.1), swinging outward (+X).
+    let _ = sim.core.push_instance(mut out, max_inst, m_door, STORE_DOOR_X, 0.0f32, STORE_DOOR_Z_MIN, 3.14159265f32 + fs.door_angle, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, sim.core.FLAG_NONE)
+    let _ = sim.core.push_instance(mut out, max_inst, m_door, STORE_DOOR_X, 0.0f32, STORE_DOOR_Z_MAX, -fs.door_angle, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, sim.core.FLAG_NONE)
+
+    for i in 0u64..PUMP_COUNT {
+        let p = fs.pumps[i]
+        let (px, pz) = pump_pos(i)
+        let pyaw = if i == 1u64 { 3.14159265f32 } else { 0.0f32 }
+        let broken = p.d.state != sim.core.DESTRUCT_INTACT
+        let fall = p.d.fall_ease(PUMP_CFG)
+        let tint = if broken { 0.30f32 } else { 1.0f32 }
+        let pf = (if !broken { sim.core.FLAG_EMISSIVE } else { sim.core.FLAG_NONE }) + (if p.igniting { sim.core.FLAG_BRAKING } else { sim.core.FLAG_NONE })
+        let _ = sim.core.push_instance(mut out, max_inst, m_pump, px, CANOPY_ISLAND_Y + fall * 0.04f32, pz, pyaw, 0.0f32, fall * 1.38f32, 1.0f32, 1.0f32 - fall * 0.25f32, 1.0f32, tint, tint, tint, pf)
+    }
+    for i in 0u64..FIREBALL_CAP {
+        let f = fs.fireballs[i]
+        if !f.active { continue }
+        let t = sim.core.clamp_f32(f.life / f.max_life, 0.0f32, 1.0f32)
+        let alpha = sim.core.clamp_f32(1.0f32 - t, 0.02f32, 1.0f32)
+        let sc = f.scale * (0.75f32 + t * 1.45f32)
+        let _ = sim.core.push_instance(mut out, max_inst, m_fb, f.x, f.y, f.z, 0.0f32, 0.0f32, 0.0f32, sc, sc, sc, 1.0f32, 1.0f32 - t * 0.65f32, 0.15f32, alpha)
+    }
+}

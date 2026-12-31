@@ -1,7 +1,7 @@
 namespace sim.world
 
-priv const ROAD_VISUAL_WIDTH: f32 = 160.0f32
-priv const ROAD_VISUAL_LENGTH: f32 = 280.0f32
+priv const ROAD_VISUAL_WIDTH: f32 = 51.0f32
+priv const ROAD_VISUAL_LENGTH: f32 = 188.0f32
 
 priv fn push_track_marker(
     mut out: Vec<f32>,
@@ -22,7 +22,7 @@ priv fn push_track_marker(
 pub fn rebuild_instances(mut w: World) {
     w.instances.clear()
 
-    // Wide flat PBR asphalt proving ground (top flush at y=0.0).
+    // Wide flat PBR asphalt boulevard base (top flush at y=0.0).
     let _ = sim.core.push_instance(
         mut w.instances, MAX_INSTANCES, MESH_ROAD,
         0.0f32, -0.25f32, 0.0f32,
@@ -31,33 +31,47 @@ pub fn rebuild_instances(mut w: World) {
         1.0f32, 1.0f32, 1.0f32, sim.core.FLAG_NONE,
     )
 
-    // Painted double yellow centerlines & crisp white track lane/boundary lines.
-    push_track_marker(mut w.instances, MESH_BOX, -0.16f32, 0.008f32, 0.0f32, 0.14f32, 0.012f32, 196.0f32, 0.90f32, 0.70f32, 0.22f32)
-    push_track_marker(mut w.instances, MESH_BOX, 0.16f32, 0.008f32, 0.0f32, 0.14f32, 0.012f32, 196.0f32, 0.90f32, 0.70f32, 0.22f32)
-    push_track_marker(mut w.instances, MESH_BOX, -8.5f32, 0.008f32, 0.0f32, 0.18f32, 0.012f32, 196.0f32, 0.86f32, 0.87f32, 0.84f32)
-    push_track_marker(mut w.instances, MESH_BOX, 8.5f32, 0.008f32, 0.0f32, 0.18f32, 0.012f32, 196.0f32, 0.86f32, 0.87f32, 0.84f32)
-    push_track_marker(mut w.instances, MESH_BOX, -24.8f32, 0.010f32, 0.0f32, 0.42f32, 0.016f32, 184.0f32, 0.86f32, 0.24f32, 0.20f32)
-    push_track_marker(mut w.instances, MESH_BOX, 24.8f32, 0.010f32, 0.0f32, 0.42f32, 0.016f32, 184.0f32, 0.86f32, 0.24f32, 0.20f32)
-    push_track_marker(mut w.instances, MESH_BOX, 0.0f32, 0.010f32, -91.2f32, 50.0f32, 0.016f32, 0.42f32, 0.86f32, 0.24f32, 0.20f32)
-    push_track_marker(mut w.instances, MESH_BOX, 0.0f32, 0.010f32, 91.2f32, 50.0f32, 0.016f32, 0.42f32, 0.86f32, 0.24f32, 0.20f32)
-
-    // Starting grid bars + checkered finish line at z = 12.0m.
-    for i in 0u64..12u64 {
-        let gx = -7.7f32 + i.to_f32() * 1.4f32
-        let is_white = (i % 2u64) == 0u64
-        let c: f32 = if is_white { 0.88f32 } else { 0.14f32 }
-        push_track_marker(mut w.instances, MESH_BOX, gx, 0.009f32, 12.0f32, 1.38f32, 0.012f32, 1.2f32, c, c, c)
+    // Boulevard lane markings: double-yellow centerlines, white shoulder stripes, dashed lane dividers.
+    push_track_marker(mut w.instances, MESH_BOX, -0.16f32, 0.008f32, -1.0f32, 0.14f32, 0.012f32, 182.0f32, 0.88f32, 0.68f32, 0.24f32)
+    push_track_marker(mut w.instances, MESH_BOX, 0.16f32, 0.008f32, -1.0f32, 0.14f32, 0.012f32, 182.0f32, 0.88f32, 0.68f32, 0.24f32)
+    push_track_marker(mut w.instances, MESH_BOX, -8.55f32, 0.008f32, -1.0f32, 0.18f32, 0.012f32, 182.0f32, 0.84f32, 0.85f32, 0.82f32)
+    push_track_marker(mut w.instances, MESH_BOX, 8.55f32, 0.008f32, -1.0f32, 0.18f32, 0.012f32, 182.0f32, 0.84f32, 0.85f32, 0.82f32)
+    // Dashed lane dividers (avoid crosswalk at z=12).
+    for i in 0u64..15u64 {
+        let dz = -78.0f32 + i.to_f32() * 11.0f32
+        if sim.core.abs_f32(dz - 12.0f32) > 4.0f32 {
+            push_track_marker(mut w.instances, MESH_BOX, -4.35f32, 0.008f32, dz, 0.14f32, 0.012f32, 3.8f32, 0.82f32, 0.83f32, 0.80f32)
+            push_track_marker(mut w.instances, MESH_BOX, 4.35f32, 0.008f32, dz, 0.14f32, 0.012f32, 3.8f32, 0.82f32, 0.83f32, 0.80f32)
+        }
+    }
+    // Painted crosswalk zebra stripes at z = 12.0m.
+    for i in 0u64..10u64 {
+        let gx = -7.2f32 + i.to_f32() * 1.6f32
+        push_track_marker(mut w.instances, MESH_BOX, gx, 0.009f32, 12.0f32, 0.82f32, 0.012f32, 2.8f32, 0.84f32, 0.84f32, 0.81f32)
     }
 
-    // Distance reference bars every 20m along both track lanes.
-    for i in 0u64..9u64 {
-        let mz = -80.0f32 + i.to_f32() * 20.0f32
-        push_track_marker(mut w.instances, MESH_BOX, -16.5f32, 0.009f32, mz, 3.2f32, 0.012f32, 0.36f32, 0.84f32, 0.85f32, 0.82f32)
-        push_track_marker(mut w.instances, MESH_BOX, 16.5f32, 0.009f32, mz, 3.2f32, 0.012f32, 0.36f32, 0.84f32, 0.85f32, 0.82f32)
-    }
-
+    let night = sim.core.night_factor(w.clock.time_of_day)
+    sim.slices.boulevard.emit_boulevard(
+        w.boulevard, mut w.instances, MAX_INSTANCES,
+        MESH_SIDEWALK, MESH_SEAWALL, MESH_PALM, MESH_STREETLAMP, MESH_HYDRANT, MESH_WATER_SPRAY,
+        MESH_PAVILION, MESH_BENCH, MESH_BOLLARD, night,
+    )
+    sim.slices.skyline.emit_skyline(
+        w.skyline, mut w.instances, MAX_INSTANCES,
+        MESH_DECO_HOTEL, MESH_DECO_TOWER, MESH_DECO_PLANTER, MESH_NEON_BILLBOARD, MESH_HOTEL_ATM, night,
+    )
+    sim.slices.fuel.emit_fuel_station(
+        w.fuel, mut w.instances, MAX_INSTANCES,
+        MESH_FUEL_STORE, MESH_FUEL_CANOPY, MESH_FUEL_PUMP, MESH_FUEL_DOOR, MESH_FIREBALL, night,
+    )
+    sim.slices.interactions.emit_lockup(
+        w.lockup, mut w.instances, MAX_INSTANCES,
+        MESH_STASH_HOUSE, MESH_SECURITY_DOOR, MESH_STASH_CRATE, MESH_WEAPON_PICKUP, MESH_SPARK, night,
+    )
     sim.slices.vehicle.emit_trails(w.trails, mut w.instances, MAX_INSTANCES, MESH_SMOKE, MESH_SKID)
     sim.slices.vehicle.emit_vehicles(w.players, mut w.instances, MAX_INSTANCES, MESH_CAR)
+    sim.slices.traffic.emit_traffic(w.traffic, mut w.instances, MAX_INSTANCES, MESH_VICE_CRUISER, MESH_VCPD_CRUISER, night)
+    sim.slices.character.emit_characters(w.characters, mut w.instances, MAX_INSTANCES, MESH_CHARACTER, night)
 }
 
 pub fn write_instances(w: World, mut out: [f32]) -> u32 {

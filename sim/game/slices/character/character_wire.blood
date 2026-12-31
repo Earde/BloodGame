@@ -1,0 +1,103 @@
+namespace sim.slices.character
+
+/// Emits active characters into `out`:
+/// - `pitch` slot carries `anim_state`
+/// - `roll` slot carries speed norm `[0..1]`
+/// - `flags` slot packs:
+///   bit 0: `FLAG_EMISSIVE` (night watch glow)
+///   bit 1: `FLAG_SHINY` (muzzle flash)
+///   bit 2: `FLAG_BRAKING` (crouching)
+///   bits 4..6: `player_id` (`0..7`)
+///   bits 7..8: `equipped_slot` (`0..3`)
+pub fn emit_characters(chars: Vec<Character>, mut out: Vec<f32>, max_instances: u64, mesh_char: f32, night: f32) {
+    let count = chars.len()
+    let night_bit: u32 = if night > 0.35f32 { sim.core.FLAG_EMISSIVE.to_u32() } else { 0u32 }
+    for i in 0u64..count {
+        let c = chars[i]
+        if !c.active {
+            continue
+        }
+        let speed_norm = sim.core.clamp_f32(sim.core.abs_f32(c.speed) / SPRINT_SPEED, 0.0f32, 1.0f32)
+        let crouch_bit: u32 = if c.crouch_blend > 0.5f32 { sim.core.FLAG_BRAKING.to_u32() } else { 0u32 }
+        let muzzle_bit: u32 = if c.muzzle_flash { sim.core.FLAG_SHINY.to_u32() } else { 0u32 }
+        let slot_bits = (i.to_u32() & 7u32) << 4u32
+        let weap_bits = (c.equipped_slot & 3u32) << 7u32
+        let flags = (slot_bits | weap_bits | night_bit | crouch_bit | muzzle_bit).to_f32()
+        let _ = sim.core.push_instance(
+            mut out, max_instances, mesh_char,
+            c.x, c.y, c.z,
+            c.yaw, c.anim_state.to_f32(), speed_norm,
+            1.0f32, 1.0f32, 1.0f32,
+            c.color_r, c.color_g, c.color_b, flags,
+        )
+    }
+}
+
+pub fn write_characters_snapshot(chars: Vec<Character>, mut c: sim.core.FloatCursor, mut out: [f32]) -> bool {
+    let count = chars.len()
+    if c.pos + count * SNAPSHOT_CHAR_FLOATS > out.len() {
+        return false
+    }
+    for i in 0u64..count {
+        let ch = chars[i]
+        let _ = c.write_f32(mut out, if ch.active { 1.0f32 } else { 0.0f32 })
+        let _ = c.write_f32(mut out, ch.x)
+        let _ = c.write_f32(mut out, ch.y)
+        let _ = c.write_f32(mut out, ch.z)
+        let _ = c.write_f32(mut out, ch.yaw)
+        let _ = c.write_f32(mut out, ch.speed)
+        let _ = c.write_f32(mut out, ch.mode.to_f32())
+        let _ = c.write_f32(mut out, ch.vehicle_id.to_f32())
+        let _ = c.write_f32(mut out, ch.anim_state.to_f32())
+        let _ = c.write_f32(mut out, ch.stamina)
+    }
+    true
+}
+
+pub fn validate_characters_snapshot(data: [f32], start: u64, count: u64) -> bool {
+    let total = count * SNAPSHOT_CHAR_FLOATS
+    if start + total > data.len() {
+        return false
+    }
+    for k in 0u64..total {
+        if !std.f32.is_finite(data[start + k]) {
+            return false
+        }
+    }
+    true
+}
+
+pub fn read_characters_snapshot(mut chars: Vec<Character>, mut c: sim.core.FloatCursor, data: [f32]) -> bool {
+    let count = chars.len()
+    if !validate_characters_snapshot(data, c.pos, count) {
+        return false
+    }
+    for i in 0u64..count {
+        let ch = chars[i]
+        let (_, active_f) = c.read_f32(data)
+        let (_, x) = c.read_clamped_f32(data, -CHAR_HALF_X, CHAR_HALF_X)
+        let (_, y) = c.read_clamped_f32(data, 0.0f32, 6.0f32)
+        let (_, z) = c.read_clamped_f32(data, -CHAR_HALF_Z, CHAR_HALF_Z)
+        let (_, yaw) = c.read_clamped_f32(data, -1.0e4f32, 1.0e4f32)
+        let (_, speed) = c.read_clamped_f32(data, -40.0f32, 40.0f32)
+        let (_, mode_u) = c.read_u32(data)
+        let (_, vid_u) = c.read_u32(data)
+        let (_, anim_u) = c.read_u32(data)
+        let (_, stam) = c.read_clamped_f32(data, 0.0f32, 1.0f32)
+
+        ch.active = active_f > 0.5f32
+        ch.x = x
+        ch.y = y
+        ch.z = z
+        ch.yaw = yaw
+        ch.speed = speed
+        ch.mode = if mode_u == MODE_IN_VEHICLE { MODE_IN_VEHICLE } else { MODE_ON_FOOT }
+        ch.vehicle_id = if vid_u < sim.core.MAX_PLAYERS.to_u32() { vid_u } else { NO_VEHICLE }
+        ch.anim_state = if anim_u <= ANIM_INTERACT { anim_u } else { ANIM_IDLE }
+        ch.stamina = stam
+        ch.grounded = y <= 0.03f32
+        ch.crouch_blend = if ch.anim_state == ANIM_CROUCH { 1.0f32 } else { 0.0f32 }
+        chars[i] = ch
+    }
+    true
+}

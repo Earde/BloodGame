@@ -1,0 +1,136 @@
+namespace sim.slices.fuel
+
+test "fuel pump shot ignites explodes chain-reacts and repairs cleanly" {
+    let fs = FuelStationState.new()
+    let rng = sim.core.Rng.new(77u32)
+    let (px, pz) = pump_pos(0u64)
+    let (hit, hx, _, hz) = apply_fuel_weapon_hit(mut fs, px + 5.0f32, pz, 1.5707963f32, 15.0f32, 25.0f32)
+    assert hit
+    assert sim.core.abs_f32(hx - px) < 0.01f32
+    assert sim.core.abs_f32(hz - pz) < 0.01f32
+    assert fs.pumps[0].igniting
+    assert fs.broken_pump_count == 0u32
+
+    let exploded = false
+    for _ in 0u64..10u64 {
+        if step_fuel(mut fs, mut rng, 0.06f32, false) { exploded = true }
+    }
+    assert exploded
+    assert fs.broken_pump_count == 1u32
+    assert fs.sfx_pump_explode_seq == 1u32
+    assert fs.wanted_level == 1u32
+    assert fs.sfx_alarm_seq == 1u32
+    assert fs.active_fireball_count > 0u32
+    assert fs.pumps[1].igniting
+
+    for _ in 0u64..12u64 { let _ = step_fuel(mut fs, mut rng, 0.05f32, false) }
+    assert fs.broken_pump_count == 2u32
+    assert fs.sfx_pump_explode_seq == 2u32
+
+    // Wait out broken_hold + repair duration -> auto-repaired & fireballs decayed to 0.
+    for _ in 0u64..280u64 { let _ = step_fuel(mut fs, mut rng, 0.09f32, false) }
+    assert fs.broken_pump_count == 0u32
+    assert fs.active_fireball_count == 0u32
+}
+
+test "cash register hold-up awards 500 cash sets wanted heat and decays" {
+    let fs = FuelStationState.new()
+    let rng = sim.core.Rng.new(9u32)
+    assert try_rob_register(mut fs)
+    assert fs.cash_total == 500u32
+    assert fs.wanted_level == 1u32
+    assert fs.sfx_register_rob_seq == 1u32
+    assert fs.sfx_alarm_seq == 1u32
+    assert !try_rob_register(mut fs)
+
+    for _ in 0u64..290u64 { let _ = step_fuel(mut fs, mut rng, 0.09f32, false) }
+    assert fs.wanted_level == 0u32
+    assert !fs.register_looted
+    assert try_rob_register(mut fs)
+    assert fs.cash_total == 1000u32
+}
+
+test "enterable store doorway allows walkthrough while walls block" {
+    let fs = FuelStationState.new()
+    let (dx, _, bumped_d, _) = resolve_fuel_collisions(mut fs, -17.4f32, -30.0f32, 0.0f32, 0.34f32, false)
+    assert !bumped_d
+    assert sim.core.abs_f32(dx - (-17.4f32)) < 0.001f32
+
+    let (wx, _, bumped_w, kind_w) = resolve_fuel_collisions(mut fs, -17.4f32, -32.2f32, 0.0f32, 0.34f32, false)
+    assert bumped_w
+    assert kind_w == FUEL_HIT_WALL
+    assert wx > -17.3f32
+}
+
+test "fuel snapshot round-trip preserves pumps cash wanted and sfx" {
+    let src = FuelStationState.new()
+    let rng = sim.core.Rng.new(5u32)
+    assert try_rob_register(mut src)
+    toggle_store_door(mut src)
+    assert trigger_refuel(mut src)
+    let _ = step_fuel(mut src, mut rng, 0.08f32, true)
+
+    let buf: [f32; 28] = [0.0f32; 28]
+    let wc = sim.core.FloatCursor.new(0u64)
+    assert write_fuel_snapshot(src, mut wc, mut buf)
+    assert validate_fuel_snapshot(buf, 0u64)
+
+    let dst = FuelStationState.new()
+    let rc = sim.core.FloatCursor.new(0u64)
+    assert read_fuel_snapshot(mut dst, mut rc, buf)
+    assert dst.cash_total == 500u32
+    assert dst.wanted_level == 1u32
+    assert dst.door_open
+    assert dst.sfx_refuel_seq == 1u32
+    assert dst.sfx_register_rob_seq == 1u32
+    assert dst.register_looted
+}
+
+test "fuel breaker toggles store lights and ramming ignites pump" {
+    let fs = FuelStationState.new()
+    let rng = sim.core.Rng.new(13u32)
+    assert !is_store_light_on(fs, 0.0f32)
+    toggle_store_lights(mut fs, 0.0f32)
+    assert is_store_light_on(fs, 0.0f32)
+    toggle_store_lights(mut fs, 1.0f32)
+    assert !is_store_light_on(fs, 1.0f32)
+
+    let (px, pz) = pump_pos(0u64)
+    let (_, _, bumped, kind) = resolve_fuel_collisions(mut fs, px + 1.0f32, pz, 8.0f32, 1.45f32, true)
+    assert bumped
+    assert kind == FUEL_HIT_PUMP
+    assert fs.pumps[0].igniting
+    for _ in 0u64..4u64 { let _ = step_fuel(mut fs, mut rng, 0.05f32, false) }
+    assert fs.broken_pump_count == 1u32
+}
+
+test "fuel snack shelf blocks island raises floor and nan snapshot rejects" {
+    let fs = FuelStationState.new()
+    let (_, sz, bumped_s, kind_s) = resolve_fuel_collisions(mut fs, -20.3f32, -27.8f32, 0.0f32, 0.34f32, false)
+    assert bumped_s
+    assert kind_s == FUEL_HIT_WALL
+    assert sz > -27.51f32 || sz < -28.09f32
+
+    assert sim.core.abs_f32(fuel_island_floor_height(-12.8f32, -30.0f32) - 0.14f32) < 0.001f32
+    assert fuel_island_floor_height(0.0f32, 0.0f32) == 0.0f32
+
+    let (dx, _, bumped_d, _) = resolve_fuel_collisions(mut fs, -17.68f32, -30.0f32, 0.0f32, 0.34f32, false)
+    assert !bumped_d
+    assert sim.core.abs_f32(dx - (-17.68f32)) < 0.001f32
+
+    let bad: [f32; 28] = [0.0f32; 28]
+    bad[5] = 0.0f32 / 0.0f32
+    assert !validate_fuel_snapshot(bad, 0u64)
+}
+
+test "fuel vehicle refuel range and cooldown prevent spam" {
+    let fs = FuelStationState.new()
+    let rng = sim.core.Rng.new(31u32)
+    assert can_refuel_vehicle(fs, -10.4f32, -28.8f32)
+    assert !can_refuel_vehicle(fs, 0.0f32, 0.0f32)
+    assert trigger_refuel(mut fs)
+    assert !trigger_refuel(mut fs)
+    for _ in 0u64..35u64 { let _ = step_fuel(mut fs, mut rng, 0.09f32, false) }
+    assert trigger_refuel(mut fs)
+    assert fs.sfx_refuel_seq == 2u32
+}

@@ -63,7 +63,7 @@ export function applyVertexAoWearPatch(mat: PbrMaterial, opts: VertexAoWearOptio
         .replace(
           '#include <lights_fragment_end>',
           `#include <lights_fragment_end>
-          float spNoV = max(dot(normalize(geometryNormal), normalize(geometryViewDir)), 0.0001);
+          float spNoV = max(dot(normalize(geometryNormal + vec3(1e-5)), normalize(geometryViewDir + vec3(1e-5))), 0.0001);
           float spSpecOcc = clamp(pow(max(spNoV + spAo, 0.0001), exp2(-16.0 * roughnessFactor - 1.0)) - 1.0 + spAo, 0.0, 1.0);
           reflectedLight.indirectDiffuse *= mix(uAoTint, vec3(1.0), spAo);
           reflectedLight.indirectSpecular *= mix(1.0, spSpecOcc, uSpecOcc);`,
@@ -105,7 +105,7 @@ export function applyWorldWeatheringPatch(mat: PbrMaterial, opts: WorldWeatherin
           spWNorm = mat3(instanceMatrix) * spWNorm;
         #endif
         vWeatherWp = (modelMatrix * spWPos).xyz;
-        vWeatherWn = normalize(mat3(modelMatrix) * spWNorm);`,
+        vWeatherWn = normalize(mat3(modelMatrix) * spWNorm + vec3(1e-5));`,
       )
     shader.fragmentShader =
       'uniform float uGrimeHeight;\nuniform float uGrimeStrength;\nuniform float uSunBleach;\nuniform float uMacroScale;\nuniform float uMacroStrength;\nvarying vec3 vWeatherWp;\nvarying vec3 vWeatherWn;\n' +
@@ -188,11 +188,12 @@ export function applyWetAsphaltPatch(mat: PbrMaterial, opts: WetAsphaltOptions =
         .replace(
           '#include <normal_fragment_maps>',
           `#include <normal_fragment_maps>
+          float spMicroFade = 1.0 - smoothstep(10.0, 36.0, length(vViewPosition));
           float spMicroH = (sin(vWetWp.x * uDetailScale + vWetWp.z * (uDetailScale * 0.83)) * 0.5 + cos(vWetWp.z * (uDetailScale * 1.31) - vWetWp.x * (uDetailScale * 0.67)) * 0.5) * (1.0 - spPuddleCore * 0.92);
           vec3 spSurfDx = dFdx(-vViewPosition); vec3 spSurfDy = dFdy(-vViewPosition);
           vec3 spR1 = cross(spSurfDy, normal); vec3 spR2 = cross(normal, spSurfDx);
           float spDet = dot(spSurfDx, spR1);
-          normal = normalize(max(abs(spDet), 0.000001) * normal - sign(spDet) * (dFdx(spMicroH) * spR1 + dFdy(spMicroH) * spR2) * 0.035);`,
+          normal = normalize(max(abs(spDet), 0.000001) * normal - sign(spDet) * (dFdx(spMicroH) * spR1 + dFdy(spMicroH) * spR2) * 0.032 * spMicroFade + vec3(1e-5));`,
         )
   })
 }
@@ -235,9 +236,9 @@ export function applyStylizedFoliagePatch(mat: PbrMaterial, opts: StylizedFoliag
         .replace(
           '#include <beginnormal_vertex>',
           `#include <beginnormal_vertex>
-          objectNormal = normalize(mix(objectNormal, normalize(position - uCanopyCenter + vec3(0.0, 0.001, 0.0)), clamp(uDomeBlend, 0.0, 1.0)));
+          objectNormal = normalize(mix(objectNormal, normalize(position - uCanopyCenter + vec3(0.0, 0.001, 0.0)), clamp(uDomeBlend, 0.0, 1.0)) + vec3(1e-5));
           vFolTip = clamp(length(position - uCanopyCenter) * 0.30, 0.0, 1.0);
-          vFolUp = clamp(normalize(mat3(modelMatrix) * objectNormal).y * 0.5 + 0.5, 0.0, 1.0);`,
+          vFolUp = clamp(normalize(mat3(modelMatrix) * objectNormal + vec3(1e-5)).y * 0.5 + 0.5, 0.0, 1.0);`,
         )
         .replace(
           '#include <begin_vertex>',
@@ -259,11 +260,13 @@ export function applyStylizedFoliagePatch(mat: PbrMaterial, opts: StylizedFoliag
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
         float spFolLift = clamp(vFolTip * 0.68 + vFolUp * 0.38, 0.0, 1.0);
-        reflectedLight.indirectDiffuse *= mix(vec3(0.36, 0.54, 0.36), vec3(0.95, 1.03, 0.84), spFolLift);
+        reflectedLight.indirectDiffuse *= mix(vec3(0.62, 0.78, 0.58), vec3(1.12, 1.18, 0.96), spFolLift);
         #if NUM_DIR_LIGHTS > 0
-          vec3 spBackDir = normalize(-directionalLights[0].direction + geometryNormal * 0.35);
+          float spFolWrap = max(dot(geometryNormal, directionalLights[0].direction) * 0.5 + 0.5, 0.0);
+          reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * spFolWrap * 0.28;
+          vec3 spBackDir = normalize(-directionalLights[0].direction + geometryNormal * 0.35 + vec3(1e-5));
           vec3 spTipTint = mix(uSssTint, vec3(0.96, 0.94, 0.34), spFolLift * 0.65);
-          reflectedLight.indirectDiffuse += diffuseColor.rgb * spTipTint * directionalLights[0].color * pow(max(dot(geometryViewDir, spBackDir), 0.0001), 2.6) * uTranslucency * (0.45 + 0.75 * vFolTip);
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * spTipTint * directionalLights[0].color * pow(max(dot(geometryViewDir, spBackDir), 0.0001), 2.4) * uTranslucency * (0.55 + 0.85 * vFolTip);
         #else
           reflectedLight.indirectDiffuse += diffuseColor.rgb * uSssTint * 0.0 * uTranslucency;
         #endif`,
@@ -309,10 +312,10 @@ export function applyParallaxWindowPatch(mat: PbrMaterial, opts: ParallaxWindowO
         vec2 spDuv1 = dFdx(vWinUv); vec2 spDuv2 = dFdy(vWinUv);
         float spUvDet = spDuv1.x * spDuv2.y - spDuv2.x * spDuv1.y;
         float spUvSign = spUvDet < 0.0 ? -1.0 : 1.0;
-        vec3 spN = normalize(geometryNormal);
+        vec3 spN = normalize(geometryNormal + vec3(1e-5));
         vec3 spT = normalize((spDp1 * spDuv2.y - spDp2 * spDuv1.y) * spUvSign + vec3(0.0001));
         vec3 spB = normalize(cross(spN, spT) + vec3(0.0001));
-        vec3 spViewT = normalize(vec3(dot(-geometryViewDir, spT), dot(-geometryViewDir, spB), min(-0.08, dot(-geometryViewDir, spN))));
+        vec3 spViewT = normalize(vec3(dot(-geometryViewDir, spT), dot(-geometryViewDir, spB), min(-0.08, dot(-geometryViewDir, spN))) + vec3(1e-5));
         vec2 spWinScaled = vWinUv * uRoomScale;
         vec2 spCellUv = fract(spWinScaled);
         vec3 spCellCenterWp = vWinWp;
@@ -354,7 +357,7 @@ export function applyParallaxWindowPatch(mat: PbrMaterial, opts: ParallaxWindowO
         float spLampShape = (0.38 + 0.94 * spCeil + 0.34 * spFloor) * (1.0 - 0.50 * spDepthT) * spCornerAo * (1.0 - spDrapeEdge * (0.90 - spDrapeFold * 0.24)) * (1.0 - spBlinds * 0.84);
         vec3 spTvCol = vec3(0.14, 0.48, 1.0) * (0.44 + 0.56 * (1.0 - smoothstep(0.12, 0.88, length(spHit.xy - vec2(spH2 - 0.5, -0.10)))));
         vec3 spLitCol = spAmberCol * spIsAmber * (0.86 + 0.42 * spH2) * spLampShape + spTvCol * spIsTv * (1.0 - spDrapeEdge * (0.80 - spDrapeFold * 0.20)) * (1.0 - spBlinds * 0.72);
-        float spNoV = max(dot(spN, normalize(geometryViewDir)), 0.0);
+        float spNoV = max(dot(spN, normalize(geometryViewDir + vec3(1e-5))), 0.0);
         float spFresnel = pow(max(1.0 - spNoV, 0.0001), 2.8);
         float spDayRefl = clamp((0.18 + 0.74 * spFresnel) * max(uGlassRefl, 0.72), 0.0, 0.80);
         float spNightRefl = clamp((0.10 + 0.56 * pow(max(1.0 - spNoV, 0.0001), 3.6)) * uGlassRefl, 0.0, 0.50);
@@ -392,9 +395,9 @@ export function applyWrapDiffusePatch(mat: PbrMaterial, opts: WrapDiffuseOptions
       shader.fragmentShader.replace(
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
-        float spNoVWrap = max(dot(normalize(geometryNormal), normalize(geometryViewDir)), 0.0);
+        float spNoVWrap = max(dot(normalize(geometryNormal + vec3(1e-5)), normalize(geometryViewDir + vec3(1e-5))), 0.0);
         reflectedLight.directDiffuse += diffuseColor.rgb * uWrapAmount * 0.22 * (1.0 - spNoVWrap * 0.5);
-        reflectedLight.indirectSpecular += uRimColor * pow(max(1.0 - spNoVWrap, 0.0), 3.0) * uRimStrength;`,
+        reflectedLight.indirectSpecular += uRimColor * pow(max(1.0 - spNoVWrap, 0.0001), 3.0) * uRimStrength;`,
       )
   })
 }

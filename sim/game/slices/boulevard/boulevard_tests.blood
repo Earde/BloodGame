@@ -1,0 +1,234 @@
+namespace sim.slices.boulevard
+
+test "boulevard layout constants and palm clearance from lockup" {
+    let b = BoulevardState.new()
+    assert b.lamps.len() == LAMP_COUNT
+    assert b.hydrants.len() == HYDRANT_COUNT
+    assert b.spray.len() == SPRAY_CAP
+    assert b.broken_lamp_count == 0u32
+    assert b.broken_hydrant_count == 0u32
+    assert b.active_spray_count == 0u32
+
+    for i in 0u64..PALM_COUNT {
+        let (px, pz) = palm_pos(i)
+        let inside_lockup = px >= -18.2f32 && px <= -12.8f32 && pz >= 15.0f32 && pz <= 21.0f32
+        assert !inside_lockup
+    }
+}
+
+test "weapon hitscan breaks streetlamp and cuts emissive immediately" {
+    let b = BoulevardState.new()
+    let rng = sim.core.Rng.new(11u32)
+    let (lx, lz) = lamp_pos(4u64) // (-10.6, 10.0)
+    // Shoot west (-X => yaw = pi/2) from x = -6.0 straight at lamp 4.
+    let (hit, hx, hy, hz, is_hyd) = apply_boulevard_weapon_hit(mut b, mut rng, -6.0f32, lz, 1.5707963f32, 20.0f32, 28.0f32)
+    assert hit
+    assert !is_hyd
+    assert hy > 1.8f32
+    assert sim.core.abs_f32(hx - lx) < 0.01f32
+    assert sim.core.abs_f32(hz - lz) < 0.01f32
+    assert b.lamps[4].state == sim.core.DESTRUCT_FALLING
+    assert b.broken_lamp_count == 1u32
+    assert b.sfx_lamp_break_seq == 1u32
+
+    // Non-fatal shot leaves intact lamp intact until second hit.
+    let (lx2, lz2) = lamp_pos(5u64)
+    let (h1, _, _, _, _) = apply_boulevard_weapon_hit(mut b, mut rng, 6.0f32, lz2, -1.5707963f32, 20.0f32, 10.0f32)
+    assert h1
+    assert b.lamps[5].state == sim.core.DESTRUCT_INTACT
+    let (h2, _, _, _, _) = apply_boulevard_weapon_hit(mut b, mut rng, 6.0f32, lz2, -1.5707963f32, 20.0f32, 20.0f32)
+    assert h2
+    assert b.lamps[5].state == sim.core.DESTRUCT_FALLING
+    assert b.broken_lamp_count == 2u32
+
+    // Emitted night instances drop FLAG_EMISSIVE for broken lamps immediately.
+    let out: Vec<f32> = Vec.with_capacity<f32>(128u64 * sim.core.INSTANCE_STRIDE)
+    emit_boulevard(b, mut out, 128u64, 24.0f32, 32.0f32, 30.0f32, 26.0f32, 28.0f32, 34.0f32, 36.0f32, 38.0f32, 40.0f32, 1.0f32)
+    let emissive_lamps: u32 = 0u32
+    let n = out.len() / sim.core.INSTANCE_STRIDE
+    for i in 0u64..n {
+        let base = i * sim.core.INSTANCE_STRIDE
+        if out[base] == 26.0f32 && out[base + 13u64] == sim.core.FLAG_EMISSIVE {
+            emissive_lamps += 1u32
+        }
+    }
+    assert emissive_lamps == (LAMP_COUNT.to_u32() - 2u32)
+    let _ = lx2
+}
+
+test "hydrant burst spawns geyser pushes on-foot actor and spray decays via step_spray" {
+    let b = BoulevardState.new()
+    let rng = sim.core.Rng.new(77u32)
+    let (hx, hz) = hydrant_pos(0u64) // (-9.65, -24.0)
+    let (hit, _, hy, _, is_hyd) = apply_boulevard_weapon_hit(mut b, mut rng, -6.0f32, hz, 1.5707963f32, 20.0f32, 28.0f32)
+    assert hit && hy < 1.0f32
+    assert is_hyd
+    assert b.hydrants[0].state == sim.core.DESTRUCT_FALLING
+    assert b.broken_hydrant_count == 1u32
+    assert b.sfx_hydrant_burst_seq == 1u32
+    assert b.active_spray_count > 0u32
+
+    // On-foot player near broken hydrant receives upward geyser push.
+    let (_, _, _, g_kind, g_y) = step_boulevard_collisions(mut b, mut rng, hx + 0.6f32, hz, 0.0f32, 0.42f32, false)
+    assert g_kind == HIT_HYDRANT
+    assert g_y > 1.0f32
+
+    // Client-style decay via step_spray drains spray cleanly to zero.
+    for _ in 0u64..30u64 {
+        step_spray(mut b, 0.05f32)
+    }
+    assert b.active_spray_count == 0u32
+}
+
+test "vehicle ram breaks lamp and solid palm blocks without breaking" {
+    let b = BoulevardState.new()
+    let rng = sim.core.Rng.new(5u32)
+    let (lx, lz) = lamp_pos(0u64)
+    // Slow bump pushes car out and keeps lamp intact.
+    let (nx_s, _, bumped_s, kind_s, _) = step_boulevard_collisions(mut b, mut rng, lx + 0.8f32, lz, 2.0f32, 1.15f32, true)
+    assert bumped_s && kind_s == HIT_LAMP
+    assert nx_s > lx + 0.8f32
+    assert b.lamps[0].state == sim.core.DESTRUCT_INTACT
+
+    // High-speed ram breaks lamp.
+    let (_, _, bumped_f, kind_f, _) = step_boulevard_collisions(mut b, mut rng, lx + 0.8f32, lz, 12.0f32, 1.15f32, true)
+    assert bumped_f && kind_f == HIT_LAMP
+    assert b.lamps[0].state == sim.core.DESTRUCT_FALLING
+    assert b.sfx_lamp_break_seq == 1u32
+
+    // Palm always pushes back even at high speed and reports HIT_PALM (not metal lamp).
+    let (tx, tz) = palm_pos(0u64)
+    let (nx_p, _, bumped_p, kind_p, _) = step_boulevard_collisions(mut b, mut rng, tx + 0.8f32, tz, 20.0f32, 1.15f32, true)
+    assert bumped_p && kind_p == HIT_PALM
+    assert nx_p > tx + 0.8f32
+}
+
+test "destructible repairs back to intact and increments repair sequence" {
+    let b = BoulevardState.new()
+    let rng = sim.core.Rng.new(13u32)
+    let (lx, lz) = lamp_pos(2u64)
+    let _ = apply_boulevard_weapon_hit(mut b, mut rng, -6.0f32, lz, 1.5707963f32, 20.0f32, 28.0f32)
+    assert b.lamps[2].state == sim.core.DESTRUCT_FALLING
+    for _ in 0u64..230u64 {
+        step_boulevard(mut b, mut rng, 0.1f32)
+    }
+    assert b.lamps[2].state == sim.core.DESTRUCT_INTACT
+    assert b.broken_lamp_count == 0u32
+    assert b.sfx_prop_repair_seq == 1u32
+    assert sim.core.abs_f32(b.lamp_fall_yaw[2] - lamp_base_yaw(2u64)) < 0.001f32
+    let _ = lx
+}
+
+test "boulevard snapshot round-trip and NaN rejection" {
+    let src = BoulevardState.new()
+    let rng = sim.core.Rng.new(33u32)
+    let (_, lz) = lamp_pos(1u64)
+    let (_, hz) = hydrant_pos(2u64)
+    let _ = apply_boulevard_weapon_hit(mut src, mut rng, 6.0f32, lz, -1.5707963f32, 20.0f32, 28.0f32)
+    let _ = apply_boulevard_weapon_hit(mut src, mut rng, -6.0f32, hz, 1.5707963f32, 20.0f32, 28.0f32)
+    src.sfx_prop_repair_seq = 4u32
+
+    let buf: [f32; 96] = [0.0f32; 96]
+    let wc = sim.core.FloatCursor.new(0u64)
+    assert write_boulevard_snapshot(src, mut wc, mut buf)
+    assert wc.pos == BOULEVARD_SNAPSHOT_FLOATS
+
+    let dst = BoulevardState.new()
+    let rc = sim.core.FloatCursor.new(0u64)
+    assert read_boulevard_snapshot(mut dst, mut rc, buf)
+    assert dst.lamps[1].state == sim.core.DESTRUCT_FALLING
+    assert dst.hydrants[2].state == sim.core.DESTRUCT_FALLING
+    assert dst.broken_lamp_count == 1u32
+    assert dst.broken_hydrant_count == 1u32
+    assert dst.sfx_lamp_break_seq == 1u32
+    assert dst.sfx_hydrant_burst_seq == 1u32
+    assert dst.sfx_prop_repair_seq == 4u32
+
+    buf[5] = std.f32.NAN
+    assert !validate_boulevard_snapshot(buf, 0u64)
+    let rc2 = sim.core.FloatCursor.new(0u64)
+    assert !read_boulevard_snapshot(mut dst, mut rc2, buf)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn run_hot_boulevard_tick(mut b: BoulevardState, mut rng: sim.core.Rng, mut out: Vec<f32>) {
+    step_boulevard(mut b, mut rng, 0.016f32)
+    out.clear()
+    emit_boulevard(b, mut out, 128u64, 24.0f32, 32.0f32, 30.0f32, 26.0f32, 28.0f32, 34.0f32, 36.0f32, 38.0f32, 40.0f32, 0.8f32)
+}
+
+test "boulevard hot step and emit allocate zero heap" {
+    let b = BoulevardState.new()
+    let rng = sim.core.Rng.new(9u32)
+    let out: Vec<f32> = Vec.with_capacity<f32>(128u64 * sim.core.INSTANCE_STRIDE)
+    let (_, hz) = hydrant_pos(1u64)
+    let _ = apply_boulevard_weapon_hit(mut b, mut rng, 6.0f32, hz, -1.5707963f32, 20.0f32, 28.0f32)
+    run_hot_boulevard_tick(mut b, mut rng, mut out)
+    assert out.len() > 0u64
+}
+
+test "hydrant ram, NaN dt clamp, and repair drains spray cleanly" {
+    let b = BoulevardState.new()
+    let rng = sim.core.Rng.new(77u32)
+    let (hx, hz) = hydrant_pos(0u64)
+    let (_, _, bumped, kind_h, _) = step_boulevard_collisions(mut b, mut rng, hx + 0.3f32, hz, 16.0f32, 1.15f32, true)
+    assert bumped && kind_h == HIT_HYDRANT
+    assert b.hydrants[0].state == sim.core.DESTRUCT_FALLING
+    assert b.sfx_hydrant_burst_seq == 1u32
+    assert b.active_spray_count > 0u32
+
+    // NaN dt must sanitize cleanly without corrupting state.
+    step_boulevard(mut b, mut rng, std.f32.NAN)
+    assert std.f32.is_finite(b.hydrants[0].timer)
+
+    // Full repair cycle stops spray and drains active_spray_count to 0.
+    for _ in 0u64..230u64 {
+        step_boulevard(mut b, mut rng, 0.1f32)
+    }
+    assert b.hydrants[0].state == sim.core.DESTRUCT_INTACT
+    assert b.broken_hydrant_count == 0u32
+    assert b.active_spray_count == 0u32
+    assert b.sfx_prop_repair_seq == 1u32
+}
+
+test "pavilion walkthrough interior clears while pillars block and furniture breaks/repairs" {
+    let b = BoulevardState.new()
+    let rng = sim.core.Rng.new(91u32)
+    let (px, pz, _) = pavilion_pos(0u64)
+    // Standing dead center of open-air pavilion must NOT bump and lifts floor height to 0.14m plinth.
+    let (ox, oz, hit_center, _, _) = step_boulevard_collisions(mut b, mut rng, px, pz, 0.0f32, 0.42f32, false)
+    assert !hit_center
+    assert pavilion_floor_height(px, pz) == PAVILION_PLINTH_Y
+    assert pavilion_floor_height(0.0f32, 0.0f32) == 0.0f32
+    assert sim.core.abs_f32(ox - px) < 0.001f32 && sim.core.abs_f32(oz - pz) < 0.001f32
+    // Pressing against corner pillar pushes actor out.
+    let (_, _, hit_pillar, _, _) = step_boulevard_collisions(mut b, mut rng, px + PAVILION_PILLAR_HX + 0.1f32, pz + PAVILION_PILLAR_HZ, 0.0f32, 0.42f32, false)
+    assert hit_pillar
+
+    // Bench 3-circle end-cap collision matches full 1.85m GLB length.
+    let (bx, bz, _) = bench_pos(0u64)
+    let (_, _, hit_bench_end, _, _) = step_boulevard_collisions(mut b, mut rng, bx, bz + 0.85f32, 0.0f32, 0.42f32, false)
+    assert hit_bench_end
+
+    // Shoot bench 0 (returns low spark height hy < 1.0) and ram bollard 0.
+    let (bhit, _, bhy, _, _) = apply_boulevard_weapon_hit(mut b, mut rng, bx + 4.0f32, bz, 1.5707963f32, 12.0f32, 28.0f32)
+    assert bhit && bhy < 1.0f32 && b.furniture.broken_furniture_count == 1u32 && b.furniture.sfx_furniture_break_seq == 1u32
+    let (lx, lz) = bollard_pos(0u64)
+    let (_, _, b_ram, kind_ram, _) = step_boulevard_collisions(mut b, mut rng, lx + 0.2f32, lz, 14.0f32, 1.15f32, true)
+    assert b_ram && kind_ram == HIT_FURNITURE && b.furniture.broken_furniture_count == 2u32
+
+    // Snapshot round-trip preserves broken furniture and break seq.
+    let snap: [f32; 96] = [0.0f32; 96]
+    let wc = sim.core.FloatCursor.new(0u64)
+    assert write_boulevard_snapshot(b, mut wc, mut snap)
+    let dst = BoulevardState.new()
+    let rc = sim.core.FloatCursor.new(0u64)
+    assert read_boulevard_snapshot(mut dst, mut rc, snap)
+    assert dst.furniture.broken_furniture_count == 2u32
+    assert dst.furniture.sfx_furniture_break_seq == 2u32
+
+    // Repair cycle restores benches & bollards and increments prop_repair_seq.
+    for _ in 0u64..230u64 { step_boulevard(mut b, mut rng, 0.1f32) }
+    assert b.furniture.broken_furniture_count == 0u32
+    assert b.sfx_prop_repair_seq == 2u32
+}

@@ -1,9 +1,9 @@
 ---
 name: bloodgame-feature-loop
-description: 6-Stage Loop v5.1 Feature Factory for BloodGame (any archetype). Stages 1 (Spec + Keyframes + Palette + CC0 Scout) -> 2 (Assets + 8-Tile Turntable Critic) -> 3 (3A Lock -> 3B Parallel Craft + Unified LookDev Pre-Critic >= 8.0 + Scenario/2-Phase P2P) -> 4 (14-Step verify.ps1) -> 5 (Flat Quad Critics >= 8.0) -> 6 (L0->L3 Bottom-Up Polish).
+description: 6-Stage Loop v5.5 Feature Factory for BloodGame (any archetype). Stages 1 (Spec + Keyframes + Palette + CC0 Scout) -> 2 (Assets + 8-Tile Turntable Critic) -> 3 (3A Lock -> 3B Parallel Craft + Unified LookDev Pre-Critic >= 8.0 + Scenario/2-Phase P2P) -> 4 (14-Step verify.ps1 + Light Cap / Prompt Parity / LOD1 Share) -> 5 (Flat Quad Critics >= 8.0) -> 6 (L0->L3 Bottom-Up Polish).
 ---
 
-# BloodGame — 6-Stage Feature Loop (Loop v5.1)
+# BloodGame — 6-Stage Feature Loop (Loop v5.5)
 
 Run stages in exact order (`docs/RECURSIVE_AGENTS.md` §1 for archetype applicability, `D0->D3` fan-out, root lock, and `<= 25`-line handoffs). **Zero cheating:** never weaken budgets, skip gates, add `@ts-ignore`, or self-grade.
 
@@ -17,13 +17,13 @@ Read [bloodgame-art-asset](../bloodgame-art-asset/SKILL.md). Declare assets in `
 
 ## Stage 3 — Two-Phase Locked Build (`3A -> 3B`) & Unified Pre-Critic
 Read [bloodgame-lookdev](../bloodgame-lookdev/SKILL.md) and `docs/SHADER_COOKBOOK.md`. Roots stay locked until leaves return.
-1. **3A — Lock First:** `D1 Sim/P2P Lead` builds Blood slice (`sim.core`, `@budget(max_heap_allocs: 0)`), updates both sides of Tier 2 ABI (`BASE_TELEMETRY_FLOATS` + `wasm_exports.blood` smoke arrays), steps client transient particles in `world.apply_snapshot`, writes `*_tests.blood`. `D1 Atmosphere/Lighting/Grade Lead` locks `06-calibration.png`, `clay` AOV, `heroShadowBuried === false`, `CSM`, `localLights`, `Bloom 2.10`, `LUT3D`, and distinct cameras, then **freezes** lighting/exposure/LUT.
-2. **3B — Parallel Craft vs Frozen Baseline:** Spawn applicable `D1` leads (Materials/Env, Arch/Props w/ Blood-emitted lights & pools, Hero Subject, Water/VFX/HUD). `D0` wires 1-line root hooks, runs `npm --prefix web run map`, `verify-resources`, `test-verify-resources`, `typecheck`, `build`, and `lookdev` (`lowTwoCar`, `mediumTwoCar`, 8-corner `assertBoxInFrame`).
-3. **Unified LookDev Pre-Critic** *(when visual/HUD changes)*: `D0` spawns 1 flat `research` Pre-Critic ([RECURSIVE_AGENTS.md](../../../docs/RECURSIVE_AGENTS.md) §6.4). Require **`>= 8.0/10` + hard-passing `metrics.json`** (`heroShadowBuried: false`, `roughnessAov.stdDev >= 0.12`, `zoneHistogram`, `cameraDistinctness`, `calibration`) with zero structural defects.
-4. **Scenario & 2-Phase P2P Lead:** Build `web/tests/scenarios/<NN>-<slug>.mjs` (`01..03.png`, 6-frame `04-filmstrip.png` w/ `48px` footer, `assertDeltaGreater`, `assertBoxInFrame`, audio telemetry, `0` errors) and verify 2-phase `verify-p2p.mjs` (`zeroAccidentalDriftBreaks` + live sync + audio parity + particle decay).
+1. **3A — Lock First:** `D1 Sim/P2P Lead` builds Blood slice (`sim.core`, `@budget(max_heap_allocs: 0)`), updates both sides of Tier 2 ABI (`BASE_TELEMETRY_FLOATS` + `wasm_exports.blood` smoke arrays), steps client transient particles in `world.apply_snapshot`, writes `*_tests.blood`, and updates the automated Boulevard↔Feature spatial clearance test (`sim/game/world/spatial_tests.blood`). `D1 Atmosphere/Lighting/Grade Lead` locks `06-calibration.png`, `clay` AOV, `heroShadowBuried === false`, `CSM`, `localLights` (staying within the multi-slice cap: `medium <= 6`, `high <= 10`), `Bloom 2.10`, `LUT3D`, and distinct cameras, then **freezes** lighting/exposure/LUT.
+2. **3B — Parallel Craft vs Frozen Baseline:** Spawn applicable `D1` leads (Materials/Env, Arch/Props w/ Blood-emitted lights & pools, Hero Subject, Water/VFX/HUD). **Mandatory `LOD1` budget-reclamation:** whenever `lowTwoCar` tris exceed **`85%`** of `presets.low.maxTriangles` (`255k / 300k`), export and bind `*_lod1.glb` variants (`export_lod1_glb`, preserving required mesh names) on `low` tier. `D0` wires 1-line root hooks, runs `npm --prefix web run map`, `verify:arch`, `verify-resources`, `test-verify-resources`, `typecheck`, `build`, and `lookdev` (`lowTwoCar`, `mediumTwoCar`, 8-corner `assertBoxInFrame`).
+3. **Scenario & 2-Phase P2P Lead (BEFORE Pre-Critic):** Build `web/tests/scenarios/<NN>-<slug>.mjs` (`01..03.png`, 6-frame `04-filmstrip.png` w/ `48px` footer, `assertDeltaGreater`, `assertBoxInFrame`, audio telemetry, `0` errors), verify 2-phase `verify-p2p.mjs` (`zeroAccidentalDriftBreaks` + live sync + audio parity + particle decay), and **`read_file` every captured scenario PNG** (check zero foreground head/body occlusion, zero clipped hero signage, zero unrelated prompts during closeup shots).
+4. **Full-Evidence Unified LookDev Pre-Critic** *(when visual/HUD changes)*: `D0` spawns 1 flat `research` Pre-Critic ([RECURSIVE_AGENTS.md](../../../docs/RECURSIVE_AGENTS.md) §6.4) inspecting BOTH `lookdev/` PNGs + `metrics.json` AND `00-core-sandbox/04-filmstrip.png` + `<NN>-<slug>/*.png`. Require **`>= 8.0/10` + hard-passing `metrics.json`** (`heroShadowBuried: false`, `roughnessAov.stdDev >= 0.12`, `zoneHistogram`, `cameraDistinctness`, `calibration`) with zero structural defects before Stage 4.
 
 ## Stage 4 — Technical Gate (14 Steps)
-Run `pwsh -File verify.ps1` from repo root — must exit `0` across all 14 steps.
+Run `pwsh -File verify.ps1` from repo root — must exit `0` across all 14 steps (including automated multi-slice `createLocalLightManager` cap enforcement `medium <= 6`, `high <= 10`, Loop v5.5 `checkPromptParity` and `checkLod1TextureShare` gates in `web/tests/verify-architecture.mjs`, and `sim/game/world/spatial_tests.blood` clearance assertions).
 
 ## Stage 5 — Flat Fresh-Context Quad Critics
 Set spec status to `In Critic Review`. Spawn **4 parallel flat `research` Critics** per [CRITIC_RUBRIC.md](../../../docs/CRITIC_RUBRIC.md) §5 (Visual Director; Gameplay/P2P/Perf; Living World; Architecture/Reuse text-only). ALL 4 must return `PASS`, `averageScore >= 8.0`, min dim `>= 7`, `criticalDefects: []`.

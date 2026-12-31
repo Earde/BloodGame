@@ -39,12 +39,14 @@ export default {
     // Restore default baseline tier for captures.
     await page.evaluate((tier) => window.__GAME_DEBUG__.setQuality(tier), budget.tier)
 
-    // 1. Hero 3/4 angle at Golden Hour after driving forward 20 ticks.
+    // 1. Hero 3/4 angle at Golden Hour after boarding Ferrari and driving forward 20 ticks.
     const heroTelemetry = await page.evaluate(() => {
       const dbg = window.__GAME_DEBUG__
       dbg.setPaused(true)
       dbg.reset(42)
       dbg.setTimeOfDay(17.6)
+      dbg.stepTicks(16, 2, 16)
+      dbg.stepTicks(0, 2, 16)
       const t = dbg.stepTicks(1, 20, 16)
       const yaw = t.vehicle.yaw
       const fwdX = -Math.sin(yaw)
@@ -94,6 +96,8 @@ export default {
       const dbg = window.__GAME_DEBUG__
       dbg.reset(42)
       dbg.setTimeOfDay(13.0)
+      dbg.stepTicks(16, 2, 16)
+      dbg.stepTicks(0, 2, 16)
       return dbg.useChaseCamera()
     })
     filmstripFrames.push({
@@ -147,7 +151,9 @@ export default {
 
     const f6 = await page.evaluate(() => {
       const dbg = window.__GAME_DEBUG__
-      return dbg.reset(42)
+      const t = dbg.reset(42)
+      dbg.setCamera([t.vehicle.x - 1.2, 2.35, t.vehicle.z + 8.6], [t.vehicle.x + 1.4, 0.9, t.vehicle.z - 0.5], 60)
+      return t
     })
     filmstripFrames.push({
       buffer: await page.screenshot(),

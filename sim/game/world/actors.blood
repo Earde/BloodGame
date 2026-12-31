@@ -1,0 +1,394 @@
+namespace sim.world
+
+pub fn resolve_char_car_idx(ch: sim.slices.character.Character, fallback: u64) -> u64 {
+    if ch.mode == sim.slices.character.MODE_IN_VEHICLE && ch.vehicle_id.to_u64() < sim.core.MAX_PLAYERS {
+        ch.vehicle_id.to_u64()
+    } else {
+        fallback
+    }
+}
+
+pub fn find_nearest_unoccupied_car(w: World, ch: sim.slices.character.Character, actor_idx: u64) -> (bool, u32, f32) {
+    let best_d = sim.slices.character.ENTER_CAR_DIST + 0.01f32
+    let found = false
+    let best_id: u32 = sim.slices.character.NO_VEHICLE
+    for j in 0u64..sim.core.MAX_PLAYERS {
+        let car = w.players[j]
+        if !car.active { continue }
+        let occ = false
+        for k in 0u64..sim.core.MAX_PLAYERS {
+            let ck = w.characters[k]
+            if k != actor_idx && ck.active && ck.mode == sim.slices.character.MODE_IN_VEHICLE && ck.vehicle_id == j.to_u32() {
+                occ = true
+            }
+        }
+        if occ { continue }
+        let dx = ch.x - car.x
+        let dz = ch.z - car.z
+        let d = std.f32.sqrt(dx * dx + dz * dz)
+        let tie_own = found && j == actor_idx && d <= best_d + 0.05f32
+        if (d < best_d && d <= sim.slices.character.ENTER_CAR_DIST) || tie_own {
+            best_d = d; best_id = j.to_u32(); found = true
+        }
+    }
+    (found, best_id, best_d)
+}
+
+pub fn spawn_billboard_shatter_burst(mut w: World, sx: f32, sz: f32) {
+    let fx = sx + 0.35f32
+    sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, fx, 4.6f32, sz - 2.4f32, 6u64)
+    sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, fx, 6.2f32, sz - 0.8f32, 6u64)
+    sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, fx, 4.8f32, sz + 0.8f32, 6u64)
+    sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, fx, 6.4f32, sz + 2.4f32, 6u64)
+}
+
+priv fn apply_weapon_hit_all(mut w: World, ox: f32, oz: f32, yaw: f32, range: f32, damage: f32) {
+    let hit_lock = sim.slices.interactions.apply_weapon_hit(mut w.lockup, mut w.rng, ox, oz, yaw, range, damage)
+    if hit_lock { return }
+    let (fhit, fx, fy, fz) = sim.slices.fuel.apply_fuel_weapon_hit(mut w.fuel, ox, oz, yaw, range, damage)
+    if fhit {
+        sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, fx, fy, fz, 10u64)
+        return
+    }
+    let (bhit, bx, by, bz, is_hyd) = sim.slices.boulevard.apply_boulevard_weapon_hit(mut w.boulevard, mut w.rng, ox, oz, yaw, range, damage)
+    if bhit {
+        if !is_hyd { sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, bx, by, bz, 8u64) }
+        return
+    }
+    let (thit, tx, ty, tz, tbroke) = sim.slices.traffic.apply_traffic_weapon_hit(mut w.traffic, ox, oz, yaw, range, damage)
+    if thit {
+        sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, tx, ty, tz, 10u64)
+        if tbroke {
+            if w.fuel.wanted_level < 1u32 { w.fuel.wanted_level = 1u32 }
+            w.fuel.heat_timer = 25.0f32
+            w.fuel.sfx_alarm_seq += 1u32
+        }
+        return
+    }
+    let (shit, sx, _, sz) = sim.slices.skyline.apply_skyline_weapon_hit(mut w.skyline, ox, oz, yaw, range, damage)
+    if shit {
+        spawn_billboard_shatter_burst(mut w, sx, sz)
+    }
+}
+
+priv fn apply_weapon_action(mut w: World, mut ch: sim.slices.character.Character, inv: sim.slices.interactions.PlayerInventory, wres: sim.slices.interactions.WeaponActionResult) {
+    if wres.reloaded { w.lockup.sfx_reload_seq += 1u32 }
+    if wres.fired_pistol {
+        w.lockup.sfx_shot_pistol_seq += 1u32
+        ch.aim_timer = 0.28f32
+        ch.anim_state = sim.slices.character.ANIM_AIM
+        if w.impact_shake < 0.14f32 { w.impact_shake = 0.14f32 }
+        apply_weapon_hit_all(mut w, ch.x, ch.z, ch.yaw, wres.range, wres.damage)
+    } else if wres.fired_rifle {
+        w.lockup.sfx_shot_rifle_seq += 1u32
+        ch.aim_timer = 0.36f32
+        ch.anim_state = sim.slices.character.ANIM_AIM
+        if w.impact_shake < 0.28f32 { w.impact_shake = 0.28f32 }
+        apply_weapon_hit_all(mut w, ch.x, ch.z, ch.yaw, wres.range, wres.damage)
+    } else if wres.melee_swing {
+        w.lockup.sfx_melee_seq += 1u32
+        ch.aim_timer = 0.26f32
+        ch.anim_state = sim.slices.character.ANIM_AIM
+        apply_weapon_hit_all(mut w, ch.x, ch.z, ch.yaw, wres.range, wres.damage)
+    }
+    ch.equipped_slot = inv.equipped
+    ch.muzzle_flash = inv.muzzle_timer > 0.0f32
+}
+
+pub fn apply_fuel_blast_knockback(mut w: World) {
+    if w.impact_shake < 0.85f32 { w.impact_shake = 0.85f32 }
+    let bx = w.fuel.last_blast_x
+    let bz = w.fuel.last_blast_z
+    let r = sim.slices.fuel.PUMP_BLAST_RADIUS
+    for i in 0u64..sim.core.MAX_PLAYERS {
+        let ch = w.characters[i]
+        if ch.active && ch.mode == sim.slices.character.MODE_ON_FOOT {
+            let dx = ch.x - bx; let dz = ch.z - bz
+            let d = std.f32.sqrt(dx * dx + dz * dz)
+            if d < r {
+                let inv = if d > 0.05f32 { 1.0f32 / d } else { 1.0f32 }
+                let push = (1.0f32 - d / r) * 2.2f32
+                ch.x += dx * inv * push; ch.z += dz * inv * push
+                let (rx, rz, _, _) = sim.slices.fuel.resolve_fuel_collisions(mut w.fuel, ch.x, ch.z, 0.0f32, sim.slices.character.CHAR_RADIUS, false)
+                ch.x = rx; ch.z = rz
+                if ch.grounded { ch.vy = 3.8f32 * (1.0f32 - d / r); ch.grounded = false }
+                w.characters[i] = ch
+            }
+        }
+        let car = w.players[i]
+        if car.active {
+            let dx = car.x - bx; let dz = car.z - bz
+            let d = std.f32.sqrt(dx * dx + dz * dz)
+            if d < r {
+                let inv = if d > 0.05f32 { 1.0f32 / d } else { 1.0f32 }
+                let push = (1.0f32 - d / r) * 1.4f32
+                car.x += dx * inv * push; car.z += dz * inv * push
+                let (rx, rz, _, _) = sim.slices.fuel.resolve_fuel_collisions(mut w.fuel, car.x, car.z, 0.0f32, sim.slices.character.VEHICLE_COLLIDE_RADIUS, false)
+                car.x = rx; car.z = rz
+                w.players[i] = car
+            }
+        }
+    }
+}
+
+pub fn resolve_on_foot_prompt(w: World, ch: sim.slices.character.Character, actor_idx: u64) -> (u32, u32, f32) {
+    let (near_car, best_vid, car_d) = find_nearest_unoccupied_car(w, ch, actor_idx)
+    let (prop_kind, prop_d_sq) = sim.slices.interactions.nearest_prompt(w.lockup, ch.x, ch.z)
+    let (fuel_kind, fuel_d_sq) = sim.slices.fuel.nearest_fuel_prompt(
+        w.fuel, ch.x, ch.z,
+        sim.slices.interactions.PROMPT_FUEL_PUMP,
+        sim.slices.interactions.PROMPT_FUEL_DOOR,
+        sim.slices.interactions.PROMPT_CASH_REGISTER,
+        sim.slices.interactions.PROMPT_FUEL_BREAKER,
+    )
+    let (sky_kind, sky_d_sq) = sim.slices.skyline.nearest_skyline_prompt(w.skyline, ch.x, ch.z)
+    let (hij_kind, hij_idx, hij_d_sq) = sim.slices.traffic.nearest_hijack_prompt(w.traffic, ch.x, ch.z)
+    let chosen = sim.slices.interactions.PROMPT_NONE
+    let best_d_sq = 1.0e9f32
+    let out_vid = best_vid
+    if near_car { chosen = sim.slices.interactions.PROMPT_CAR; best_d_sq = car_d * car_d }
+    if prop_kind != sim.slices.interactions.PROMPT_NONE && prop_d_sq < best_d_sq {
+        chosen = prop_kind; best_d_sq = prop_d_sq
+    }
+    if fuel_kind != sim.slices.interactions.PROMPT_NONE && fuel_d_sq < best_d_sq {
+        chosen = fuel_kind; best_d_sq = fuel_d_sq
+    }
+    if sky_kind != sim.slices.interactions.PROMPT_NONE && sky_d_sq < best_d_sq {
+        chosen = sky_kind; best_d_sq = sky_d_sq
+    }
+    if hij_kind != sim.slices.interactions.PROMPT_NONE && hij_d_sq < best_d_sq {
+        chosen = hij_kind
+        out_vid = sim.core.MAX_PLAYERS.to_u32() + hij_idx.to_u32()
+    }
+    (chosen, out_vid, car_d)
+}
+
+priv fn dispatch_prompt_action(
+    mut w: World, mut ch: sim.slices.character.Character, mut inv: sim.slices.interactions.PlayerInventory,
+    actor_id: u32, chosen: u32, best_vid: u32, night: f32,
+) {
+    if chosen == sim.slices.interactions.PROMPT_CAR {
+        sim.slices.character.enter_vehicle(mut ch, best_vid)
+        w.sfx_door_seq += 1u32; w.sfx_door_enter_seq += 1u32
+    } else if chosen == sim.slices.interactions.PROMPT_DOOR_OPEN || chosen == sim.slices.interactions.PROMPT_DOOR_CLOSE {
+        let _ = sim.slices.interactions.toggle_unlocked_door(mut w.lockup)
+    } else if chosen == sim.slices.interactions.PROMPT_CRATE {
+        if sim.slices.interactions.try_loot_crate(mut w.lockup) {
+            sim.slices.interactions.grant_rifle_and_refill(mut inv)
+        }
+    } else if chosen == sim.slices.interactions.PROMPT_LIGHT_SWITCH {
+        sim.slices.interactions.toggle_light_switch(mut w.lockup, night)
+    } else if chosen == sim.slices.interactions.PROMPT_FUEL_PUMP {
+        if sim.slices.fuel.trigger_refuel(mut w.fuel) {
+            ch.stamina = 1.0f32
+        }
+    } else if chosen == sim.slices.interactions.PROMPT_FUEL_DOOR {
+        sim.slices.fuel.toggle_store_door(mut w.fuel)
+    } else if chosen == sim.slices.interactions.PROMPT_CASH_REGISTER {
+        let _ = sim.slices.fuel.try_rob_register(mut w.fuel)
+    } else if chosen == sim.slices.interactions.PROMPT_FUEL_BREAKER {
+        sim.slices.fuel.toggle_store_lights(mut w.fuel, night)
+    } else if chosen == sim.slices.skyline.PROMPT_ATM {
+        if sim.slices.skyline.try_hack_atm(mut w.skyline) {
+            w.fuel.cash_total += sim.slices.skyline.ATM_REWARD_CASH
+            if w.fuel.wanted_level < 1u32 { w.fuel.wanted_level = 1u32 }
+            w.fuel.heat_timer = sim.slices.skyline.ATM_COOLDOWN_S
+            w.fuel.sfx_alarm_seq += 1u32
+        }
+    } else if chosen == sim.slices.traffic.PROMPT_HIJACK_CAR && is_traffic_vehicle(best_vid) {
+        let ti = traffic_idx_of(best_vid)
+        let already_paid = w.traffic.cars[ti].hijack_paid
+        let (ok, wanted_min) = sim.slices.traffic.hijack_traffic_car(mut w.traffic, ti, actor_id)
+        if ok {
+            if !already_paid { w.fuel.cash_total += sim.slices.traffic.HIJACK_REWARD_CASH }
+            if w.fuel.wanted_level < wanted_min { w.fuel.wanted_level = wanted_min }
+            w.fuel.heat_timer = 25.0f32
+            w.fuel.sfx_alarm_seq += 1u32
+            sim.slices.character.enter_vehicle(mut ch, best_vid)
+            w.sfx_door_seq += 1u32; w.sfx_door_enter_seq += 1u32
+        }
+    }
+}
+
+priv fn handle_on_foot_prompt(
+    mut w: World,
+    mut ch: sim.slices.character.Character,
+    mut inv: sim.slices.interactions.PlayerInventory,
+    actor_idx: u64,
+    res: sim.slices.character.CharStepResult,
+    is_local: bool,
+    night: f32,
+    dt: f32,
+) -> bool {
+    let (chosen, best_vid, _) = resolve_on_foot_prompt(w, ch, actor_idx)
+    ch.near_vehicle = chosen == sim.slices.interactions.PROMPT_CAR
+    if is_local { w.prompt_kind = chosen }
+
+    if chosen == sim.slices.interactions.PROMPT_DOOR_CRACK && res.interact_held {
+        ch.interacting = true
+        ch.anim_state = sim.slices.character.ANIM_INTERACT
+        let crack_rate: f32 = if inv.equipped == sim.slices.interactions.WEAPON_CROWBAR { sim.slices.interactions.CRACK_RATE_CROWBAR } else { sim.slices.interactions.CRACK_RATE_BARE }
+        let _ = sim.slices.interactions.step_door_crack(mut w.lockup, mut w.rng, true, crack_rate, dt)
+        return true
+    }
+    if res.interact_pressed {
+        dispatch_prompt_action(mut w, mut ch, mut inv, actor_idx.to_u32(), chosen, best_vid, night)
+    }
+    false
+}
+
+pub fn apply_vehicle_boulevard_collisions(
+    mut w: World,
+    mut car: sim.slices.vehicle.Player,
+    prev_speed: f32,
+    spark_count: u64,
+) {
+    let (fx, fz, f_bumped, f_kind) = sim.slices.fuel.resolve_fuel_collisions(
+        mut w.fuel, car.x, car.z, car.speed, sim.slices.character.VEHICLE_COLLIDE_RADIUS, true,
+    )
+    car.x = fx; car.z = fz
+    if f_bumped {
+        if f_kind == sim.slices.fuel.FUEL_HIT_PUMP {
+            sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, car.x, 1.0f32, car.z, spark_count)
+        }
+        car.speed *= 0.45f32
+        if sim.core.abs_f32(prev_speed) > 4.0f32 {
+            w.sfx_wall_bump_seq += 1u32
+            if w.impact_shake < 0.35f32 { w.impact_shake = 0.35f32 }
+        }
+    }
+    let (bx, bz, b_bumped, b_kind, _) = sim.slices.boulevard.step_boulevard_collisions(
+        mut w.boulevard, mut w.rng, car.x, car.z, car.speed, sim.slices.character.VEHICLE_COLLIDE_RADIUS, true,
+    )
+    let (sx, sz, s_bumped) = sim.slices.skyline.resolve_skyline_collisions(bx, bz, sim.slices.character.VEHICLE_COLLIDE_RADIUS)
+    car.x = sx; car.z = sz
+    let pav_y = sim.slices.boulevard.pavilion_floor_height(car.x, car.z)
+    let fuel_y = sim.slices.fuel.fuel_island_floor_height(car.x, car.z)
+    car.y = if fuel_y > pav_y { fuel_y } else { pav_y }
+    if b_bumped || s_bumped {
+        if b_kind == sim.slices.boulevard.HIT_LAMP || b_kind == sim.slices.boulevard.HIT_HYDRANT || b_kind == sim.slices.boulevard.HIT_FURNITURE {
+            sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, car.x, 1.1f32, car.z, spark_count)
+        } else if b_kind == sim.slices.boulevard.HIT_PALM {
+            sim.slices.vehicle.spawn_foot_dust(mut w.trails, mut w.rng, car.x, car.z)
+        }
+        car.speed *= 0.65f32
+        if sim.core.abs_f32(prev_speed) > 4.0f32 {
+            w.sfx_wall_bump_seq += 1u32
+            if w.impact_shake < 0.32f32 { w.impact_shake = 0.32f32 }
+        }
+    }
+}
+
+priv fn step_actor_in_vehicle(
+    mut w: World,
+    i: u64,
+    dt: f32,
+    even_smoke_gate: bool,
+    is_local: bool,
+    raw_in: u32,
+    mut stepped_cars: u32,
+) -> u32 {
+    let ch = w.characters[i]
+    let inv = w.inventories[i]
+    let vid = resolve_char_car_idx(ch, i)
+    stepped_cars |= (1u32 << vid.to_u32())
+    let reload_edge = (raw_in & sim.core.INPUT_RELOAD) != 0u32 && !inv.prev_reload
+    let _ = sim.slices.interactions.step_inventory(mut inv, raw_in, false, dt)
+    w.inventories[i] = inv
+    let car = w.players[vid]
+    car.input_bits = raw_in
+    let near_pump = sim.slices.fuel.can_refuel_vehicle(w.fuel, car.x, car.z) && w.fuel.refuel_cd <= 0.0f32
+    if reload_edge && near_pump && sim.slices.fuel.trigger_refuel(mut w.fuel) {
+        let boost = if sim.core.abs_f32(car.speed) < 1.0f32 { 4.0f32 } else { 8.0f32 }
+        car.speed = sim.core.clamp_f32(car.speed + boost, -sim.slices.vehicle.MAX_ABS_REVERSE, sim.slices.vehicle.MAX_ABS_SPEED)
+    }
+    let prev_speed = car.speed
+    let ev = sim.slices.vehicle.step_player(mut car, dt)
+    let (nx, nz) = sim.slices.interactions.resolve_lockup_collision(w.lockup, car.x, car.z, sim.slices.character.VEHICLE_COLLIDE_RADIUS)
+    if sim.core.abs_f32(nx - car.x) > 0.001f32 || sim.core.abs_f32(nz - car.z) > 0.001f32 {
+        car.x = nx; car.z = nz; car.speed *= 0.25f32
+        if sim.core.abs_f32(prev_speed) > 4.0f32 {
+            w.sfx_wall_bump_seq += 1u32
+            if w.impact_shake < 0.35f32 { w.impact_shake = 0.35f32 }
+        }
+    }
+    apply_vehicle_boulevard_collisions(mut w, mut car, prev_speed, 8u64)
+    w.players[vid] = car
+    if ev.wall_bumped && sim.core.abs_f32(prev_speed) > 4.0f32 {
+        w.sfx_wall_bump_seq += 1u32
+        let shake = sim.core.clamp_f32(sim.core.abs_f32(prev_speed) / sim.slices.vehicle.MAX_ABS_SPEED, 0.18f32, 0.65f32)
+        if w.impact_shake < shake { w.impact_shake = shake }
+    }
+    sim.slices.vehicle.emit_player_trails(mut w.trails, mut w.rng, car, even_smoke_gate)
+    if ev.drifting && is_local { w.sfx_tire_slip_frames += 1u32 }
+    if is_local {
+        w.prompt_kind = if near_pump { sim.slices.interactions.PROMPT_FUEL_PUMP } else { sim.slices.interactions.PROMPT_NONE }
+    }
+    let exit_req = sim.slices.character.sync_character_in_vehicle(mut ch, raw_in, car.x, car.y, car.z, car.yaw, car.speed, dt)
+    if exit_req {
+        sim.slices.character.exit_vehicle(mut ch, car.x, car.z, car.yaw)
+        car.input_bits = 0u32; w.players[vid] = car
+        w.sfx_door_seq += 1u32; w.sfx_door_exit_seq += 1u32
+    } else {
+        ch.near_vehicle = false
+    }
+    ch.equipped_slot = w.inventories[i].equipped
+    w.characters[i] = ch
+    stepped_cars
+}
+
+pub fn step_one_actor(mut w: World, i: u64, dt: f32, actor_flags: u32, night: f32, mut stepped_cars: u32) -> (u32, bool) {
+    let even_smoke_gate = (actor_flags & 1u32) != 0u32
+    let is_local = (actor_flags & 2u32) != 0u32
+    let p = w.players[i]
+    if !p.active { return (stepped_cars, false) }
+    let raw_in = p.input_bits
+    let ch = w.characters[i]
+    if ch.mode == sim.slices.character.MODE_IN_VEHICLE {
+        if is_traffic_vehicle(ch.vehicle_id) {
+            step_actor_in_traffic(mut w, i, dt, actor_flags, raw_in)
+            return (stepped_cars, false)
+        }
+        let sc = step_actor_in_vehicle(mut w, i, dt, even_smoke_gate, is_local, raw_in, mut stepped_cars)
+        return (sc, false)
+    }
+    let inv = w.inventories[i]
+
+    let wres = sim.slices.interactions.step_inventory(mut inv, raw_in, true, dt)
+    ch.equipped_slot = inv.equipped
+    let res = sim.slices.character.step_character_on_foot(mut ch, raw_in, dt)
+    if res.footstep { w.sfx_footstep_seq += 1u32 }
+    if res.jumped { w.sfx_jump_seq += 1u32 }
+    if res.landed { w.sfx_land_seq += 1u32; sim.slices.vehicle.spawn_foot_dust(mut w.trails, mut w.rng, ch.x, ch.z) }
+    if res.sprinting && even_smoke_gate && (w.tick % 6u64) == 0u64 { sim.slices.vehicle.spawn_foot_dust(mut w.trails, mut w.rng, ch.x, ch.z) }
+
+    apply_weapon_action(mut w, mut ch, inv, wres)
+    let cracking = handle_on_foot_prompt(mut w, mut ch, mut inv, i, res, is_local, night, dt)
+    if ch.mode == sim.slices.character.MODE_ON_FOOT {
+        let (lx, lz) = sim.slices.interactions.resolve_lockup_collision(w.lockup, ch.x, ch.z, sim.slices.character.CHAR_RADIUS)
+        let (fx, fz, _, _) = sim.slices.fuel.resolve_fuel_collisions(mut w.fuel, lx, lz, ch.speed, sim.slices.character.CHAR_RADIUS, false)
+        let (bx, bz, _, _, geyser_push) = sim.slices.boulevard.step_boulevard_collisions(
+            mut w.boulevard, mut w.rng, fx, fz, ch.speed, sim.slices.character.CHAR_RADIUS, false,
+        )
+        let (sx, sz, _) = sim.slices.skyline.resolve_skyline_collisions(bx, bz, sim.slices.character.CHAR_RADIUS)
+        ch.x = sx; ch.z = sz
+        let pav_y = sim.slices.boulevard.pavilion_floor_height(ch.x, ch.z)
+        let fuel_y = sim.slices.fuel.fuel_island_floor_height(ch.x, ch.z)
+        let floor_y = if fuel_y > pav_y { fuel_y } else { pav_y }
+        if ch.grounded {
+            ch.y = floor_y
+        } else if ch.y < floor_y {
+            ch.y = floor_y; ch.vy = 0.0f32; ch.grounded = true
+        }
+        if geyser_push > 0.0f32 && ch.grounded {
+            ch.vy = geyser_push; ch.grounded = false
+        }
+        for j in 0u64..sim.core.MAX_PLAYERS {
+            let car = w.players[j]
+            if car.active { let _ = sim.slices.character.resolve_char_vs_vehicle(mut ch, car.x, car.z) }
+        }
+    }
+    w.inventories[i] = inv
+    w.characters[i] = ch
+    (stepped_cars, cracking)
+}

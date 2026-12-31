@@ -132,13 +132,6 @@ function buildNoiseAtlas(size = 256): THREE.DataTexture {
 
 function buildSmokePuff(size = 256): THREE.DataTexture {
   const data = new Uint8Array(size * size * 4)
-  const lobes: Array<{ cx: number; cy: number; rx: number; ry: number; w: number }> = [
-    { cx: 0.50, cy: 0.52, rx: 0.27, ry: 0.24, w: 0.92 },
-    { cx: 0.35, cy: 0.48, rx: 0.21, ry: 0.19, w: 0.68 },
-    { cx: 0.66, cy: 0.46, rx: 0.22, ry: 0.20, w: 0.72 },
-    { cx: 0.44, cy: 0.34, rx: 0.20, ry: 0.18, w: 0.60 },
-    { cx: 0.58, cy: 0.65, rx: 0.20, ry: 0.18, w: 0.58 },
-  ]
 
   let ptr = 0
   for (let y = 0; y < size; y++) {
@@ -146,21 +139,25 @@ function buildSmokePuff(size = 256): THREE.DataTexture {
     for (let x = 0; x < size; x++) {
       const u = x / (size - 1)
 
-      let lobeField = 0
-      for (const l of lobes) {
-        const dx = (u - l.cx) / l.rx
-        const dy = (v - l.cy) / l.ry
-        lobeField += l.w * Math.exp(-(dx * dx + dy * dy) * 1.65)
-      }
-      lobeField = clamp01(lobeField * 0.78)
+      const warpX = (fbmPeriodic(u, v, 3, 3, 3, 101) - 0.5) * 0.24
+      const warpY = (fbmPeriodic(u, v, 3, 3, 3, 113) - 0.5) * 0.20
+      const wu = u + warpX
+      const wv = v + warpY
 
-      const coarse = fbmPeriodic(u, v, 4, 4, 4, 131)
-      const erosion = fbmPeriodic(u, v, 10, 10, 4, 167)
+      const edx = (u - 0.5) * 0.96
+      const edy = (v - 0.5) * 1.08
+      const edgeDist = Math.hypot(edx, edy)
+      const borderFade = Math.max(0, 1 - smoothstep(0.08, 0.48, edgeDist))
+      const coreMask = borderFade * borderFade
 
-      const edgeDist = Math.hypot(u - 0.5, v - 0.5)
-      const borderFade = 1 - smoothstep(0.32, 0.485, edgeDist)
-      const silhouette = clamp01(smoothstep(0.16, 0.86, lobeField * (0.68 + 0.56 * coarse)) * borderFade)
-      const billowShade = clamp01(0.32 + 0.42 * v + 0.30 * coarse - 0.14 * (1 - lobeField))
+      const coarse = fbmPeriodic(wu, wv, 4, 4, 5, 131)
+      const erosion = fbmPeriodic(u + warpY * 0.65, v - warpX * 0.65, 8, 8, 4, 167)
+      const tendrils = fbmPeriodic(wu * 1.35, wv * 0.95, 6, 6, 4, 199)
+
+      const wispMix = 0.55 * coarse + 0.45 * tendrils
+      const coreBoost = 0.58 + 0.42 * borderFade
+      const silhouette = clamp01(coreMask * (coreBoost + (wispMix - 0.5) * (1 - borderFade) * 0.72))
+      const billowShade = clamp01(0.42 + 0.28 * v + 0.22 * borderFade + 0.14 * (coarse - 0.5))
 
       data[ptr++] = Math.round(billowShade * 255)
       data[ptr++] = Math.round(clamp01(coarse) * 255)

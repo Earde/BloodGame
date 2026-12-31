@@ -2,7 +2,6 @@ import * as THREE from 'three'
 import { FLAG_EMISSIVE } from '../../engine/abi'
 import { applyAtmosphericHeightFog, createAtmosphereFog, updateAtmosphereFog } from '../../engine/atmosphere'
 import { loadPbrSet } from '../../engine/materials'
-import { createLocalLightManager } from '../../engine/local-lights'
 import { composeInstanceMatrix, createMeshPool, flushMeshPools } from '../../engine/pool'
 import type { QualityTier } from '../../engine/renderer-core'
 import { createSkySystem } from '../../engine/sky'
@@ -10,6 +9,7 @@ import type { AtmosphereState, InstanceHandler, RenderSlice, SliceContext } from
 import { applyWetAsphaltPatch } from '../../engine/surface-patches'
 import { createStylizedWater } from '../../engine/water'
 import { MESH_BOX, MESH_ROAD } from '../world-abi'
+import { createCoastalBackdrop } from './backdrop'
 
 const CAP_BOX = 64
 const CAP_ROAD = 4
@@ -65,25 +65,25 @@ export async function createEnvironmentSlice(
       './assets/env/qwantani_sunset_puresky_1k.hdr',
       1200,
     ),
-    loadPbrSet(texLoader, './assets/textures/asphalt_02', 'asphalt_02', 42, 74, maxAniso),
+    loadPbrSet(texLoader, './assets/textures/asphalt_02', 'asphalt_02', 14, 52, maxAniso),
   ])
 
   const roadMat = new THREE.MeshStandardMaterial({
-    color: '#a8acb4',
+    color: '#cfd5df',
     map: asphaltTex.map,
     normalMap: asphaltTex.normalMap,
     normalScale: new THREE.Vector2(0.95, 0.95),
     roughnessMap: asphaltTex.armMap,
-    roughness: 0.94,
+    roughness: 1.0,
     metalness: 0.0,
-    envMapIntensity: 0.12,
+    envMapIntensity: 0.14,
   })
   setupMaterial(roadMat)
   applyWetAsphaltPatch(roadMat, {
-    puddleScale: 0.08,
-    wetness: 0.55,
-    dryRoughness: 0.86,
-    wetRoughness: 0.07,
+    puddleScale: 0.075,
+    wetness: 0.24,
+    dryRoughness: 0.90,
+    wetRoughness: 0.26,
   })
   applyAtmosphericHeightFog(roadMat, fogUniforms)
 
@@ -102,19 +102,18 @@ export async function createEnvironmentSlice(
   const roadPool = createMeshPool(unitBoxGeo, roadMat, CAP_ROAD, { receiveShadow: true, scene })
   const pools: THREE.InstancedMesh[] = [boxMattePool, boxEmissivePool, roadPool]
 
-  const localLights = createLocalLightManager(scene, 10)
   const water = createStylizedWater({
-    width: 680,
-    depth: 260,
+    width: 640,
+    depth: 760,
     segmentsX: 48,
-    segmentsZ: 24,
-    position: new THREE.Vector3(0, -0.35, -245),
-    shoreZ: -115,
-    shoreDirection: -1,
+    segmentsZ: 40,
+    position: new THREE.Vector3(360, -0.35, -40),
+    shoreMode: 'eastCoast',
+    shoreEastX: 52.0,
     fogDensity: 0.0042,
   })
   scene.add(water.mesh)
-  const focusPos = new THREE.Vector3(0, 1, 0)
+  const backdrop = createCoastalBackdrop(scene, fogUniforms, asphaltTex)
 
   const tmpPos = new THREE.Vector3()
   const tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ')
@@ -174,18 +173,18 @@ export async function createEnvironmentSlice(
   const cGroundDay = new THREE.Color('#5a5a60')
   const cGroundGold = new THREE.Color('#665256')
   const cGroundNight = new THREE.Color('#283244')
-  const cRoadDay = new THREE.Color('#a8acb4')
-  const cRoadNight = new THREE.Color('#8f98ab')
+  const cRoadDay = new THREE.Color('#cfd5df')
+  const cRoadNight = new THREE.Color('#94a2b8')
 
   let currentEnvMode: 'day' | 'golden' | 'night' | null = null
   let baseEnvIntensity = 0.86
 
   const applyQuality = (tier: QualityTier) => {
-    localLights.setMaxActive(tier === 'low' ? 2 : tier === 'medium' ? 6 : 10)
     baseEnvIntensity = tier === 'low' ? 0.80 : tier === 'medium' ? 0.86 : 0.90
     scene.environmentIntensity = currentEnvMode === 'night'
       ? Math.max(baseEnvIntensity, 0.92)
       : baseEnvIntensity
+    backdrop.applyQuality(tier)
   }
 
   const applyAtmosphere = (
@@ -225,15 +224,16 @@ export async function createEnvironmentSlice(
       fog.near = 60
       fog.far = 240
       sunColor.copy(cSunGold).lerp(cMoon, k)
-      sunIntensity = THREE.MathUtils.lerp(1.45, 0.80, k)
+      sunIntensity = THREE.MathUtils.lerp(1.65, 0.92, k)
       sunDir.copy(sky.sunDirs.golden).lerp(sky.sunDirs.moon, k).normalize()
       hemi.color.copy(cHemiGold).lerp(cHemiNight, k)
       hemi.groundColor.copy(cGroundGold).lerp(cGroundNight, k)
-      hemi.intensity = THREE.MathUtils.lerp(0.92, 0.82, k)
-      rimFill.intensity = THREE.MathUtils.lerp(0.75, 0.58, k)
-      scene.environmentIntensity = THREE.MathUtils.lerp(baseEnvIntensity, 0.92, k)
-      renderer.toneMappingExposure = 1.02
+      hemi.intensity = THREE.MathUtils.lerp(0.96, 1.08, k)
+      rimFill.intensity = THREE.MathUtils.lerp(0.85, 1.15, k)
+      scene.environmentIntensity = THREE.MathUtils.lerp(baseEnvIntensity, 0.98, k)
+      renderer.toneMappingExposure = 1.04
       roadMat.color.copy(cRoadDay).lerp(cRoadNight, k)
+      backdrop.setNightMix(k)
       sky.starOpacityUniform.value = k * 0.95
       updateAtmosphereFog(fogUniforms, {
         sunDir,
@@ -250,15 +250,16 @@ export async function createEnvironmentSlice(
       fog.near = 90
       fog.far = 290
       sunColor.copy(cSunGold)
-      sunIntensity = 2.45
+      sunIntensity = 2.75
       sunDir.copy(sky.sunDirs.golden)
       hemi.color.copy(cHemiGold)
       hemi.groundColor.copy(cGroundGold)
-      hemi.intensity = 0.92
-      rimFill.intensity = 0.75
+      hemi.intensity = 0.96
+      rimFill.intensity = 0.85
       scene.environmentIntensity = baseEnvIntensity
       renderer.toneMappingExposure = 0.96
       roadMat.color.copy(cRoadDay)
+      backdrop.setNightMix(0.0)
       sky.starOpacityUniform.value = 0.0
       updateAtmosphereFog(fogUniforms, {
         sunDir,
@@ -284,6 +285,7 @@ export async function createEnvironmentSlice(
       scene.environmentIntensity = baseEnvIntensity
       renderer.toneMappingExposure = 0.92
       roadMat.color.copy(cRoadDay)
+      backdrop.setNightMix(0.0)
       sky.starOpacityUniform.value = 0.0
       updateAtmosphereFog(fogUniforms, {
         sunDir,
@@ -299,13 +301,12 @@ export async function createEnvironmentSlice(
     host.updateSunDirection(sunDir, sunColor, sunIntensity)
     sky.stars.visible = sky.starOpacityUniform.value > 0.02
     water.update(timeOfDay * 12.0, sunDir, sunColor, fogUniforms.uHorizonFog.value, night > 0.25 ? Math.min(1, (night - 0.25) / 0.75) : 0.0)
-    localLights.update(focusPos, [])
 
     out.timeOfDay = timeOfDay
     out.headlightIntensity = headlightIntensity
     out.hlBoost = night > 0.01 ? 2.6 + night * 1.4 : 0.0
-    out.tlBaseBoost = 1.6
-    out.tlBrakeBoost = 3.4
+    out.tlBaseBoost = 2.45
+    out.tlBrakeBoost = 3.6
     return out
   }
 
@@ -314,6 +315,7 @@ export async function createEnvironmentSlice(
     asphaltTex.normalMap,
     asphaltTex.armMap,
     ...sky.trackedTextures,
+    ...backdrop.trackedTextures,
   ]
 
   return {
@@ -342,7 +344,7 @@ export async function createEnvironmentSlice(
       for (const p of pools) scene.remove(p)
       scene.remove(water.mesh)
       water.dispose()
-      localLights.dispose()
+      backdrop.dispose()
       scene.remove(hemi)
       scene.remove(rimFill)
       sky.dispose()

@@ -6,6 +6,7 @@ test "initial scene emits grounded car flat asphalt track and painted markers wi
     assert count >= 30u64
 
     let car_count: u64 = 0u64
+    let char_count: u64 = 0u64
     let road_count: u64 = 0u64
     let box_count: u64 = 0u64
     let i: u64 = 0u64
@@ -15,22 +16,31 @@ test "initial scene emits grounded car flat asphalt track and painted markers wi
         if kind == MESH_CAR {
             assert sim.core.abs_f32(w.instances[base + 2u64]) < 0.001f32
             car_count += 1u64
+        } else if kind == MESH_CHARACTER {
+            assert sim.core.abs_f32(w.instances[base + 2u64]) < 0.001f32
+            char_count += 1u64
         } else if kind == MESH_ROAD {
             road_count += 1u64
         } else if kind == MESH_BOX {
             box_count += 1u64
+        } else if kind == MESH_STASH_HOUSE || kind == MESH_SECURITY_DOOR || kind == MESH_STASH_CRATE || kind == MESH_WEAPON_PICKUP || kind == MESH_SPARK || kind == MESH_SIDEWALK || kind == MESH_STREETLAMP || kind == MESH_HYDRANT || kind == MESH_PALM || kind == MESH_SEAWALL || kind == MESH_WATER_SPRAY || kind == MESH_PAVILION || kind == MESH_BENCH || kind == MESH_BOLLARD || kind == MESH_FUEL_STORE || kind == MESH_FUEL_CANOPY || kind == MESH_FUEL_PUMP || kind == MESH_FUEL_DOOR || kind == MESH_FIREBALL || kind == MESH_DECO_HOTEL || kind == MESH_DECO_TOWER || kind == MESH_DECO_PLANTER || kind == MESH_NEON_BILLBOARD || kind == MESH_HOTEL_ATM || kind == MESH_VICE_CRUISER || kind == MESH_VCPD_CRUISER {
+            let _ = kind
         } else {
             assert false
         }
         i += 1u64
     }
     assert car_count == 1u64
+    assert char_count == 1u64
     assert road_count == 1u64
     assert box_count >= 28u64
 }
 
 test "driving forward steering left and braking update vehicle motion and braking flag" {
     let w = World.new(42u32)
+    step_tick(mut w, sim.core.INPUT_INTERACT, 0.016f32)
+    step_tick(mut w, 0u32, 0.016f32)
+    assert w.characters[0].mode == sim.slices.character.MODE_IN_VEHICLE
     let z0 = w.car_z
     let x0 = w.car_x
 
@@ -78,6 +88,7 @@ test "world clock updates night factor cleanly via set_time_of_day" {
 
 test "straight driving emits zero smoke while hard braking emits dual rear smoke and skid marks" {
     let w = World.new(42u32)
+    sim.slices.character.enter_vehicle(mut w.characters[0], 0u32)
     let p = w.players[0]
     p.speed = 20.0f32
     w.players[0] = p
@@ -112,6 +123,7 @@ test "straight driving emits zero smoke while hard braking emits dual rear smoke
 
 test "drifting turn emits dual smoke skid marks and increments tire_slip_frames" {
     let w = World.new(42u32)
+    sim.slices.character.enter_vehicle(mut w.characters[0], 0u32)
     let p = w.players[0]
     p.speed = 26.0f32
     w.players[0] = p
@@ -126,6 +138,7 @@ test "drifting turn emits dual smoke skid marks and increments tire_slip_frames"
 
 test "track boundary clamps vehicle position and emits wall_bump sfx and shake" {
     let w = World.new(42u32)
+    sim.slices.character.enter_vehicle(mut w.characters[0], 0u32)
     let p = w.players[0]
     p.x = sim.slices.vehicle.ROAD_HALF_DRIVE_X - 0.1f32
     p.yaw = -1.5707963f32
@@ -150,8 +163,8 @@ test "multiplayer snapshot round-trip converges players clock and sfx counters" 
         step_world(mut host, 0.016f32)
     }
 
-    let snap: [f32; 92] = [0.0f32; 92]
-    assert write_snapshot(host, mut snap) == 92u32
+    let snap: [f32; 456] = [0.0f32; 456]
+    assert write_snapshot(host, mut snap) == 456u32
 
     let client = World.new(42u32)
     assert set_local_player(mut client, 1u32)
@@ -172,8 +185,8 @@ test "apply_snapshot rejects NaN Inf stale and clamps out-of-range fields" {
     for _ in 0u64..15u64 {
         step_tick(mut host, sim.core.INPUT_THROTTLE, 0.016f32)
     }
-    let snap: [f32; 92] = [0.0f32; 92]
-    assert write_snapshot(host, mut snap) == 92u32
+    let snap: [f32; 456] = [0.0f32; 456]
+    assert write_snapshot(host, mut snap) == 456u32
 
     let s_nan_tick = snap
     s_nan_tick[1] = 0.0f32 / 0.0f32
@@ -219,8 +232,8 @@ test "reset increments reset_epoch and sfx_reset_seq and syncs cleanly over snap
     for _ in 0u64..12u64 {
         step_tick(mut host, sim.core.INPUT_THROTTLE, 0.016f32)
     }
-    let snap1: [f32; 92] = [0.0f32; 92]
-    assert write_snapshot(host, mut snap1) == 92u32
+    let snap1: [f32; 456] = [0.0f32; 456]
+    assert write_snapshot(host, mut snap1) == 456u32
     assert apply_snapshot(mut client, snap1) == 1u32
     assert client.tick == 12u64
 
@@ -229,8 +242,8 @@ test "reset increments reset_epoch and sfx_reset_seq and syncs cleanly over snap
     assert host.sfx_reset_seq == 1u32
     assert host.tick == 0u64
 
-    let snap_reset: [f32; 92] = [0.0f32; 92]
-    assert write_snapshot(host, mut snap_reset) == 92u32
+    let snap_reset: [f32; 456] = [0.0f32; 456]
+    assert write_snapshot(host, mut snap_reset) == 456u32
     assert apply_snapshot(mut client, snap_reset) == 1u32
     assert client.reset_epoch == 1u32
     assert client.sfx_reset_seq == 1u32
@@ -243,6 +256,7 @@ test "worst-case 8 players with saturated smoke and skid pools stay within MAX_I
         assert spawn_player(mut w, i.to_u32())
     }
     for i in 0u64..sim.core.MAX_PLAYERS {
+        sim.slices.character.enter_vehicle(mut w.characters[i], i.to_u32())
         let p = w.players[i]
         p.speed = 26.0f32
         w.players[i] = p
@@ -273,7 +287,7 @@ test "hot multiplayer tick and snapshot sync perform zero heap allocations" {
     assert set_player_input(mut host, 1u32, sim.core.INPUT_THROTTLE | sim.core.INPUT_RIGHT)
     assert set_local_player(mut client, 1u32)
 
-    let snap: [f32; 92] = [0.0f32; 92]
+    let snap: [f32; 456] = [0.0f32; 456]
     step_world(mut host, 0.016f32)
     let _ = write_snapshot(host, mut snap)
     let _ = apply_snapshot(mut client, snap)
@@ -286,20 +300,109 @@ test "hot multiplayer tick and snapshot sync perform zero heap allocations" {
 test "c abi export lifecycle works end to end" {
     let h = sim.sim_create(42u32)
     assert h != 0u64
-    assert sim.sim_snapshot_floats() == 92u32
+    assert sim.sim_snapshot_floats() == 456u32
     assert sim.sim_instance_stride() == 14u32
-    assert sim.sim_telemetry_floats() == 24u32
+    assert sim.sim_telemetry_floats() == 86u32
     assert sim.sim_set_time_of_day(h, 2150u32) == 1u32
     assert sim.sim_add_player(h, 1u32) == 1u32
     assert sim.sim_set_player_input(h, 0u32, sim.core.INPUT_THROTTLE) == 1u32
     assert sim.sim_step_world(h, 16u32) == 1u32
 
-    let tel: [f32; 24] = [0.0f32; 24]
-    assert sim.sim_write_telemetry(h, mut tel) == 24u32
+    let tel: [f32; 86] = [0.0f32; 86]
+    assert sim.sim_write_telemetry(h, mut tel) == 86u32
     assert tel[16] == 1.0f32
 
-    let snap: [f32; 92] = [0.0f32; 92]
-    assert sim.sim_write_snapshot(h, mut snap) == 92u32
+    let snap: [f32; 456] = [0.0f32; 456]
+    assert sim.sim_write_snapshot(h, mut snap) == 456u32
     assert snap[0] == SNAPSHOT_MAGIC
     assert sim.sim_destroy(h) == 1u32
+}
+
+test "unoccupied coasting car breaks boulevard lamp with bump sfx and shake" {
+    let w = World.new(42u32)
+    let (lx, lz) = sim.slices.boulevard.lamp_pos(0u64)
+    let p = w.players[0]
+    p.x = lx + 0.5f32
+    p.z = lz
+    p.yaw = 1.5707963f32
+    p.speed = 12.0f32
+    w.players[0] = p
+    // Player 0 stays ON_FOOT so car 0 coasts unoccupied through step_world.
+    let c0 = w.characters[0]
+    c0.x = 0.0f32
+    c0.z = 35.0f32
+    w.characters[0] = c0
+    let bump0 = w.sfx_wall_bump_seq
+    step_world(mut w, 0.016f32)
+    assert w.boulevard.broken_lamp_count == 1u32
+    assert w.boulevard.sfx_lamp_break_seq == 1u32
+    assert w.sfx_wall_bump_seq > bump0
+    assert w.impact_shake >= 0.30f32
+    assert w.players[0].speed < 12.0f32
+}
+
+test "unoccupied coasting car hitting lockup wall emits bump sfx and shake" {
+    let w = World.new(42u32)
+    let p = w.players[0]
+    // Place right beside lockup east wall (door closed) heading west at high speed.
+    p.x = -12.1f32
+    p.z = 18.0f32
+    p.yaw = 1.5707963f32
+    p.speed = 14.0f32
+    w.players[0] = p
+    let c0 = w.characters[0]
+    c0.x = 0.0f32
+    c0.z = 35.0f32
+    w.characters[0] = c0
+    let bump0 = w.sfx_wall_bump_seq
+    step_world(mut w, 0.016f32)
+    assert w.sfx_wall_bump_seq > bump0
+    assert w.impact_shake >= 0.34f32
+    assert w.players[0].speed < 5.0f32
+}
+
+test "two players board distinct cars and reject occupied car hijack plus client near_vehicle sync" {
+    let host = World.new(42u32)
+    assert spawn_player(mut host, 1u32)
+    assert set_player_input(mut host, 0u32, sim.core.INPUT_INTERACT)
+    assert set_player_input(mut host, 1u32, sim.core.INPUT_INTERACT)
+    step_world(mut host, 0.016f32)
+    assert host.characters[0].mode == sim.slices.character.MODE_IN_VEHICLE
+    assert host.characters[1].mode == sim.slices.character.MODE_IN_VEHICLE
+    assert host.characters[0].vehicle_id == 0u32
+    assert host.characters[1].vehicle_id == 1u32
+    assert host.sfx_door_enter_seq >= 2u32
+
+    set_time_of_day(mut host, 21.5f32)
+    let saw_emissive_char = false
+    for i in 0u64..host.instance_count() {
+        let base = i * sim.core.INSTANCE_STRIDE
+        if host.instances[base] == MESH_CHARACTER {
+            let flags = host.instances[base + 13u64].to_u32()
+            if (flags & sim.core.FLAG_EMISSIVE.to_u32()) != 0u32 {
+                saw_emissive_char = true
+            }
+        }
+    }
+    assert saw_emissive_char
+
+    // Occupied car check: moving P1 on foot right beside P0's occupied car reports near=false for car 0.
+    let c1 = host.characters[1]
+    c1.mode = sim.slices.character.MODE_ON_FOOT
+    c1.vehicle_id = sim.slices.character.NO_VEHICLE
+    c1.x = host.players[0].x - 1.5f32
+    c1.z = host.players[0].z
+    host.characters[1] = c1
+    let (near0, _, _) = find_nearest_unoccupied_car(host, host.characters[1], 1u64)
+    assert !near0
+
+    // Snapshot client recomputes near_vehicle=false when far from any car.
+    let far = host.characters[1]
+    far.x = -20.0f32; far.z = -50.0f32; far.near_vehicle = true
+    host.characters[1] = far
+    let snap: [f32; 456] = [0.0f32; 456]
+    assert write_snapshot(host, mut snap) == 456u32
+    let client = World.new(42u32)
+    assert apply_snapshot(mut client, snap) == 1u32
+    assert !client.characters[1].near_vehicle
 }

@@ -151,7 +151,7 @@ export function applyAtmosphericHeightFog(
         float atmoFactor = clamp((1.0 - exp(-atmoOpt)) * atmoSuppress, 0.0, 0.96);
         float atmoElev = clamp(atmoDir.y, 0.0, 1.0);
         vec3 atmoBaseCol = mix(uHorizonFog, uZenithFog, smoothstep(0.0, 0.45, atmoElev));
-        float atmoSunAmt = pow(max(dot(atmoDir, normalize(uSunDir + vec3(1e-5))), 0.0), 8.0);
+        float atmoSunAmt = pow(max(dot(atmoDir, normalize(uSunDir + vec3(1e-5))), 0.0001), 8.0);
         vec3 atmoCol = atmoBaseCol + uSunScatterColor * atmoSunAmt * uSunScatterStrength;
         gl_FragColor.rgb = mix(gl_FragColor.rgb, atmoCol, atmoFactor);
         `,

@@ -1,0 +1,250 @@
+namespace sim.world
+
+priv fn aabb_overlaps(a: sim.core.Aabb2, b: sim.core.Aabb2) -> bool {
+    a.min_x < b.max_x && a.max_x > b.min_x && a.min_z < b.max_z && a.max_z > b.min_z
+}
+
+priv fn circle_clears_zone(x: f32, z: f32, r: f32, zone: sim.core.Aabb2) -> bool {
+    !sim.core.push_out_aabb(sim.core.Circle2 { x: x, z: z, r: r }, zone).hit
+}
+
+priv fn box_clears_zone(cx: f32, cz: f32, hx: f32, hz: f32, zone: sim.core.Aabb2) -> bool {
+    !aabb_overlaps(sim.core.Aabb2 { min_x: cx - hx, min_z: cz - hz, max_x: cx + hx, max_z: cz + hz }, zone)
+}
+
+priv fn prop_clears_skyline(x: f32, z: f32, hx: f32, hz: f32) -> bool {
+    let atm = sim.core.Aabb2 {
+        min_x: sim.slices.skyline.ATM_X - sim.slices.skyline.ATM_HX,
+        min_z: sim.slices.skyline.ATM_Z - sim.slices.skyline.ATM_HZ,
+        max_x: sim.slices.skyline.ATM_X + sim.slices.skyline.ATM_HX,
+        max_z: sim.slices.skyline.ATM_Z + sim.slices.skyline.ATM_HZ,
+    }
+    let planters = sim.core.Aabb2 {
+        min_x: sim.slices.skyline.PLANTER_X - sim.slices.skyline.PLANTER_HX,
+        min_z: -80.0f32,
+        max_x: sim.slices.skyline.PLANTER_X + sim.slices.skyline.PLANTER_HX,
+        max_z: 80.0f32,
+    }
+    if !box_clears_zone(x, z, hx, hz, atm) || !box_clears_zone(x, z, hx, hz, planters) {
+        return false
+    }
+    for i in 0u64..sim.slices.skyline.BILLBOARD_COUNT {
+        let (bx, bz) = sim.slices.skyline.billboard_pos(i)
+        let bb = sim.core.Aabb2 {
+            min_x: bx - sim.slices.skyline.BILLBOARD_HX,
+            min_z: bz - sim.slices.skyline.BILLBOARD_HZ,
+            max_x: bx + sim.slices.skyline.BILLBOARD_HX,
+            max_z: bz + sim.slices.skyline.BILLBOARD_HZ,
+        }
+        if !box_clears_zone(x, z, hx, hz, bb) { return false }
+    }
+    true
+}
+
+test "all boulevard props clear vice fuel apron store lockup and skyline" {
+    let fuel_apron = sim.core.Aabb2 { min_x: -16.80f32, min_z: -36.80f32, max_x: -8.85f32, max_z: -23.20f32 }
+    let fuel_store = sim.core.Aabb2 { min_x: -22.76f32, min_z: -33.875f32, max_x: -17.14f32, max_z: -26.195f32 }
+    let lockup = sim.core.Aabb2 { min_x: -17.92f32, min_z: 15.38f32, max_x: -13.08f32, max_z: 20.62f32 }
+
+    for i in 0u64..sim.slices.boulevard.LAMP_COUNT {
+        let (x, z) = sim.slices.boulevard.lamp_pos(i)
+        let r = sim.slices.boulevard.LAMP_RADIUS
+        assert circle_clears_zone(x, z, r, fuel_apron)
+        assert circle_clears_zone(x, z, r, fuel_store)
+        assert circle_clears_zone(x, z, r, lockup)
+        assert prop_clears_skyline(x, z, r, r)
+    }
+    for i in 0u64..sim.slices.boulevard.HYDRANT_COUNT {
+        let (x, z) = sim.slices.boulevard.hydrant_pos(i)
+        let r = sim.slices.boulevard.HYDRANT_RADIUS
+        assert circle_clears_zone(x, z, r, fuel_apron)
+        assert circle_clears_zone(x, z, r, fuel_store)
+        assert circle_clears_zone(x, z, r, lockup)
+        assert prop_clears_skyline(x, z, r, r)
+    }
+    for i in 0u64..sim.slices.boulevard.PALM_COUNT {
+        let (x, z) = sim.slices.boulevard.palm_pos(i)
+        let r = sim.slices.boulevard.PALM_RADIUS
+        assert circle_clears_zone(x, z, r, fuel_apron)
+        assert circle_clears_zone(x, z, r, fuel_store)
+        assert circle_clears_zone(x, z, r, lockup)
+        assert prop_clears_skyline(x, z, r, r)
+    }
+    for i in 0u64..sim.slices.boulevard.PAVILION_COUNT {
+        let (x, z, _) = sim.slices.boulevard.pavilion_pos(i)
+        assert box_clears_zone(x, z, 2.95f32, 2.15f32, fuel_apron)
+        assert box_clears_zone(x, z, 2.95f32, 2.15f32, fuel_store)
+        assert box_clears_zone(x, z, 2.95f32, 2.15f32, lockup)
+        assert prop_clears_skyline(x, z, 2.95f32, 2.15f32)
+    }
+    for i in 0u64..sim.slices.boulevard.BENCH_COUNT {
+        let (x, z, _) = sim.slices.boulevard.bench_pos(i)
+        assert box_clears_zone(x, z, 0.34f32, 0.92f32, fuel_apron)
+        assert box_clears_zone(x, z, 0.34f32, 0.92f32, fuel_store)
+        assert box_clears_zone(x, z, 0.34f32, 0.92f32, lockup)
+        assert prop_clears_skyline(x, z, 0.34f32, 0.92f32)
+    }
+    for i in 0u64..sim.slices.boulevard.BOLLARD_COUNT {
+        let (x, z) = sim.slices.boulevard.bollard_pos(i)
+        let r = sim.slices.boulevard.BOLLARD_RADIUS
+        assert circle_clears_zone(x, z, r, fuel_apron)
+        assert circle_clears_zone(x, z, r, fuel_store)
+        assert circle_clears_zone(x, z, r, lockup)
+        assert prop_clears_skyline(x, z, r, r)
+    }
+}
+
+test "all skyline footprints clear fuel lockup planters and each other" {
+    let fuel_apron = sim.core.Aabb2 { min_x: -16.80f32, min_z: -36.80f32, max_x: -8.85f32, max_z: -23.20f32 }
+    let fuel_store = sim.core.Aabb2 { min_x: -22.76f32, min_z: -33.875f32, max_x: -17.14f32, max_z: -26.195f32 }
+    let lockup = sim.core.Aabb2 { min_x: -17.92f32, min_z: 15.38f32, max_x: -13.08f32, max_z: 20.62f32 }
+    let planters = sim.core.Aabb2 {
+        min_x: sim.slices.skyline.PLANTER_X - sim.slices.skyline.PLANTER_HX,
+        min_z: -80.0f32,
+        max_x: sim.slices.skyline.PLANTER_X + sim.slices.skyline.PLANTER_HX,
+        max_z: 80.0f32,
+    }
+
+    assert !aabb_overlaps(planters, fuel_apron)
+    assert !aabb_overlaps(planters, fuel_store)
+    assert !aabb_overlaps(planters, lockup)
+    assert box_clears_zone(sim.slices.skyline.ATM_X, sim.slices.skyline.ATM_Z, sim.slices.skyline.ATM_HX, sim.slices.skyline.ATM_HZ, fuel_apron)
+    assert box_clears_zone(sim.slices.skyline.ATM_X, sim.slices.skyline.ATM_Z, sim.slices.skyline.ATM_HX, sim.slices.skyline.ATM_HZ, fuel_store)
+    assert box_clears_zone(sim.slices.skyline.ATM_X, sim.slices.skyline.ATM_Z, sim.slices.skyline.ATM_HX, sim.slices.skyline.ATM_HZ, lockup)
+    assert box_clears_zone(sim.slices.skyline.ATM_X, sim.slices.skyline.ATM_Z, sim.slices.skyline.ATM_HX, sim.slices.skyline.ATM_HZ, planters)
+
+    let hotel_hx = 4.75f32
+    let hotel_hz = 6.0f32
+    let tower_hx = 5.5f32
+    let tower_hz = 7.0f32
+    for i in 0u64..sim.slices.skyline.HOTEL_COUNT {
+        let (hx, hz) = sim.slices.skyline.hotel_pos(i)
+        assert box_clears_zone(hx, hz, hotel_hx, hotel_hz, fuel_store)
+        assert box_clears_zone(hx, hz, hotel_hx, hotel_hz, lockup)
+        assert box_clears_zone(hx, hz, hotel_hx, hotel_hz, planters)
+        for j in (i + 1u64)..sim.slices.skyline.HOTEL_COUNT {
+            let (ox, oz) = sim.slices.skyline.hotel_pos(j)
+            assert box_clears_zone(hx, hz, hotel_hx, hotel_hz, sim.core.Aabb2 {
+                min_x: ox - hotel_hx, min_z: oz - hotel_hz,
+                max_x: ox + hotel_hx, max_z: oz + hotel_hz,
+            })
+        }
+        for t in 0u64..sim.slices.skyline.TOWER_COUNT {
+            let (tx, tz) = sim.slices.skyline.tower_pos(t)
+            assert box_clears_zone(hx, hz, hotel_hx, hotel_hz, sim.core.Aabb2 {
+                min_x: tx - tower_hx, min_z: tz - tower_hz,
+                max_x: tx + tower_hx, max_z: tz + tower_hz,
+            })
+        }
+    }
+    for i in 0u64..sim.slices.skyline.BILLBOARD_COUNT {
+        let (bx, bz) = sim.slices.skyline.billboard_pos(i)
+        assert box_clears_zone(bx, bz, sim.slices.skyline.BILLBOARD_HX, sim.slices.skyline.BILLBOARD_HZ, fuel_apron)
+        assert box_clears_zone(bx, bz, sim.slices.skyline.BILLBOARD_HX, sim.slices.skyline.BILLBOARD_HZ, fuel_store)
+        assert box_clears_zone(bx, bz, sim.slices.skyline.BILLBOARD_HX, sim.slices.skyline.BILLBOARD_HZ, lockup)
+        assert box_clears_zone(bx, bz, sim.slices.skyline.BILLBOARD_HX, sim.slices.skyline.BILLBOARD_HZ, planters)
+        for h in 0u64..sim.slices.skyline.HOTEL_COUNT {
+            let (hx, hz) = sim.slices.skyline.hotel_pos(h)
+            assert box_clears_zone(bx, bz, sim.slices.skyline.BILLBOARD_HX, sim.slices.skyline.BILLBOARD_HZ, sim.core.Aabb2 {
+                min_x: hx - hotel_hx, min_z: hz - hotel_hz,
+                max_x: hx + hotel_hx, max_z: hz + hotel_hz,
+            })
+        }
+    }
+}
+
+test "in-vehicle refuel boost stays below pump ram speed when parked" {
+    let w = World.new(42u32)
+    let (px, pz) = sim.slices.fuel.pump_pos(0u64)
+    sim.slices.character.enter_vehicle(mut w.characters[0], 0u32)
+    let car = w.players[0]
+    car.x = px + 2.6f32
+    car.z = pz
+    car.yaw = -1.5707963f32
+    car.speed = 0.0f32
+    w.players[0] = car
+
+    step_tick(mut w, sim.core.INPUT_RELOAD, 0.016f32)
+    assert w.fuel.sfx_refuel_seq == 1u32
+    assert w.players[0].speed < sim.slices.fuel.PUMP_RAM_SPEED
+    assert !w.fuel.pumps[0].igniting
+    assert !w.fuel.pumps[1].igniting
+}
+
+test "broken fuel pump resting y clears island curb" {
+    let fs = sim.slices.fuel.FuelStationState.new()
+    let rng = sim.core.Rng.new(77u32)
+    let (px, pz) = sim.slices.fuel.pump_pos(0u64)
+    let _ = sim.slices.fuel.apply_fuel_weapon_hit(mut fs, px + 5.0f32, pz, 1.5707963f32, 15.0f32, 25.0f32)
+    for _ in 0u64..24u64 {
+        let _ = sim.slices.fuel.step_fuel(mut fs, mut rng, 0.06f32, false)
+    }
+    assert fs.broken_pump_count == 2u32
+    let out: Vec<f32> = Vec.with_capacity<f32>(64u64 * sim.core.INSTANCE_STRIDE)
+    sim.slices.fuel.emit_fuel_station(fs, mut out, 64u64, 42.0f32, 44.0f32, 46.0f32, 48.0f32, 50.0f32, 0.0f32)
+    let broken_count: u32 = 0u32
+    let n = out.len() / sim.core.INSTANCE_STRIDE
+    for i in 0u64..n {
+        let base = i * sim.core.INSTANCE_STRIDE
+        if out[base] == 46.0f32 {
+            let py = out[base + 2u64]
+            assert py >= sim.slices.fuel.CANOPY_ISLAND_Y + 0.039f32 && py <= sim.slices.fuel.CANOPY_ISLAND_Y + 0.041f32
+            broken_count += 1u32
+        }
+    }
+    assert broken_count == 2u32
+}
+
+test "traffic spawns clear player cars protagonist lockup fuel boulevard and skyline self-checks" {
+    let fuel_apron = sim.core.Aabb2 { min_x: -16.80f32, min_z: -36.80f32, max_x: -8.85f32, max_z: -23.20f32 }
+    let fuel_store = sim.core.Aabb2 { min_x: -22.76f32, min_z: -33.875f32, max_x: -17.14f32, max_z: -26.195f32 }
+    let lockup = sim.core.Aabb2 { min_x: -17.92f32, min_z: 15.38f32, max_x: -13.08f32, max_z: 20.62f32 }
+    let car_hx = 1.15f32
+    let car_hz = 2.55f32
+
+    for i in 0u64..sim.slices.traffic.TRAFFIC_COUNT {
+        let (_, _, tx, tz, _, _, _, _) = sim.slices.traffic.traffic_spawn(i)
+        assert box_clears_zone(tx, tz, car_hx, car_hz, fuel_apron)
+        assert box_clears_zone(tx, tz, car_hx, car_hz, fuel_store)
+        assert box_clears_zone(tx, tz, car_hx, car_hz, lockup)
+        assert prop_clears_skyline(tx, tz, car_hx, car_hz)
+        // Clear boulevard lamps, hydrants, palms, and bollards.
+        for li in 0u64..sim.slices.boulevard.LAMP_COUNT {
+            let (lx, lz) = sim.slices.boulevard.lamp_pos(li)
+            assert sim.core.abs_f32(tx - lx) > car_hx + sim.slices.boulevard.LAMP_RADIUS || sim.core.abs_f32(tz - lz) > car_hz + sim.slices.boulevard.LAMP_RADIUS
+        }
+        // Clear initial player car spawns and protagonist spawn.
+        for pid in 0u32..2u32 {
+            let (px, pz) = sim.slices.vehicle.spawn_pos(pid)
+            assert sim.core.abs_f32(tx - px) > 2.2f32 || sim.core.abs_f32(tz - pz) > 5.0f32
+        }
+        let ch0 = sim.slices.character.make_character(0u32, -2.2f32, 24.0f32, true)
+        assert sim.core.abs_f32(tx - ch0.x) > 2.0f32 || sim.core.abs_f32(tz - ch0.z) > 4.0f32
+        // Clear other traffic cars at spawn.
+        for j in (i + 1u64)..sim.slices.traffic.TRAFFIC_COUNT {
+            let (_, _, ox, oz, _, _, _, _) = sim.slices.traffic.traffic_spawn(j)
+            assert sim.core.abs_f32(tx - ox) > car_hx * 2.0f32 || sim.core.abs_f32(tz - oz) > car_hz * 2.0f32
+        }
+    }
+    // Tower x tower self-clearance.
+    for i in 0u64..sim.slices.skyline.TOWER_COUNT {
+        let (tx, tz) = sim.slices.skyline.tower_pos(i)
+        for j in (i + 1u64)..sim.slices.skyline.TOWER_COUNT {
+            let (ox, oz) = sim.slices.skyline.tower_pos(j)
+            assert box_clears_zone(tx, tz, 5.5f32, 7.0f32, sim.core.Aabb2 {
+                min_x: ox - 5.5f32, min_z: oz - 7.0f32, max_x: ox + 5.5f32, max_z: oz + 7.0f32,
+            })
+        }
+    }
+    // Billboard x billboard self-clearance.
+    for i in 0u64..sim.slices.skyline.BILLBOARD_COUNT {
+        let (bx, bz) = sim.slices.skyline.billboard_pos(i)
+        for j in (i + 1u64)..sim.slices.skyline.BILLBOARD_COUNT {
+            let (ox, oz) = sim.slices.skyline.billboard_pos(j)
+            assert box_clears_zone(bx, bz, sim.slices.skyline.BILLBOARD_HX, sim.slices.skyline.BILLBOARD_HZ, sim.core.Aabb2 {
+                min_x: ox - sim.slices.skyline.BILLBOARD_HX, min_z: oz - sim.slices.skyline.BILLBOARD_HZ,
+                max_x: ox + sim.slices.skyline.BILLBOARD_HX, max_z: oz + sim.slices.skyline.BILLBOARD_HZ,
+            })
+        }
+    }
+}

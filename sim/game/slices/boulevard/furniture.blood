@@ -1,0 +1,311 @@
+namespace sim.slices.boulevard
+
+/// Fixed-capacity open-air Art Deco coastal pavilions plus destructible/repairable benches & bollards.
+pub const PAVILION_COUNT: u64 = 3u64
+pub const BENCH_COUNT: u64 = 6u64
+pub const BOLLARD_COUNT: u64 = 10u64
+/// 6 benches * 3 + 10 bollards * 3 + 1 sfx_furniture_break_seq = 49 floats.
+pub const FURNITURE_SNAPSHOT_FLOATS: u64 = 49u64
+
+pub const PAVILION_PILLAR_HX: f32 = 2.45f32
+pub const PAVILION_PILLAR_HZ: f32 = 1.65f32
+pub const PAVILION_PILLAR_RADIUS: f32 = 0.26f32
+pub const PAVILION_PLINTH_Y: f32 = 0.14f32
+pub const PAVILION_CHEEK_RADIUS: f32 = 0.22f32
+pub const BENCH_CIRCLE_RADIUS: f32 = 0.34f32
+pub const BOLLARD_RADIUS: f32 = 0.16f32
+pub const HIT_FURNITURE: u32 = 4u32
+
+pub const BENCH_CFG: sim.core.DestructibleConfig = sim.core.DestructibleConfig {
+    max_hp: 25.0f32, fall_duration: 0.75f32, broken_hold: 18.0f32, repair_duration: 1.4f32,
+}
+pub const BOLLARD_CFG: sim.core.DestructibleConfig = sim.core.DestructibleConfig {
+    max_hp: 25.0f32, fall_duration: 0.75f32, broken_hold: 18.0f32, repair_duration: 1.4f32,
+}
+
+pub struct FurnitureState {
+    pub benches: Vec<sim.core.Destructible> = []
+    pub bollards: Vec<sim.core.Destructible> = []
+    pub broken_furniture_count: u32 = 0u32
+    pub sfx_furniture_break_seq: u32 = 0u32
+}
+
+pub fn pavilion_pos(idx: u64) -> (f32, f32, f32) {
+    let xs: [f32; 3] = [-16.5f32, -16.5f32, 18.2f32]
+    let zs: [f32; 3] = [-10.0f32, 42.0f32, 4.0f32]
+    let ys: [f32; 3] = [0.0f32, 0.0f32, 3.14159265f32]
+    let i = if idx < PAVILION_COUNT { idx } else { 0u64 }
+    (xs[i], zs[i], ys[i])
+}
+
+/// Returns the raised terrace floor height (0.14m inside any pavilion footprint, 0.0m outside).
+@budget(max_heap_allocs: 0)
+pub fn pavilion_floor_height(x: f32, z: f32) -> f32 {
+    for i in 0u64..PAVILION_COUNT {
+        let (cx, cz, _) = pavilion_pos(i)
+        if sim.core.abs_f32(x - cx) <= 2.95f32 && sim.core.abs_f32(z - cz) <= 2.15f32 {
+            return PAVILION_PLINTH_Y
+        }
+    }
+    0.0f32
+}
+
+pub fn bench_pos(idx: u64) -> (f32, f32, f32) {
+    let xs: [f32; 6] = [-12.6f32, -12.6f32, -12.6f32, 15.8f32, 15.8f32, 15.8f32]
+    let zs: [f32; 6] = [2.0f32, 30.0f32, -42.0f32, 22.0f32, -12.0f32, -38.0f32]
+    let ys: [f32; 6] = [1.5707963f32, 1.5707963f32, 1.5707963f32, -1.5707963f32, -1.5707963f32, -1.5707963f32]
+    let i = if idx < BENCH_COUNT { idx } else { 0u64 }
+    (xs[i], zs[i], ys[i])
+}
+
+/// Computes world XZ for one of the 3 overlapping circles matching the 1.85 x 0.68 m bench GLB.
+priv fn bench_circle_pos(bx: f32, bz: f32, yaw: f32, off: f32) -> (f32, f32) {
+    (bx + std.f32.cos(yaw) * off, bz - std.f32.sin(yaw) * off)
+}
+
+pub fn bollard_pos(idx: u64) -> (f32, f32) {
+    let xs: [f32; 10] = [
+        -9.65f32, -9.65f32, -9.65f32, -9.65f32, -9.65f32,
+        9.65f32, 9.65f32, 9.65f32, 9.65f32, 9.65f32,
+    ]
+    let zs: [f32; 10] = [
+        8.2f32, 15.8f32, 30.5f32, -4.0f32, -39.5f32,
+        8.2f32, 15.8f32, 29.0f32, -4.0f32, -36.0f32,
+    ]
+    let i = if idx < BOLLARD_COUNT { idx } else { 0u64 }
+    (xs[i], zs[i])
+}
+
+pub fn FurnitureState.new() -> FurnitureState {
+    let benches: Vec<sim.core.Destructible> = Vec.with_capacity<sim.core.Destructible>(BENCH_COUNT)
+    for _ in 0u64..BENCH_COUNT { benches.push(sim.core.Destructible.new(BENCH_CFG)) }
+    let bollards: Vec<sim.core.Destructible> = Vec.with_capacity<sim.core.Destructible>(BOLLARD_COUNT)
+    for _ in 0u64..BOLLARD_COUNT { bollards.push(sim.core.Destructible.new(BOLLARD_CFG)) }
+    FurnitureState {
+        benches: move benches,
+        bollards: move bollards,
+        broken_furniture_count: 0u32,
+        sfx_furniture_break_seq: 0u32,
+    }
+}
+
+pub fn FurnitureState.reset(mut f: FurnitureState) {
+    for i in 0u64..BENCH_COUNT { f.benches[i] = sim.core.Destructible.new(BENCH_CFG) }
+    for i in 0u64..BOLLARD_COUNT { f.bollards[i] = sim.core.Destructible.new(BOLLARD_CFG) }
+    f.broken_furniture_count = 0u32
+    f.sfx_furniture_break_seq = 0u32
+}
+
+priv fn recount_broken_furniture(mut f: FurnitureState) {
+    let total: u32 = 0u32
+    for i in 0u64..BENCH_COUNT {
+        if f.benches[i].state != sim.core.DESTRUCT_INTACT { total += 1u32 }
+    }
+    for i in 0u64..BOLLARD_COUNT {
+        if f.bollards[i].state != sim.core.DESTRUCT_INTACT { total += 1u32 }
+    }
+    f.broken_furniture_count = total
+}
+
+@budget(max_heap_allocs: 0)
+pub fn step_furniture(mut f: FurnitureState, dt: f32) -> u32 {
+    let safe_dt = sim.core.clamp_f32(sim.core.sanitize_f32(dt, 0.0f32), 0.0f32, 0.1f32)
+    let repairs: u32 = 0u32
+    for i in 0u64..BENCH_COUNT {
+        let d = f.benches[i]
+        let ev = d.step(BENCH_CFG, safe_dt)
+        f.benches[i] = d
+        if ev.repaired { repairs += 1u32 }
+    }
+    for i in 0u64..BOLLARD_COUNT {
+        let d = f.bollards[i]
+        let ev = d.step(BOLLARD_CFG, safe_dt)
+        f.bollards[i] = d
+        if ev.repaired { repairs += 1u32 }
+    }
+    recount_broken_furniture(mut f)
+    repairs
+}
+
+/// Pure closest-hit query against intact benches (3-circle footprint) and bollards.
+/// Returns `(found, best_t, is_bollard, idx, hx, hz)`.
+@budget(max_heap_allocs: 0)
+pub fn find_furniture_weapon_hit(
+    f: FurnitureState,
+    ray: sim.core.Ray2,
+    max_t: f32,
+) -> (bool, f32, bool, u64, f32, f32) {
+    let offs: [f32; 3] = [-0.58f32, 0.0f32, 0.58f32]
+    let best_t = max_t
+    let best_idx: u64 = 0u64
+    let best_is_bollard = false
+    let best_x = 0.0f32
+    let best_z = 0.0f32
+    let found = false
+    for i in 0u64..BENCH_COUNT {
+        if f.benches[i].state != sim.core.DESTRUCT_INTACT { continue }
+        let (bx, bz, yaw) = bench_pos(i)
+        for k in 0u64..3u64 {
+            let (cx, cz) = bench_circle_pos(bx, bz, yaw, offs[k])
+            let t = sim.core.ray_vs_circle(ray, sim.core.Circle2 { x: cx, z: cz, r: BENCH_CIRCLE_RADIUS + 0.12f32 }, max_t)
+            if t >= 0.0f32 && t < best_t {
+                best_t = t; best_idx = i; best_is_bollard = false; best_x = bx; best_z = bz; found = true
+            }
+        }
+    }
+    for i in 0u64..BOLLARD_COUNT {
+        if f.bollards[i].state != sim.core.DESTRUCT_INTACT { continue }
+        let (px, pz) = bollard_pos(i)
+        let t = sim.core.ray_vs_circle(ray, sim.core.Circle2 { x: px, z: pz, r: BOLLARD_RADIUS + 0.14f32 }, max_t)
+        if t >= 0.0f32 && t < best_t {
+            best_t = t; best_idx = i; best_is_bollard = true; best_x = px; best_z = pz; found = true
+        }
+    }
+    (found, best_t, best_is_bollard, best_idx, best_x, best_z)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn damage_furniture(mut f: FurnitureState, is_bollard: bool, idx: u64, damage: f32) {
+    if is_bollard {
+        let d = f.bollards[idx]
+        if d.damage(damage) { f.sfx_furniture_break_seq += 1u32 }
+        f.bollards[idx] = d
+    } else {
+        let d = f.benches[idx]
+        if d.damage(damage) { f.sfx_furniture_break_seq += 1u32 }
+        f.benches[idx] = d
+    }
+    recount_broken_furniture(mut f)
+}
+
+priv fn push_circle_out(px: f32, pz: f32, cx: f32, cz: f32, cr: f32, r: f32) -> (f32, f32, bool) {
+    let po = sim.core.push_out_circle(
+        sim.core.Circle2 { x: cx, z: cz, r: cr },
+        sim.core.Circle2 { x: px, z: pz, r: r },
+    )
+    if po.hit { (px + po.nx * po.depth, pz + po.nz * po.depth, true) } else { (px, pz, false) }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn step_furniture_collisions(
+    mut f: FurnitureState,
+    x: f32, z: f32, speed: f32, radius: f32, is_vehicle: bool,
+) -> (f32, f32, bool) {
+    let offs: [f32; 3] = [-0.58f32, 0.0f32, 0.58f32]
+    let px = x
+    let pz = z
+    let bumped = false
+    let can_ram = is_vehicle && sim.core.abs_f32(speed) > RAM_BREAK_SPEED
+    // Open-air Art Deco pavilions: 4 corner pillars + 8 corner cheek-wall curbs (wide >=2.7m entrances).
+    for i in 0u64..PAVILION_COUNT {
+        let (cx, cz, _) = pavilion_pos(i)
+        for sx in 0u64..2u64 {
+            let sx_f = if sx == 0u64 { -1.0f32 } else { 1.0f32 }
+            for sz in 0u64..2u64 {
+                let sz_f = if sz == 0u64 { -1.0f32 } else { 1.0f32 }
+                let (p1x, p1z, h1) = push_circle_out(px, pz, cx + sx_f * PAVILION_PILLAR_HX, cz + sz_f * PAVILION_PILLAR_HZ, PAVILION_PILLAR_RADIUS, radius)
+                px = p1x; pz = p1z; if h1 { bumped = true }
+                let (c1x, c1z, h2) = push_circle_out(px, pz, cx + sx_f * 2.45f32, cz + sz_f * 1.15f32, PAVILION_CHEEK_RADIUS, radius)
+                px = c1x; pz = c1z; if h2 { bumped = true }
+                let (c2x, c2z, h3) = push_circle_out(px, pz, cx + sx_f * 1.90f32, cz + sz_f * 1.65f32, PAVILION_CHEEK_RADIUS, radius)
+                px = c2x; pz = c2z; if h3 { bumped = true }
+            }
+        }
+    }
+    for i in 0u64..BENCH_COUNT {
+        let d = f.benches[i]
+        if d.state != sim.core.DESTRUCT_INTACT { continue }
+        let (bx, bz, yaw) = bench_pos(i)
+        let bench_hit = false
+        for k in 0u64..3u64 {
+            let (cx, cz) = bench_circle_pos(bx, bz, yaw, offs[k])
+            let po = sim.core.push_out_circle(
+                sim.core.Circle2 { x: cx, z: cz, r: BENCH_CIRCLE_RADIUS },
+                sim.core.Circle2 { x: px, z: pz, r: radius },
+            )
+            if po.hit {
+                bench_hit = true
+                if !can_ram { px += po.nx * po.depth; pz += po.nz * po.depth }
+            }
+        }
+        if !bench_hit { continue }
+        if can_ram {
+            if d.trigger_break() { f.benches[i] = d; f.sfx_furniture_break_seq += 1u32; recount_broken_furniture(mut f) }
+        }
+        bumped = true
+    }
+    for i in 0u64..BOLLARD_COUNT {
+        let d = f.bollards[i]
+        if d.state != sim.core.DESTRUCT_INTACT { continue }
+        let (bx, bz) = bollard_pos(i)
+        let (nx, nz, hit) = push_circle_out(px, pz, bx, bz, BOLLARD_RADIUS, radius)
+        if !hit { continue }
+        if can_ram {
+            if d.trigger_break() { f.bollards[i] = d; f.sfx_furniture_break_seq += 1u32; recount_broken_furniture(mut f) }
+        } else { px = nx; pz = nz }
+        bumped = true
+    }
+    (px, pz, bumped)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn emit_furniture(
+    f: FurnitureState, mut out: Vec<f32>, max_inst: u64,
+    mesh_pavilion: f32, mesh_bench: f32, mesh_bollard: f32, night: f32,
+) {
+    let pav_flag = if night > 0.02f32 { sim.core.FLAG_EMISSIVE } else { sim.core.FLAG_NONE }
+    for i in 0u64..PAVILION_COUNT {
+        let (px, pz, yaw) = pavilion_pos(i)
+        let _ = sim.core.push_instance(
+            mut out, max_inst, mesh_pavilion,
+            px, 0.0f32, pz, yaw, 0.0f32, 0.0f32,
+            1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, pav_flag,
+        )
+    }
+    for i in 0u64..BENCH_COUNT {
+        let (bx, bz, yaw) = bench_pos(i)
+        let id = sim.core.EntityIdentity { archetype_id: 4u32, variant_id: i.to_u32(), seed: 400u32 + i.to_u32() * 11u32, flags: 0u32 }
+        let (tr, tg, tb) = sim.core.variant_tint(id, 0.04f32)
+        let fall = f.benches[i].fall_ease(BENCH_CFG)
+        let _ = sim.core.push_instance(
+            mut out, max_inst, mesh_bench,
+            bx, fall * 0.08f32, bz, yaw, fall * 1.42f32, 0.0f32,
+            1.0f32, 1.0f32, 1.0f32, tr, tg, tb, sim.core.FLAG_NONE,
+        )
+    }
+    for i in 0u64..BOLLARD_COUNT {
+        let (bx, bz) = bollard_pos(i)
+        let id = sim.core.EntityIdentity { archetype_id: 5u32, variant_id: i.to_u32(), seed: 500u32 + i.to_u32() * 7u32, flags: 0u32 }
+        let (tr, tg, tb) = sim.core.variant_tint(id, 0.04f32)
+        let fall = f.bollards[i].fall_ease(BOLLARD_CFG)
+        let _ = sim.core.push_instance(
+            mut out, max_inst, mesh_bollard,
+            bx, fall * 0.05f32, bz, 0.0f32, fall * 1.46f32, 0.0f32,
+            1.0f32, 1.0f32, 1.0f32, tr, tg, tb, sim.core.FLAG_NONE,
+        )
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn write_furniture_snapshot(f: FurnitureState, mut c: sim.core.FloatCursor, mut out: [f32]) -> bool {
+    if c.pos + FURNITURE_SNAPSHOT_FLOATS > out.len() { return false }
+    for i in 0u64..BENCH_COUNT { let _ = c.write_destructible(mut out, f.benches[i]) }
+    for i in 0u64..BOLLARD_COUNT { let _ = c.write_destructible(mut out, f.bollards[i]) }
+    let _ = c.write_f32(mut out, f.sfx_furniture_break_seq.to_f32())
+    true
+}
+
+@budget(max_heap_allocs: 0)
+pub fn read_furniture_snapshot(mut f: FurnitureState, mut c: sim.core.FloatCursor, data: [f32]) -> bool {
+    if c.pos + FURNITURE_SNAPSHOT_FLOATS > data.len() { return false }
+    for i in 0u64..BENCH_COUNT {
+        let (ok, d) = c.read_destructible(data, BENCH_CFG); if !ok { return false }; f.benches[i] = d
+    }
+    for i in 0u64..BOLLARD_COUNT {
+        let (ok, d) = c.read_destructible(data, BOLLARD_CFG); if !ok { return false }; f.bollards[i] = d
+    }
+    let (_, fseq) = c.read_u32(data)
+    f.sfx_furniture_break_seq = fseq
+    recount_broken_furniture(mut f)
+    true
+}

@@ -1,0 +1,408 @@
+namespace sim.slices.character
+
+/// Character mode tags.
+pub const MODE_ON_FOOT: u32 = 0u32
+pub const MODE_IN_VEHICLE: u32 = 1u32
+pub const NO_VEHICLE: u32 = 99u32
+
+/// Animation clip state tags (mirrored in character.ts).
+pub const ANIM_IDLE: u32 = 0u32
+pub const ANIM_WALK: u32 = 1u32
+pub const ANIM_JOG: u32 = 2u32
+pub const ANIM_RUN: u32 = 3u32
+pub const ANIM_JUMP: u32 = 4u32
+pub const ANIM_CROUCH: u32 = 5u32
+pub const ANIM_DRIVE: u32 = 6u32
+pub const ANIM_EMOTE: u32 = 7u32
+pub const ANIM_AIM: u32 = 8u32
+pub const ANIM_INTERACT: u32 = 9u32
+
+/// Bounds & kinematics (1 unit = 1m).
+pub const CHAR_RADIUS: f32 = 0.42f32
+pub const VEHICLE_COLLIDE_RADIUS: f32 = 1.45f32
+pub const ENTER_CAR_DIST: f32 = 3.8f32
+pub const EXIT_SIDE_OFFSET: f32 = 2.15f32
+pub const CHAR_HALF_X: f32 = 24.4f32
+pub const CHAR_HALF_Z: f32 = 90.4f32
+pub const JOG_SPEED: f32 = 6.2f32
+pub const SPRINT_SPEED: f32 = 9.2f32
+pub const CROUCH_SPEED: f32 = 2.4f32
+pub const REVERSE_SPEED: f32 = 2.8f32
+pub const JUMP_VELOCITY: f32 = 5.4f32
+pub const GRAVITY: f32 = -15.5f32
+pub const EMOTE_DURATION: f32 = 2.2f32
+pub const SNAPSHOT_CHAR_FLOATS: u64 = 10u64
+
+/// Per-player playable protagonist state (fixed-capacity, zero-alloc hot ticks).
+pub struct Character {
+    pub active: bool = false
+    pub x: f32 = -4.8f32
+    pub y: f32 = 0.0f32
+    pub z: f32 = 24.0f32
+    pub yaw: f32 = 0.0f32
+    pub vy: f32 = 0.0f32
+    pub speed: f32 = 0.0f32
+    pub mode: u32 = 0u32
+    pub vehicle_id: u32 = 99u32
+    pub anim_state: u32 = 0u32
+    pub stamina: f32 = 1.0f32
+    pub stamina_exhausted: bool = false
+    pub crouch_blend: f32 = 0.0f32
+    pub stride_phase: f32 = 0.0f32
+    pub emote_timer: f32 = 0.0f32
+    pub aim_timer: f32 = 0.0f32
+    pub interact_cooldown: f32 = 0.0f32
+    pub equipped_slot: u32 = 0u32
+    pub muzzle_flash: bool = false
+    pub interacting: bool = false
+    pub prev_interact: bool = false
+    pub prev_crouch: bool = false
+    pub prev_emote: bool = false
+    pub prev_jump: bool = false
+    pub near_vehicle: bool = false
+    pub grounded: bool = true
+    pub color_r: f32 = 0.78f32
+    pub color_g: f32 = 0.23f32
+    pub color_b: f32 = 0.27f32
+}
+
+/// Discrete event flags emitted by one character step.
+@derive(Copy)
+pub struct CharStepResult {
+    pub footstep: bool = false
+    pub jumped: bool = false
+    pub landed: bool = false
+    pub sprinting: bool = false
+    pub interact_pressed: bool = false
+    pub interact_held: bool = false
+    pub emote_started: bool = false
+}
+
+/// Distinct Vice Coast outfit tint palette per player slot.
+pub fn player_jacket_color(id: u32) -> (f32, f32, f32) {
+    if id == 0u32 {
+        (0.86f32, 0.44f32, 0.36f32) // Vice Coral Salmon (distinct from crimson Ferrari!)
+    } else if id == 1u32 {
+        (0.18f32, 0.44f32, 0.84f32) // Pacific Blue
+    } else if id == 2u32 {
+        (0.24f32, 0.66f32, 0.56f32) // Vice Teal
+    } else if id == 3u32 {
+        (0.86f32, 0.62f32, 0.22f32) // Sunset Amber
+    } else if id == 4u32 {
+        (0.56f32, 0.30f32, 0.78f32) // Neon Orchid
+    } else if id == 5u32 {
+        (0.24f32, 0.72f32, 0.78f32) // Lagoon Cyan
+    } else if id == 6u32 {
+        (0.84f32, 0.42f32, 0.20f32) // Terracotta
+    } else {
+        (0.82f32, 0.28f32, 0.58f32) // Flamingo
+    }
+}
+
+pub fn make_character(id: u32, car_x: f32, car_z: f32, active: bool) -> Character {
+    let (cr, cg, cb) = player_jacket_color(id)
+    let side: f32 = if (id & 1u32) == 0u32 { -2.6f32 } else { 2.6f32 }
+    let sx = sim.core.clamp_f32(car_x + side, -CHAR_HALF_X, CHAR_HALF_X)
+    let sz = sim.core.clamp_f32(car_z, -CHAR_HALF_Z, CHAR_HALF_Z)
+    Character {
+        active: active,
+        x: sx, y: 0.0f32, z: sz, yaw: 0.0f32, vy: 0.0f32, speed: 0.0f32,
+        mode: MODE_ON_FOOT, vehicle_id: NO_VEHICLE, anim_state: ANIM_IDLE,
+        stamina: 1.0f32, stamina_exhausted: false, crouch_blend: 0.0f32,
+        stride_phase: 0.0f32, emote_timer: 0.0f32, aim_timer: 0.0f32,
+        interact_cooldown: 0.0f32, equipped_slot: 0u32, muzzle_flash: false, interacting: false,
+        prev_interact: false, prev_crouch: false, prev_emote: false, prev_jump: false,
+        near_vehicle: true, grounded: true,
+        color_r: cr, color_g: cg, color_b: cb,
+    }
+}
+
+priv fn step_toggles(mut c: Character, input_bits: u32, dt: f32) -> (bool, bool) {
+    let fwd = (input_bits & sim.core.INPUT_THROTTLE) != 0u32
+    let back = (input_bits & sim.core.INPUT_BRAKE) != 0u32
+    let left = (input_bits & sim.core.INPUT_LEFT) != 0u32
+    let right = (input_bits & sim.core.INPUT_RIGHT) != 0u32
+    let crouch_btn = (input_bits & sim.core.INPUT_CROUCH) != 0u32
+    let fire_btn = (input_bits & sim.core.INPUT_FIRE) != 0u32
+
+    if crouch_btn && !c.prev_crouch && c.grounded {
+        c.crouch_blend = if c.crouch_blend > 0.5f32 { 0.0f32 } else { 1.0f32 }
+    }
+    c.prev_crouch = crouch_btn
+
+    let emote_started = false
+    let unarmed = c.equipped_slot == 0u32
+    if unarmed && fire_btn && !c.prev_emote && c.grounded && c.emote_timer <= 0.0f32 {
+        c.emote_timer = EMOTE_DURATION
+        c.crouch_blend = 0.0f32
+        emote_started = true
+    }
+    if !unarmed {
+        c.emote_timer = 0.0f32
+    }
+    c.prev_emote = fire_btn
+    if c.emote_timer > 0.0f32 {
+        c.emote_timer = sim.core.clamp_f32(c.emote_timer - dt, 0.0f32, EMOTE_DURATION)
+        if fwd || back || left || right {
+            c.emote_timer = 0.0f32
+        }
+    }
+    if c.aim_timer > 0.0f32 {
+        c.aim_timer = sim.core.clamp_f32(c.aim_timer - dt, 0.0f32, 1.0f32)
+    }
+    (c.crouch_blend > 0.5f32, emote_started)
+}
+
+priv fn step_locomotion(mut c: Character, input_bits: u32, dt: f32) -> (bool, bool, bool) {
+    let fwd = (input_bits & sim.core.INPUT_THROTTLE) != 0u32
+    let back = (input_bits & sim.core.INPUT_BRAKE) != 0u32
+    let left = (input_bits & sim.core.INPUT_LEFT) != 0u32
+    let right = (input_bits & sim.core.INPUT_RIGHT) != 0u32
+    let sprint_btn = (input_bits & sim.core.INPUT_ACTION_ALT) != 0u32
+    let (crouching, emote_started) = step_toggles(mut c, input_bits, dt)
+
+    let steer: f32 = if left && !right { 1.0f32 } else if right && !left { -1.0f32 } else { 0.0f32 }
+    c.yaw = sim.core.wrap_angle(c.yaw + steer * 2.45f32 * dt)
+
+    let can_sprint = !c.stamina_exhausted && c.stamina > 0.04f32
+    let sprinting = fwd && !back && sprint_btn && !crouching && can_sprint && c.grounded
+    let target_speed: f32 = if fwd && !back {
+        if crouching { CROUCH_SPEED } else if sprinting { SPRINT_SPEED } else { JOG_SPEED }
+    } else if back && !fwd {
+        if crouching { -CROUCH_SPEED * 0.7f32 } else { -REVERSE_SPEED }
+    } else {
+        0.0f32
+    }
+
+    let accel: f32 = if target_speed != 0.0f32 { 11.5f32 } else { 13.0f32 }
+    c.speed += (target_speed - c.speed) * sim.core.clamp_f32(accel * dt, 0.0f32, 1.0f32)
+    if sim.core.abs_f32(c.speed) < 0.05f32 && target_speed == 0.0f32 {
+        c.speed = 0.0f32
+    }
+
+    if sprinting {
+        c.stamina = sim.core.clamp_f32(c.stamina - 0.24f32 * dt, 0.0f32, 1.0f32)
+        if c.stamina <= 0.04f32 { c.stamina_exhausted = true }
+    } else {
+        c.stamina = sim.core.clamp_f32(c.stamina + 0.18f32 * dt, 0.0f32, 1.0f32)
+        if c.stamina_exhausted && c.stamina >= 0.20f32 { c.stamina_exhausted = false }
+    }
+
+    let fwd_x = -std.f32.sin(c.yaw)
+    let fwd_z = -std.f32.cos(c.yaw)
+    c.x = sim.core.clamp_f32(c.x + fwd_x * c.speed * dt, -CHAR_HALF_X, CHAR_HALF_X)
+    c.z = sim.core.clamp_f32(c.z + fwd_z * c.speed * dt, -CHAR_HALF_Z, CHAR_HALF_Z)
+    (sprinting, crouching, emote_started)
+}
+
+priv fn resolve_anim_state(c: Character, sprinting: bool, crouching: bool, abs_spd: f32) -> u32 {
+    if !c.grounded {
+        ANIM_JUMP
+    } else if c.interacting {
+        ANIM_INTERACT
+    } else if c.emote_timer > 0.0f32 {
+        ANIM_EMOTE
+    } else if crouching {
+        ANIM_CROUCH
+    } else if (c.aim_timer > 0.0f32 || c.equipped_slot == 1u32 || c.equipped_slot == 3u32) && abs_spd < 1.2f32 {
+        ANIM_AIM
+    } else if sprinting && abs_spd > 4.5f32 {
+        ANIM_RUN
+    } else if abs_spd > 2.8f32 {
+        ANIM_JOG
+    } else if abs_spd > 0.35f32 {
+        ANIM_WALK
+    } else {
+        ANIM_IDLE
+    }
+}
+
+pub fn step_character_on_foot(mut c: Character, input_bits: u32, dt: f32) -> CharStepResult {
+    let interact_btn = (input_bits & sim.core.INPUT_INTERACT) != 0u32
+    let interact_pressed = interact_btn && !c.prev_interact && c.interact_cooldown <= 0.0f32
+    c.prev_interact = interact_btn
+    c.interacting = false
+    if c.interact_cooldown > 0.0f32 {
+        c.interact_cooldown = sim.core.clamp_f32(c.interact_cooldown - dt, 0.0f32, 2.0f32)
+    }
+
+    let (sprinting, crouching, emote_started) = step_locomotion(mut c, input_bits, dt)
+
+    let jump_btn = (input_bits & sim.core.INPUT_JUMP) != 0u32
+    let jumped = false
+    if jump_btn && !c.prev_jump && c.grounded {
+        c.vy = JUMP_VELOCITY
+        c.grounded = false
+        c.crouch_blend = 0.0f32
+        c.emote_timer = 0.0f32
+        jumped = true
+    }
+    c.prev_jump = jump_btn
+
+    let landed = false
+    if !c.grounded {
+        c.vy += GRAVITY * dt
+        c.y += c.vy * dt
+        if c.y <= 0.0f32 {
+            c.y = 0.0f32
+            c.vy = 0.0f32
+            c.grounded = true
+            landed = true
+        }
+    }
+
+    let abs_spd = sim.core.abs_f32(c.speed)
+    let footstep = false
+    if c.grounded && abs_spd > 0.7f32 {
+        let cadence: f32 = if sprinting { 3.55f32 } else if crouching { 1.45f32 } else { 2.55f32 }
+        c.stride_phase += cadence * dt
+        if c.stride_phase >= 1.0f32 {
+            c.stride_phase -= 1.0f32
+            footstep = true
+        }
+    }
+    c.anim_state = resolve_anim_state(c, sprinting, crouching, abs_spd)
+
+    CharStepResult {
+        footstep: footstep,
+        jumped: jumped,
+        landed: landed,
+        sprinting: sprinting,
+        interact_pressed: interact_pressed,
+        interact_held: interact_btn,
+        emote_started: emote_started,
+    }
+}
+
+/// Syncs a seated driver to their Ferrari's left-hand-drive open-top cockpit.
+pub fn sync_character_in_vehicle(
+    mut c: Character,
+    input_bits: u32,
+    car_x: f32,
+    car_y: f32,
+    car_z: f32,
+    car_yaw: f32,
+    car_speed: f32,
+    dt: f32,
+) -> bool {
+    let interact_btn = (input_bits & sim.core.INPUT_INTERACT) != 0u32
+    let exit_pressed = interact_btn && !c.prev_interact && c.interact_cooldown <= 0.0f32
+    c.prev_interact = interact_btn
+    c.prev_crouch = (input_bits & sim.core.INPUT_CROUCH) != 0u32
+    c.prev_jump = (input_bits & sim.core.INPUT_JUMP) != 0u32
+    c.prev_emote = (input_bits & sim.core.INPUT_FIRE) != 0u32
+    if c.interact_cooldown > 0.0f32 {
+        c.interact_cooldown = sim.core.clamp_f32(c.interact_cooldown - dt, 0.0f32, 2.0f32)
+    }
+    let fwd_x = -std.f32.sin(car_yaw)
+    let fwd_z = -std.f32.cos(car_yaw)
+    let right_x = std.f32.cos(car_yaw)
+    let right_z = -std.f32.sin(car_yaw)
+    c.x = car_x - right_x * 0.38f32 + fwd_x * 0.02f32
+    c.y = car_y + 0.02f32
+    c.z = car_z - right_z * 0.38f32 + fwd_z * 0.02f32
+    c.yaw = car_yaw
+    c.vy = 0.0f32
+    c.speed = car_speed
+    c.grounded = true
+    c.near_vehicle = true
+    c.crouch_blend = 0.0f32
+    c.emote_timer = 0.0f32
+    c.aim_timer = 0.0f32
+    c.interacting = false
+    c.muzzle_flash = false
+    c.stamina = sim.core.clamp_f32(c.stamina + 0.25f32 * dt, 0.0f32, 1.0f32)
+    if c.stamina >= 0.20f32 { c.stamina_exhausted = false }
+    c.anim_state = ANIM_DRIVE
+    exit_pressed
+}
+
+pub fn enter_vehicle(mut c: Character, vehicle_id: u32) {
+    c.mode = MODE_IN_VEHICLE
+    c.vehicle_id = vehicle_id
+    c.interact_cooldown = 0.30f32
+    c.anim_state = ANIM_DRIVE
+    c.crouch_blend = 0.0f32
+    c.emote_timer = 0.0f32
+    c.aim_timer = 0.0f32
+    c.interacting = false
+    c.muzzle_flash = false
+    c.grounded = true
+    c.vy = 0.0f32
+}
+
+pub fn exit_vehicle(mut c: Character, car_x: f32, car_z: f32, car_yaw: f32) {
+    let fwd_x = -std.f32.sin(car_yaw)
+    let fwd_z = -std.f32.cos(car_yaw)
+    let right_x = std.f32.cos(car_yaw)
+    let right_z = -std.f32.sin(car_yaw)
+    let min_clear = CHAR_RADIUS + VEHICLE_COLLIDE_RADIUS
+    let ex = car_x - right_x * EXIT_SIDE_OFFSET
+    let ez = car_z - right_z * EXIT_SIDE_OFFSET
+    let bx = CHAR_HALF_X - 0.2f32
+    let bz = CHAR_HALF_Z - 0.2f32
+    let candidates: [(f32, f32); 4] = [
+        (car_x - right_x * EXIT_SIDE_OFFSET, car_z - right_z * EXIT_SIDE_OFFSET),
+        (car_x + right_x * EXIT_SIDE_OFFSET, car_z + right_z * EXIT_SIDE_OFFSET),
+        (car_x - fwd_x * 2.65f32, car_z - fwd_z * 2.65f32),
+        (car_x + fwd_x * 2.65f32, car_z + fwd_z * 2.65f32),
+    ]
+    let picked = false
+    for ci in 0u64..4u64 {
+        let (tx, tz) = candidates[ci]
+        let inside = sim.core.abs_f32(tx) <= bx && sim.core.abs_f32(tz) <= bz
+        let dx = tx - car_x
+        let dz = tz - car_z
+        if !picked && inside && (dx * dx + dz * dz) >= min_clear * min_clear {
+            ex = tx; ez = tz; picked = true
+        }
+    }
+    c.x = sim.core.clamp_f32(ex, -CHAR_HALF_X, CHAR_HALF_X)
+    c.z = sim.core.clamp_f32(ez, -CHAR_HALF_Z, CHAR_HALF_Z)
+    c.y = 0.0f32; c.vy = 0.0f32; c.speed = 0.0f32; c.yaw = car_yaw
+    c.mode = MODE_ON_FOOT; c.vehicle_id = NO_VEHICLE
+    c.interact_cooldown = 0.30f32; c.grounded = true
+    c.anim_state = ANIM_IDLE; c.near_vehicle = true
+}
+
+/// Pushes an on-foot character cleanly out of any vehicle hull (`r = 0.42 + 1.45 = 1.87 m`).
+pub fn resolve_char_vs_vehicle(mut c: Character, car_x: f32, car_z: f32) -> bool {
+    if !c.active || c.mode != MODE_ON_FOOT {
+        return false
+    }
+    let hit = sim.core.resolve_circle_pair(car_x, car_z, c.x, c.z, CHAR_RADIUS + VEHICLE_COLLIDE_RADIUS)
+    if hit.hit {
+        c.x = sim.core.clamp_f32(c.x + hit.nx * hit.depth, -CHAR_HALF_X, CHAR_HALF_X)
+        c.z = sim.core.clamp_f32(c.z + hit.nz * hit.depth, -CHAR_HALF_Z, CHAR_HALF_Z)
+        return true
+    }
+    false
+}
+
+/// Separates two overlapping on-foot characters cleanly.
+pub fn resolve_char_collisions(mut chars: Vec<Character>) {
+    let count = chars.len()
+    for i in 0u64..count {
+        let a = chars[i]
+        if !a.active || a.mode != MODE_ON_FOOT {
+            continue
+        }
+        let j = i + 1u64
+        while j < count {
+            let b = chars[j]
+            if b.active && b.mode == MODE_ON_FOOT {
+                let hit = sim.core.resolve_circle_pair(a.x, a.z, b.x, b.z, CHAR_RADIUS * 2.0f32)
+                if hit.hit {
+                    let push = hit.depth * 0.5f32
+                    a.x = sim.core.clamp_f32(a.x - hit.nx * push, -CHAR_HALF_X, CHAR_HALF_X)
+                    a.z = sim.core.clamp_f32(a.z - hit.nz * push, -CHAR_HALF_Z, CHAR_HALF_Z)
+                    b.x = sim.core.clamp_f32(b.x + hit.nx * push, -CHAR_HALF_X, CHAR_HALF_X)
+                    b.z = sim.core.clamp_f32(b.z + hit.nz * push, -CHAR_HALF_Z, CHAR_HALF_Z)
+                    chars[j] = b
+                }
+            }
+            j += 1u64
+        }
+        chars[i] = a
+    }
+}

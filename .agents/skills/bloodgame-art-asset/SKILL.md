@@ -28,9 +28,9 @@ node web/tests/verify-turntable.mjs --asset <file.glb>
   - `apply_bevel_and_weighted_normals`, `bake_ao_cavity_height_vcol` (`COLOR_0`), `transfer_dome_normals` (foliage), `make_clearcoat_paint_mat(coat_weight=1.0)`, dielectric Fresnel glass.
   - **Hard ARM/ORM `occlusionTexture`:** `verify-assets.mjs` fails by default unless `wire_gltf_occlusion` is wired.
   - Normal maps strictly `Non-Color` OpenGL `nor_gl` (blue mean `> 200`); zero negative/unapplied scales, flipped normals, coplanar z-fighting, or collapsed UVs.
-  - Enterable buildings: real interior shell, separate hinged door mesh, tintable walls split from untinted trim, recessed dark reflective glazing, `>= 0.45 m` clearance, packed ORM scalar guard (`1, 1, '#fff'`).
+  - Enterable buildings: real interior shell, separate hinged door mesh, tintable walls split from untinted trim, recessed dark reflective glazing, `>= 0.45 m` clearance, packed ORM scalar guard (`1, 1, '#fff'`), **warm concrete masonry plinths (`#8e8a82`, never charcoal slate)** sitting on concrete apron/sidewalk skirts (zero cel-outline creases or naked-asphalt placement).
 
 ## 4. `assets/asset-budgets.json` & Stage 2 8-Tile Turntable Gate
-Every `.glb` needs a budget entry plus optional `turntable` metadata (`closeup`: `front | rear | head | top | center`, `tintMesh`, `tint`, `nightEmissives`). Verify with `npm --prefix web run verify:assets && node web/tests/test-verify-assets.mjs && npm --prefix web run verify:turntable`.
+Every `.glb` needs a budget entry plus optional `requireSkin`, `maxJoints`, `requiredAnimations`, and `turntable` metadata (`closeup`: `front | rear | head | top | center`, `poseClip`, `poseTime`, `tintMesh`, `tint`, `nightEmissives`). Verify with `npm --prefix web run verify:assets && node web/tests/test-verify-assets.mjs && npm --prefix web run verify:turntable`.
 
 **8 tiles (`web/test-artifacts/turntables/<asset>.png`):** `front34`, `side + 1.8m scale bar` (check scale & `minY`), `rear34`, `closeup` (seams, cavities, **L0 signage glyph legibility**), `night` (selective glow vs dark glass), `top34`, `clay` (bevels, AO, zero flips/z-fighting), `roughness` (matte vs satin vs clearcoat/metal). A **flat `D0` `research` Turntable Critic** grades all sheets side-by-side against Tier 1 + Tier 2 refs (**`>= 8.0/10` per asset**, `0` critical) before Stage 3.

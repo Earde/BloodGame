@@ -16,7 +16,7 @@ One `NaN`/`Infinity` pixel ruins an entire tile:
 | Negative `sqrt`/`log` | `sqrt(x)` | `sqrt(max(0.0, x))` |
 | Unclamped `mix` | `mix(a, b, t)` | `mix(a, b, clamp(t, 0.0, 1.0))` |
 
-**Intel Arc D3D11 WebGL2 Rule:** Never use `floor()` cell hashes or `fract(sin(dot(...)))` in sky/water shaders — use grid-free analytic multi-sine domain-warped FBM. Static gate `web/tests/verify-resources.mjs` fails Step 5/14 on `inverted-smoothstep`, `driver-unsafe-cell-hash`, `unsafe-glsl-pow`, `csm-chain-order`, dead uniforms, untracked assets, and `nondeterministic-slice-clock` (drive slice animations from Blood `telemetry.tick * 0.016`).
+**Intel Arc D3D11 WebGL2 Rule (Loop v5.3):** Never use `floor()` cell hashes or `fract(sin(dot(...)))` in **any** GLSL shader or `chainOnBeforeCompile` patch — use grid-free analytic multi-sine domain-warped FBM. Static gate `web/tests/verify-resources.mjs` fails Step 5/14 globally on `inverted-smoothstep`, `driver-unsafe-cell-hash`, `unsafe-glsl-pow`, `unsafe-glsl-normalize`, `playable-zone-ts-prop`, `csm-chain-order`, dead uniforms, untracked assets, and `nondeterministic-slice-clock` (drive slice animations from Blood `telemetry.tick * 0.016`).
 
 ## 2. Measured PBR Guidelines (Dielectrics sRGB **`[38, 230]`**, `assets/material-palette.json`)
 
@@ -31,7 +31,7 @@ One `NaN`/`Infinity` pixel ruins an entire tile:
 | Wood (raw / varnish) | Dielectric | `90–155` | `0.0` | `0.60–0.80` / `0.20` | Varnish: `clearcoat: 0.8–1.0`, `0.08–0.12` |
 | Coastal stucco | Dielectric | `155–205` | `0.0` | `0.80–0.92` | Warm sunset bounce |
 
-**Packed ORM Scalar Guard & AOVs:** When a GLB material has `roughnessMap` or `metalnessMap`, keep TS overrides at **`roughness = 1.0, metalness = 1.0, color = '#ffffff'`**. `aov-modes.ts` provides `beauty | clay | value | roughness | normal | albedo | ao`, encoding linear roughness as `pow(max(vec3(rough, metal, 0.18), 0.0001), vec3(2.2))` with bloom disabled outside `beauty` (target `roughnessAov.stdDev >= 0.12`).
+**Packed ORM Scalar Guard & AOVs:** When a GLB material has `roughnessMap` or `metalnessMap`, keep TS overrides at **`roughness = 1.0, metalness = 1.0, color = '#ffffff'`**. `aov-modes.ts` provides `beauty | clay | value | roughness | normal | albedo | ao`, rendering linear roughness bytes (`R=rough, G=metal, B=0.18`) with `NoToneMapping` and bloom disabled outside `beauty` (target `roughnessAov.stdDev >= 0.12`).
 
 ## 3. Safe `CSM` + `onBeforeCompile` Chaining
 Never overwrite `mat.onBeforeCompile` directly. Call `csm.setupMaterial(mat)` **first**, then `chainOnBeforeCompile(mat, uniqueCacheKey, (shader) => { ... })` (`shader-utils.ts`) so `prevCompile` runs first and shader caches never collide.
@@ -62,6 +62,8 @@ roughnessFactor = clamp(roughnessFactor + (0.5 - macroN) * 0.14, 0.04, 1.0);
 
 ## 6. Procedural VFX Atlas & Soft Particles (`vfx-atlas.ts`, `< 1.5 MB` VRAM)
 Bake 4-channel periodic noise + multi-lobe smoke puff + 4-point glint once at startup. Use 2-phase curl-flow advection, age-based noise erosion (`smoothstep(age * 0.65, age * 0.65 + 0.35, puff * noise)`), velocity-stretched streaks for sparks/spray, and optional depth softening against ground/curbs. Zero white circular dot sprites.
+- **Anti-Donut Smoke Rule (Loop v5.2):** Never apply radial `edgeRim` brightening or rotationally-symmetric centered lobe overlays to smoke billboards — both create repeating ring/donut stamp halos. Sample off-center scrolling domain-warped fBm from `noiseAtlasTex` with a soft monotonic elliptical falloff.
+- **AgX Selective Bloom Rule (Loop v5.2):** Small emissive indicator LEDs that must bloom clearly past `DEFAULT_BLOOM_THRESHOLD = 2.10` require pure saturated linear colors at intensity **`>= 3.4`** (`toneMapped: false` on tiny LED meshes) so AgX does not desaturate red into flat salmon.
 
 ## 7. Organic Ocean & Shoreline Foam (`water.ts`)
 Grid-free 6-swell + 6-cross-chop domain-warped analytic normals (zero tiling/cell hashes), Schlick Fresnel (`0.02 + 0.98 * (1-NoV)^5`), tight GGX sun glitter clamped `<= 5.0`, scalloped seawall surf pockets (zero parallel stripes), and horizon aerial haze blended into `uHorizonColor`.

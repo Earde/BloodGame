@@ -3,16 +3,17 @@ namespace sim.slices.vehicle
 pub const MAX_SMOKE: u64 = 48u64
 pub const MAX_SKIDS: u64 = 96u64
 
-/// Pooled billowing tire smoke plume emitted from rear wheels during slip/braking.
+/// Pooled billowing tire smoke plume or compact ground-hugging dust puff.
 @derive(Copy)
 pub struct Smoke {
     pub active: bool = false
+    pub kind: u32 = 0u32
     pub x: f32 = 0.0f32
     pub y: f32 = 0.0f32
     pub z: f32 = 0.0f32
     pub life: f32 = 0.0f32
-    pub max_life: f32 = 0.90f32
-    pub scale: f32 = 0.85f32
+    pub max_life: f32 = 0.72f32
+    pub scale: f32 = 0.42f32
 }
 
 /// Pooled dark rubber skid mark strip stamped on asphalt under slipping/braking rear tires.
@@ -37,7 +38,7 @@ pub struct TrailPool {
 }
 
 pub fn TrailPool.new() -> TrailPool {
-    let smoke_init = Smoke { active: false, x: 0.0f32, y: 0.0f32, z: 0.0f32, life: 0.0f32, max_life: 0.90f32, scale: 0.85f32 }
+    let smoke_init = Smoke { active: false, kind: 0u32, x: 0.0f32, y: 0.0f32, z: 0.0f32, life: 0.0f32, max_life: 0.72f32, scale: 0.42f32 }
     let skid_init = SkidMark { active: false, x: 0.0f32, z: 0.0f32, yaw: 0.0f32, life: 0.0f32, max_life: 9.0f32 }
     TrailPool {
         smoke: Vec.filled<Smoke>(MAX_SMOKE, move smoke_init),
@@ -66,6 +67,38 @@ pub fn TrailPool.clear(mut pool: TrailPool) {
     }
 }
 
+pub fn spawn_foot_dust(mut pool: TrailPool, mut rng: sim.core.Rng, x: f32, z: f32) {
+    let idx = pool.smoke_cursor % MAX_SMOKE
+    pool.smoke_cursor += 1u64
+    pool.smoke[idx] = Smoke {
+        active: true,
+        kind: 1u32,
+        x: x + rng.next_signed() * 0.12f32,
+        y: 0.05f32,
+        z: z + rng.next_signed() * 0.12f32,
+        life: 0.30f32,
+        max_life: 0.30f32,
+        scale: 0.12f32,
+    }
+}
+
+pub fn spawn_engine_smoke(mut pool: TrailPool, mut rng: sim.core.Rng, car_x: f32, car_y: f32, car_z: f32, yaw: f32) {
+    let fwd_x = -std.f32.sin(yaw)
+    let fwd_z = -std.f32.cos(yaw)
+    let idx = pool.smoke_cursor % MAX_SMOKE
+    pool.smoke_cursor += 1u64
+    pool.smoke[idx] = Smoke {
+        active: true,
+        kind: 0u32,
+        x: car_x + fwd_x * 1.25f32 + rng.next_signed() * 0.22f32,
+        y: car_y + 0.92f32,
+        z: car_z + fwd_z * 1.25f32 + rng.next_signed() * 0.22f32,
+        life: 0.85f32,
+        max_life: 0.85f32,
+        scale: 0.38f32,
+    }
+}
+
 pub fn spawn_dual_smoke(mut pool: TrailPool, mut rng: sim.core.Rng, car_x: f32, car_y: f32, car_z: f32, yaw: f32) {
     let fwd_x = -std.f32.sin(yaw)
     let fwd_z = -std.f32.cos(yaw)
@@ -77,12 +110,13 @@ pub fn spawn_dual_smoke(mut pool: TrailPool, mut rng: sim.core.Rng, car_x: f32, 
         pool.smoke_cursor += 1u64
         pool.smoke[idx] = Smoke {
             active: true,
-            x: car_x - fwd_x * 1.48f32 + right_x * side + rng.next_signed() * 0.18f32,
-            y: car_y + 0.18f32,
-            z: car_z - fwd_z * 1.48f32 + right_z * side + rng.next_signed() * 0.18f32,
-            life: 0.90f32,
-            max_life: 0.90f32,
-            scale: 0.72f32,
+            kind: 0u32,
+            x: car_x - fwd_x * 1.48f32 + right_x * side + rng.next_signed() * 0.16f32,
+            y: car_y + 0.14f32,
+            z: car_z - fwd_z * 1.48f32 + right_z * side + rng.next_signed() * 0.16f32,
+            life: 0.72f32,
+            max_life: 0.72f32,
+            scale: 0.42f32,
         }
     }
 }
@@ -117,7 +151,7 @@ pub fn emit_player_trails(mut pool: TrailPool, mut rng: sim.core.Rng, p: Player,
     if smoking && even_smoke_gate {
         spawn_dual_smoke(mut pool, mut rng, p.x, p.y, p.z, p.yaw)
     }
-    let skidding = (p.slip > 0.30f32 && abs_speed > 5.5f32) || (p.braking && abs_speed > 6.5f32)
+    let skidding = sim.core.abs_f32(p.x) <= 9.2f32 && ((p.slip > 0.30f32 && abs_speed > 5.5f32) || (p.braking && abs_speed > 6.5f32))
     if skidding {
         spawn_skids(mut pool, p.x, p.z, p.yaw)
     }
@@ -134,8 +168,13 @@ pub fn step_trails(mut pool: TrailPool, dt: f32) {
         if m.life <= 0.0f32 {
             m.active = false
         } else {
-            m.y += 1.05f32 * dt
-            m.scale += 1.75f32 * dt
+            if m.kind == 1u32 {
+                m.y += 0.18f32 * dt
+                m.scale += 0.28f32 * dt
+            } else {
+                m.y += 0.48f32 * dt
+                m.scale += 0.65f32 * dt
+            }
             active_smoke += 1u32
         }
         pool.smoke[i] = m
@@ -167,9 +206,9 @@ pub fn emit_trails(pool: TrailPool, mut out: Vec<f32>, max_instances: u64, mesh_
             let fade = sim.core.clamp_f32(k.life / k.max_life, 0.08f32, 1.0f32)
             let _ = sim.core.push_instance(
                 mut out, max_instances, mesh_skid,
-                k.x, 0.016f32, k.z,
+                k.x, 0.022f32, k.z,
                 k.yaw, 0.0f32, 0.0f32,
-                0.30f32, 1.0f32, 0.78f32,
+                0.38f32, 1.0f32, 1.08f32,
                 0.05f32, 0.05f32, 0.06f32, fade,
             )
         }

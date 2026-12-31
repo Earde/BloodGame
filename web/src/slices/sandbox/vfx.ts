@@ -17,15 +17,15 @@ function createSoftSkidTexture(): THREE.CanvasTexture {
   const g = c.getContext('2d')!
 
   const gx = g.createLinearGradient(0, 0, w, 0)
-  gx.addColorStop(0.00, 'rgba(14,15,18,0)')
-  gx.addColorStop(0.14, 'rgba(14,15,18,0.34)')
-  gx.addColorStop(0.28, 'rgba(12,13,16,0.72)')
-  gx.addColorStop(0.42, 'rgba(15,16,19,0.46)')
-  gx.addColorStop(0.50, 'rgba(12,13,16,0.76)')
-  gx.addColorStop(0.58, 'rgba(15,16,19,0.46)')
-  gx.addColorStop(0.72, 'rgba(12,13,16,0.72)')
-  gx.addColorStop(0.86, 'rgba(14,15,18,0.34)')
-  gx.addColorStop(1.00, 'rgba(14,15,18,0)')
+  gx.addColorStop(0.00, 'rgba(10,12,16,0)')
+  gx.addColorStop(0.14, 'rgba(10,12,16,0.42)')
+  gx.addColorStop(0.28, 'rgba(8,10,14,0.82)')
+  gx.addColorStop(0.42, 'rgba(10,12,16,0.52)')
+  gx.addColorStop(0.50, 'rgba(8,10,14,0.84)')
+  gx.addColorStop(0.58, 'rgba(10,12,16,0.52)')
+  gx.addColorStop(0.72, 'rgba(8,10,14,0.82)')
+  gx.addColorStop(0.86, 'rgba(10,12,16,0.42)')
+  gx.addColorStop(1.00, 'rgba(10,12,16,0)')
   g.fillStyle = gx
   g.fillRect(0, 0, w, h)
 
@@ -52,19 +52,27 @@ function attachInstanceOpacityShader(mat: THREE.MeshBasicMaterial, cacheKey: str
       '#include <begin_vertex>\nvInstOpacity = aOpacity;',
     )
     shader.fragmentShader = 'varying float vInstOpacity;\n' + shader.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      'diffuseColor.a *= vInstOpacity;\n#include <opaque_fragment>',
+      '#include <map_fragment>',
+      '#include <map_fragment>\ndiffuseColor.a *= vInstOpacity;',
     )
   })
 }
 
-function attachSmokePlumeShader(mat: THREE.MeshBasicMaterial, cacheKey: string): void {
+function attachSmokePlumeShader(
+  mat: THREE.MeshBasicMaterial,
+  noiseAtlasTex: THREE.DataTexture,
+  cacheKey: string,
+): void {
   chainOnBeforeCompile(mat, cacheKey, (shader) => {
+    shader.uniforms.uNoiseAtlas = { value: noiseAtlasTex }
     shader.vertexShader = [
       'attribute float aOpacity;',
+      'attribute float aRot;',
       'varying float vInstOpacity;',
       'varying float vWorldY;',
+      'varying float vCamDist;',
       'varying vec2 vSmokeUv;',
+      'varying float vSmokeRot;',
       '',
     ].join('\n') + shader.vertexShader.replace(
       '#include <begin_vertex>',
@@ -72,39 +80,57 @@ function attachSmokePlumeShader(mat: THREE.MeshBasicMaterial, cacheKey: string):
         '#include <begin_vertex>',
         'vInstOpacity = aOpacity;',
         'vSmokeUv = uv;',
+        'vSmokeRot = aRot;',
         'vec4 wpSmoke = vec4(transformed, 1.0);',
         '#ifdef USE_INSTANCING',
         '  wpSmoke = instanceMatrix * wpSmoke;',
         '#endif',
         'wpSmoke = modelMatrix * wpSmoke;',
         'vWorldY = wpSmoke.y;',
+        'vCamDist = length(wpSmoke.xyz - cameraPosition);',
       ].join('\n'),
     )
     shader.fragmentShader = [
+      'uniform sampler2D uNoiseAtlas;',
       'varying float vInstOpacity;',
       'varying float vWorldY;',
+      'varying float vCamDist;',
       'varying vec2 vSmokeUv;',
+      'varying float vSmokeRot;',
       '',
     ].join('\n') + shader.fragmentShader.replace(
       '#include <map_fragment>',
       [
-        '#ifdef USE_MAP',
-        '  vec4 smokeTexel = texture2D( map, vMapUv );',
-        '  float billow = clamp(smokeTexel.r, 0.0, 1.0);',
-        '  float edgeRim = smoothstep(0.14, 0.48, length(vSmokeUv - vec2(0.5)));',
-        '  float rimLift = smoothstep(0.16, 1.10, vWorldY);',
-        '  vec3 coolBase = vec3(0.76, 0.78, 0.83);',
-        '  vec3 warmTop = vec3(1.0, 0.91, 0.80);',
-        '  vec3 smokeRgb = mix(coolBase, warmTop, clamp(billow * 0.82 + rimLift * (0.20 + 0.30 * edgeRim), 0.0, 1.0));',
+        '  vec2 eUv = (vSmokeUv - vec2(0.5)) * vec2(0.92, 1.08);',
+        '  float eDist = length(eUv);',
+        '  float age = clamp(1.0 - vInstOpacity, 0.0, 1.0);',
+        '  vec2 drift = vec2(vSmokeRot * 0.035, -age * 0.22);',
+        '  vec2 seedOff = vec2(cos(vSmokeRot) * 0.41, sin(vSmokeRot * 1.13) * 0.37);',
+        '  vec2 baseUv = vSmokeUv * 0.62 + seedOff + drift;',
+        '  vec2 warpSample = texture2D(uNoiseAtlas, baseUv * 0.72 + vec2(0.19, -0.31)).rg - vec2(0.5);',
+        '  vec2 warpedUv = baseUv + warpSample * (0.24 + age * 0.10);',
+        '  float nCoarse = texture2D(uNoiseAtlas, warpedUv).r;',
+        '  float nStreak = texture2D(uNoiseAtlas, warpedUv * 1.35 + vec2(0.43, -age * 0.30)).g;',
+        '  float nDetail = texture2D(uNoiseAtlas, warpedUv * 2.15 - vec2(age * 0.18, 0.27)).b;',
+        '  float billow = clamp(nCoarse * 0.44 + nStreak * 0.30 + nDetail * 0.26, 0.0, 1.0);',
+        '  float curlContrast = smoothstep(0.24, 0.78, billow);',
+        '  float ellipFade = max(0.0, 1.0 - smoothstep(0.06, 0.46, eDist));',
+        '  float softMask = ellipFade * ellipFade;',
+        '  float erodeLo = 0.14 + age * 0.48;',
+        '  float wisp = smoothstep(erodeLo, erodeLo + 0.34, curlContrast * (0.62 + 0.68 * ellipFade)) * softMask * 1.18;',
+        '  float coreLift = ellipFade * 0.42 + smoothstep(0.08, 0.86, vWorldY) * 0.38;',
+        '  vec3 coolBase = vec3(0.68, 0.72, 0.79);',
+        '  vec3 warmTop = vec3(1.0, 0.94, 0.86);',
+        '  vec3 smokeRgb = mix(coolBase, warmTop, clamp(curlContrast * 0.68 + coreLift * 0.42, 0.0, 1.0));',
         '  diffuseColor.rgb *= smokeRgb;',
-        '  diffuseColor.a *= smokeTexel.a;',
-        '#endif',
+        '  diffuseColor.a *= wisp;',
       ].join('\n'),
     ).replace(
       '#include <opaque_fragment>',
       [
-        'float groundFade = smoothstep(0.02, 0.42, vWorldY);',
-        'diffuseColor.a *= vInstOpacity * groundFade;',
+        'float groundFade = smoothstep(0.0, 0.08, vWorldY);',
+        'float camFade = smoothstep(0.9, 3.6, vCamDist);',
+        'diffuseColor.a *= vInstOpacity * groundFade * camFade;',
         '#include <opaque_fragment>',
       ].join('\n'),
     )
@@ -113,38 +139,44 @@ function attachSmokePlumeShader(mat: THREE.MeshBasicMaterial, cacheKey: string):
 
 export function createVfxSlice(
   ctx: SliceContext,
-  sharedDiscGeo: THREE.BufferGeometry,
+  _sharedDiscGeo: THREE.BufferGeometry,
 ): RenderSlice {
   const { scene, camera } = ctx
   const atlas = createVfxAtlas()
 
   const skidTex = createSoftSkidTexture()
-  const skidGeo = sharedDiscGeo.clone()
+  const skidGeo: THREE.BufferGeometry = new THREE.PlaneGeometry(1, 1)
+  skidGeo.rotateX(-Math.PI / 2)
   const skidOpacityAttr = new THREE.InstancedBufferAttribute(new Float32Array(CAP_SKID), 1)
   skidGeo.setAttribute('aOpacity', skidOpacityAttr)
   const skidMat = new THREE.MeshBasicMaterial({
     map: skidTex,
     transparent: true,
-    opacity: 0.34,
+    opacity: 0.52,
     depthWrite: false,
+    side: THREE.DoubleSide,
     polygonOffset: true,
-    polygonOffsetFactor: -2,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
   })
-  attachInstanceOpacityShader(skidMat, 'bloodgame-skid-opacity-v3')
+  attachInstanceOpacityShader(skidMat, 'bloodgame-skid-opacity-v7')
   const skidPool = createMeshPool(skidGeo, skidMat, CAP_SKID, { scene })
+  skidPool.renderOrder = 1
 
-  const smokeGeo = new THREE.PlaneGeometry(2.1, 2.1)
+  const smokeGeo = new THREE.PlaneGeometry(3.6, 2.2)
   const smokeOpacityAttr = new THREE.InstancedBufferAttribute(new Float32Array(CAP_SMOKE), 1)
+  const smokeRotAttr = new THREE.InstancedBufferAttribute(new Float32Array(CAP_SMOKE), 1)
   smokeGeo.setAttribute('aOpacity', smokeOpacityAttr)
+  smokeGeo.setAttribute('aRot', smokeRotAttr)
   const smokeMat = new THREE.MeshBasicMaterial({
-    map: atlas.smokePuffTex,
     transparent: true,
     depthWrite: false,
-    opacity: 0.68,
+    opacity: 0.15,
     side: THREE.DoubleSide,
   })
-  attachSmokePlumeShader(smokeMat, 'bloodgame-smoke-groundfade-v4')
+  attachSmokePlumeShader(smokeMat, atlas.noiseAtlasTex, 'bloodgame-smoke-fbm-v10')
   const smokePool = createMeshPool(smokeGeo, smokeMat, CAP_SMOKE, { scene })
+  smokePool.renderOrder = 3
 
   const pools = [skidPool, smokePool]
   const tmpPos = new THREE.Vector3()
@@ -167,14 +199,18 @@ export function createVfxSlice(
 
   const handleSmoke: InstanceHandler = (buf, o) => {
     if (sm >= CAP_SMOKE) return
-    tmpPos.set(buf[o + 1], buf[o + 2], buf[o + 3])
+    const op = Math.max(0.0, Math.min(1.0, buf[o + 13]))
+    const age = 1 - op
+    const grow = 1.25 + age * 1.15
+    tmpPos.set(buf[o + 1] + Math.sin(sm * 2.39996 + buf[o + 3]) * 0.28 * age, buf[o + 2], buf[o + 3])
     tmpQuat.copy(camera.quaternion)
-    tmpScale.set(buf[o + 7], buf[o + 8], buf[o + 9])
+    tmpScale.set(buf[o + 7] * grow * 1.22, buf[o + 8] * grow * 0.86, buf[o + 9] * grow)
     tmpMat.compose(tmpPos, tmpQuat, tmpScale)
     tmpColor.setRGB(buf[o + 10], buf[o + 11], buf[o + 12])
     smokePool.setMatrixAt(sm, tmpMat)
     smokePool.setColorAt(sm, tmpColor)
-    smokeOpacityAttr.setX(sm, Math.max(0.0, Math.min(1.0, buf[o + 13])))
+    smokeOpacityAttr.setX(sm, op)
+    smokeRotAttr.setX(sm, sm * 2.39996 + (buf[o + 1] + buf[o + 3]) * 0.7)
     sm++
   }
 
@@ -192,7 +228,7 @@ export function createVfxSlice(
     endFrame() {
       skidPool.count = sk
       smokePool.count = sm
-      if (sm > 0) smokeOpacityAttr.needsUpdate = true
+      if (sm > 0) { smokeOpacityAttr.needsUpdate = true; smokeRotAttr.needsUpdate = true }
       if (sk > 0) skidOpacityAttr.needsUpdate = true
       flushMeshPools(pools)
     },

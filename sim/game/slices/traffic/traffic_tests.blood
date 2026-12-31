@@ -1,0 +1,134 @@
+namespace sim.slices.traffic
+
+test "traffic cruises along outer lanes and wraps seamlessly" {
+    let t = TrafficState.new()
+    assert t.active_traffic_count == 6u32
+    let start_nb_z = t.cars[0].z
+    let start_sb_z = t.cars[1].z
+    for _ in 0u64..60u64 {
+        step_traffic_ai_car(mut t, 0u64, AI_FLAG_RESPAWN_CLEAR, 0u32, 0.05f32)
+        step_traffic_ai_car(mut t, 1u64, AI_FLAG_RESPAWN_CLEAR, 0u32, 0.05f32)
+    }
+    // NB car wrapped from +62 past -86 back near +84 or moved strongly north (-Z).
+    assert t.cars[0].z != start_nb_z
+    assert t.cars[1].z != start_sb_z
+    assert t.cars[0].x == LANE_NB_X
+    assert t.cars[1].x == LANE_SB_X
+    // Force wrap test directly.
+    let c0 = t.cars[0]; c0.z = -85.8f32; c0.speed = CRUISE_SPEED; t.cars[0] = c0
+    step_traffic_ai_car(mut t, 0u64, AI_FLAG_RESPAWN_CLEAR, 0u32, 0.05f32)
+    assert t.cars[0].z >= 80.0f32
+    let c1 = t.cars[1]; c1.z = 85.8f32; c1.speed = CRUISE_SPEED; t.cars[1] = c1
+    step_traffic_ai_car(mut t, 1u64, AI_FLAG_RESPAWN_CLEAR, 0u32, 0.05f32)
+    assert t.cars[1].z <= -80.0f32
+}
+
+test "defensive yield brakes smoothly and sounds horn with cooldown" {
+    let t = TrafficState.new()
+    let c = t.cars[0]
+    assert is_ahead_in_lane(c, c.x, c.z - 8.0f32, YIELD_SCAN_DIST)
+    assert !is_ahead_in_lane(c, c.x + 4.0f32, c.z - 8.0f32, YIELD_SCAN_DIST)
+    for _ in 0u64..40u64 {
+        step_traffic_ai_car(mut t, 0u64, AI_FLAG_BLOCKED | AI_FLAG_RESPAWN_CLEAR, 0u32, 0.05f32)
+    }
+    assert t.cars[0].braking
+    assert t.cars[0].speed < 0.1f32
+    assert t.sfx_traffic_horn_seq == 1u32
+    // When cleared, accelerates back toward cruise speed.
+    for _ in 0u64..40u64 {
+        step_traffic_ai_car(mut t, 0u64, AI_FLAG_RESPAWN_CLEAR, 0u32, 0.05f32)
+    }
+    assert !t.cars[0].braking
+    assert t.cars[0].speed > 6.0f32
+}
+
+test "vcpd pursuit enables strobe siren speed boost when wanted level >= 1" {
+    let t = TrafficState.new()
+    for _ in 0u64..30u64 {
+        step_traffic_ai_car(mut t, 4u64, AI_FLAG_RESPAWN_CLEAR, 1u32, 0.05f32)
+    }
+    recount_traffic(mut t)
+    assert t.cars[4].siren_on
+    assert t.vcpd_pursuit_active == 1u32
+    assert t.sfx_traffic_siren_seq >= 1u32
+    assert t.cars[4].speed > CRUISE_SPEED + 2.0f32
+}
+
+test "traffic shoot disable and 20s auto-repair cycle" {
+    let t = TrafficState.new()
+    let c = t.cars[0]
+    let (hit1, _, _, _, broke1) = apply_traffic_weapon_hit(mut t, c.x, c.z + 6.0f32, 0.0f32, 15.0f32, 25.0f32)
+    assert hit1
+    assert !broke1
+    let (hit2, _, _, _, broke2) = apply_traffic_weapon_hit(mut t, c.x, c.z + 6.0f32, 0.0f32, 15.0f32, 30.0f32)
+    assert hit2
+    assert broke2
+    assert t.disabled_traffic_count == 1u32
+    assert t.sfx_traffic_disable_seq == 1u32
+    // Advance past fall + 20s hold + 1.5s repair.
+    for _ in 0u64..260u64 {
+        step_traffic_ai_car(mut t, 0u64, AI_FLAG_RESPAWN_CLEAR, 0u32, 0.09f32)
+    }
+    recount_traffic(mut t)
+    assert t.cars[0].d.state == sim.core.DESTRUCT_INTACT
+    assert t.disabled_traffic_count == 0u32
+}
+
+test "traffic hijack grants wanted level and releases on exit" {
+    let t = TrafficState.new()
+    let c0 = t.cars[0]; c0.speed = 2.0f32; t.cars[0] = c0
+    let (pk, pidx, _) = nearest_hijack_prompt(t, c0.x + 1.5f32, c0.z)
+    assert pk == PROMPT_HIJACK_CAR
+    assert pidx == 0u64
+    let (ok, w_add) = hijack_traffic_car(mut t, 0u64, 0u32)
+    assert ok
+    assert w_add == 1u32
+    assert t.traffic_hijack_count == 1u32
+    assert t.sfx_traffic_hijack_seq == 1u32
+    // VCPD hijack grants 2 stars.
+    let (ok_v, w_v) = hijack_traffic_car(mut t, 4u64, 1u32)
+    assert ok_v
+    assert w_v == 2u32
+    release_traffic_driver(mut t, 0u64)
+    assert t.cars[0].driver_id == NO_DRIVER
+    assert t.cars[0].idle_timer == HIJACK_IDLE_RESUME_S
+}
+
+@budget(max_heap_allocs: 0)
+priv fn run_traffic_zero_alloc_step(mut t: TrafficState, mut buf: [f32]) {
+    step_traffic_ai_car(mut t, 0u64, AI_FLAG_RESPAWN_CLEAR, 1u32, 0.016f32)
+    let cw = sim.core.FloatCursor.new(0u64)
+    let _ = write_traffic_snapshot(t, mut cw, mut buf)
+    let cr = sim.core.FloatCursor.new(0u64)
+    let _ = read_traffic_snapshot(mut t, mut cr, buf)
+}
+
+test "traffic snapshot round-trip rejects NaN and is deterministic zero-alloc" {
+    let a = TrafficState.new()
+    let b = TrafficState.new()
+    let c = a.cars[4]; c.x = 5.5f32; c.z = -12.0f32; c.siren_on = true; c.braking = true; c.driver_id = 0u32; a.cars[4] = c
+    a.traffic_hijack_count = 3u32; a.sfx_traffic_horn_seq = 5u32; a.sfx_traffic_siren_seq = 2u32
+    recount_traffic(mut a)
+    let buf: [f32; 72] = [0.0f32; 72]
+    let cw = sim.core.FloatCursor.new(0u64)
+    assert write_traffic_snapshot(a, mut cw, mut buf)
+    let cr = sim.core.FloatCursor.new(0u64)
+    assert read_traffic_snapshot(mut b, mut cr, buf)
+    assert b.cars[4].x == 5.5f32
+    assert b.cars[4].z == -12.0f32
+    assert b.cars[4].siren_on
+    assert b.cars[4].braking
+    assert b.cars[4].driver_id == 0u32
+    assert b.traffic_hijack_count == 3u32
+    assert b.sfx_traffic_horn_seq == 5u32
+    assert b.sfx_traffic_siren_seq == 2u32
+
+    let bad: [f32; 72] = [0.0f32; 72]
+    let cb = sim.core.FloatCursor.new(0u64)
+    let _ = write_traffic_snapshot(a, mut cb, mut bad)
+    bad[10] = 0.0f32 / 0.0f32
+    assert !validate_traffic_snapshot(bad, 0u64)
+
+    let zbuf: [f32; 72] = [0.0f32; 72]
+    run_traffic_zero_alloc_step(mut b, mut zbuf)
+}

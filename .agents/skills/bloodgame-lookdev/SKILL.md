@@ -34,5 +34,5 @@ Outputs: **`ref-triptych-compare.png`** (3×2 ref vs live), **`aov-contact-sheet
 | `referenceMetrics` deltas | Track entropy/contrast/edge/luma close to refs | Fix lighting/composition/density before post-FX |
 | `upperBandJumpCount` | Low (no sky banding or flat horizon seam) | Smooth sky shader + add horizon dressing |
 
-## Stage 3 Unified LookDev Pre-Critic
-Before Stage 4 `verify.ps1` (when visual/HUD changes), `D0` spawns **1 flat `research` Pre-Critic** ([RECURSIVE_AGENTS.md](../../../docs/RECURSIVE_AGENTS.md) §6.4). Require **`>= 8.0/10`** + hard-passing `metrics.json` + zero structural defects. Tag fixes `L0|L1|L2|L3` (`L0` edits Blender `.py`).
+## Stage 3 Full-Evidence Unified LookDev Pre-Critic
+Run the Scenario & P2P Lead BEFORE the Pre-Critic. `D0` spawns **1 flat `research` Pre-Critic** ([RECURSIVE_AGENTS.md](../../../docs/RECURSIVE_AGENTS.md) §6.4) inspecting BOTH `lookdev/` PNGs + `metrics.json` AND `00-core-sandbox/04-filmstrip.png` + `<NN>-<slug>/*.png`. Require **`>= 8.0/10`** + hard-passing `metrics.json` + zero structural defects (incl. zero cel-outline plinth AO, zero donut smoke rings, zero head occlusion/clipped signage, crisp AgX red bloom, dark-state unlit globes, full-perimeter coastal landside grounding with **zero floating pier**, curving road vista closure, tracked `edgeDensityRatio`, close-up prop `>= 15%` viewport height). Tag fixes `L0|L1|L2|L3` (`L0` edits Blender `.py`).

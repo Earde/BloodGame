@@ -12,6 +12,33 @@ pub struct CameraState {
     pub fov: f32 = 56.0f32
 }
 
+pub fn update_character_camera(
+    mut cam: CameraState,
+    ch: sim.slices.character.Character,
+    tick: u64,
+    impact_shake: f32,
+) {
+    let fwd_x = -std.f32.sin(ch.yaw)
+    let fwd_z = -std.f32.cos(ch.yaw)
+    let right_x = std.f32.cos(ch.yaw)
+    let right_z = -std.f32.sin(ch.yaw)
+    let speed_norm = sim.core.clamp_f32(sim.core.abs_f32(ch.speed) / sim.slices.character.SPRINT_SPEED, 0.0f32, 1.0f32)
+    let dist: f32 = 3.35f32 + speed_norm * 0.50f32
+    let crouch_drop = ch.crouch_blend * 0.40f32
+    let eye_h: f32 = ch.y + 1.62f32 - crouch_drop
+    let shoulder_off: f32 = 0.58f32
+    let shake_x = std.f32.sin(tick.to_f32() * 1.9f32) * impact_shake * 0.14f32
+    let shake_y = std.f32.cos(tick.to_f32() * 2.7f32) * impact_shake * 0.09f32
+
+    cam.x = ch.x - fwd_x * dist + right_x * shoulder_off + shake_x
+    cam.y = eye_h + 0.18f32 + shake_y
+    cam.z = ch.z - fwd_z * dist + right_z * shoulder_off
+    cam.target_x = ch.x + fwd_x * 4.0f32 + right_x * (shoulder_off * 0.55f32)
+    cam.target_y = ch.y + 1.24f32 - crouch_drop * 0.55f32
+    cam.target_z = ch.z + fwd_z * 4.0f32 + right_z * (shoulder_off * 0.55f32)
+    cam.fov = 52.0f32 + speed_norm * 8.0f32
+}
+
 pub fn update_chase_camera(mut cam: CameraState, p: sim.slices.vehicle.Player, tick: u64, impact_shake: f32) {
     let fwd_x = -std.f32.sin(p.yaw)
     let fwd_z = -std.f32.cos(p.yaw)

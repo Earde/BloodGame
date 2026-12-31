@@ -1,0 +1,83 @@
+namespace sim.slices.traffic
+
+@budget(max_heap_allocs: 0)
+pub fn write_traffic_snapshot(t: TrafficState, mut c: sim.core.FloatCursor, mut out: [f32]) -> bool {
+    if c.pos + TRAFFIC_SNAPSHOT_FLOATS > out.len() { return false }
+    for i in 0u64..TRAFFIC_COUNT {
+        let car = t.cars[i]
+        let packed_flags: u32 = car.driver_id
+            | (if car.braking { 256u32 } else { 0u32 })
+            | (if car.siren_on { 512u32 } else { 0u32 })
+            | (if car.hijack_paid { 1024u32 } else { 0u32 })
+        let _ = c.write_f32(mut out, car.x)
+        let _ = c.write_f32(mut out, car.y)
+        let _ = c.write_f32(mut out, car.z)
+        let _ = c.write_f32(mut out, car.yaw)
+        let _ = c.write_f32(mut out, car.speed)
+        let _ = c.write_f32(mut out, car.pitch)
+        let _ = c.write_f32(mut out, car.roll)
+        let _ = c.write_f32(mut out, car.d.state.to_f32())
+        let _ = c.write_f32(mut out, car.d.hp)
+        let _ = c.write_f32(mut out, car.d.timer)
+        let _ = c.write_f32(mut out, packed_flags.to_f32())
+    }
+    let _ = c.write_f32(mut out, t.traffic_hijack_count.to_f32())
+    let _ = c.write_f32(mut out, t.sfx_traffic_horn_seq.to_f32())
+    let _ = c.write_f32(mut out, t.sfx_traffic_siren_seq.to_f32())
+    let _ = c.write_f32(mut out, t.sfx_traffic_hijack_seq.to_f32())
+    let _ = c.write_f32(mut out, t.sfx_traffic_disable_seq.to_f32())
+    let _ = c.write_f32(mut out, t.vcpd_pursuit_active.to_f32())
+    true
+}
+
+pub fn validate_traffic_snapshot(data: [f32], offset: u64) -> bool {
+    if data.len() < offset + TRAFFIC_SNAPSHOT_FLOATS { return false }
+    for k in 0u64..TRAFFIC_SNAPSHOT_FLOATS {
+        if !std.f32.is_finite(data[offset + k]) { return false }
+    }
+    true
+}
+
+@budget(max_heap_allocs: 0)
+pub fn read_traffic_snapshot(mut t: TrafficState, mut c: sim.core.FloatCursor, data: [f32]) -> bool {
+    if !validate_traffic_snapshot(data, c.pos) { return false }
+    for i in 0u64..TRAFFIC_COUNT {
+        let car = t.cars[i]
+        let (_, px) = c.read_clamped_f32(data, -TRAFFIC_HALF_X, TRAFFIC_HALF_X)
+        let (_, py) = c.read_clamped_f32(data, 0.0f32, 2.0f32)
+        let (_, pz) = c.read_clamped_f32(data, -TRAFFIC_HALF_Z, TRAFFIC_HALF_Z)
+        let (_, pyaw) = c.read_clamped_f32(data, -1.0e4f32, 1.0e4f32)
+        let (_, pspd) = c.read_clamped_f32(data, -TRAFFIC_MAX_REVERSE, TRAFFIC_MAX_SPEED)
+        let (_, ppitch) = c.read_clamped_f32(data, -0.25f32, 0.25f32)
+        let (_, proll) = c.read_clamped_f32(data, -0.25f32, 0.25f32)
+        let (_, dst) = c.read_u32(data)
+        let (_, dhp) = c.read_clamped_f32(data, 0.0f32, TRAFFIC_CFG.max_hp)
+        let (_, dtim) = c.read_clamped_f32(data, 0.0f32, 60.0f32)
+        let (_, packed) = c.read_u32(data)
+        let raw_drv = packed & 255u32
+        car.x = px; car.y = py; car.z = pz; car.yaw = pyaw; car.speed = pspd
+        car.pitch = ppitch; car.roll = proll
+        car.d = sim.core.Destructible {
+            state: if dst <= sim.core.DESTRUCT_REPAIRING { dst } else { sim.core.DESTRUCT_INTACT },
+            hp: dhp, timer: dtim,
+        }
+        car.driver_id = if raw_drv < 8u32 { raw_drv } else { NO_DRIVER }
+        car.braking = (packed & 256u32) != 0u32
+        car.siren_on = (packed & 512u32) != 0u32
+        car.hijack_paid = (packed & 1024u32) != 0u32
+        t.cars[i] = car
+    }
+    let (_, hijacks) = c.read_u32(data)
+    let (_, s_horn) = c.read_u32(data)
+    let (_, s_siren) = c.read_u32(data)
+    let (_, s_hijack) = c.read_u32(data)
+    let (_, s_disable) = c.read_u32(data)
+    let (_, _) = c.read_u32(data)
+    t.traffic_hijack_count = hijacks
+    t.sfx_traffic_horn_seq = s_horn
+    t.sfx_traffic_siren_seq = s_siren
+    t.sfx_traffic_hijack_seq = s_hijack
+    t.sfx_traffic_disable_seq = s_disable
+    recount_traffic(mut t)
+    true
+}

@@ -10,8 +10,11 @@ export interface StylizedWaterOptions {
   deepColor?: THREE.ColorRepresentation
   foamColor?: THREE.ColorRepresentation
   shoreZ?: number
+  shoreHalfWidthX?: number
   shoreDirection?: 1 | -1
   shoreDepthRange?: number
+  shoreMode?: 'peninsula' | 'eastCoast'
+  shoreEastX?: number
   fogDensity?: number
   maxGlitter?: number
   waveScale?: number
@@ -80,8 +83,11 @@ uniform vec3 uShallowColor;
 uniform vec3 uDeepColor;
 uniform vec3 uFoamColor;
 uniform float uShoreZ;
+uniform float uShoreHalfWidthX;
 uniform float uShoreDir;
 uniform float uShoreRange;
+uniform float uShoreMode;
+uniform float uShoreEastX;
 uniform float uFogDensity;
 uniform float uMaxGlitter;
 uniform float uNightMix;
@@ -172,7 +178,7 @@ vec3 analyticWaterNormal(vec2 p, float t, float s, float detailFade) {
 }
 
 float ggxSunGlitter(vec3 N, vec3 V, vec3 L, float rough) {
-  vec3 H = normalize(V + L);
+  vec3 H = normalize(V + L + vec3(1e-5));
   float NoH = max(dot(N, H), 0.0);
   float NoL = max(dot(N, L), 0.0);
   float NoV = max(dot(N, V), 0.001);
@@ -189,17 +195,21 @@ void main() {
   vec3 toCam = cameraPosition - vWorldPos;
   float camDist = length(toCam);
   vec3 V = toCam / max(camDist, 0.001);
-  vec3 L = normalize(uSunDir);
+  vec3 L = normalize(uSunDir + vec3(1e-5));
 
   float detailFade = mix(1.0, 0.28, smoothstep(55.0, 290.0, camDist));
   float swellFade = mix(1.0, 0.48, smoothstep(130.0, 440.0, camDist));
   vec3 rawN = analyticWaterNormal(vWorldPos.xz, uTime, uWaveScale, detailFade);
   vec3 N = normalize(mix(vec3(0.0, 1.0, 0.0), rawN, swellFade));
 
-  // Shore distance & deeper 3-stop coastal gradient: turquoise -> marine azure -> navy-cobalt
-  float shoreDist = max((vWorldPos.z - uShoreZ) * uShoreDir, 0.0);
+  // Shore distance: peninsula causeway or curving East coastline (zero water behind West land).
+  vec2 penD = max(vec2(abs(vWorldPos.x) - uShoreHalfWidthX, (vWorldPos.z - uShoreZ) * uShoreDir), vec2(0.0));
+  float penShoreDist = length(penD);
+  float eastCurve = uShoreEastX + sin(vWorldPos.z * 0.022) * 5.5 + cos(vWorldPos.z * 0.053) * 2.4;
+  float eastShoreDist = max(vWorldPos.x - eastCurve, 0.0);
+  float shoreDist = mix(penShoreDist, eastShoreDist, uShoreMode);
   float depthRatio = clamp(shoreDist / max(uShoreRange, 1.0), 0.0, 1.0);
-  vec3 shallowTurq = mix(uShallowColor, vec3(0.045, 0.340, 0.400), 0.42);
+  vec3 shallowTurq = mix(uShallowColor, vec3(0.045, 0.340, 0.400), 0.42) * mix(1.0, 0.18, uNightMix);
   vec3 midAzure = vec3(0.007, 0.112, 0.295);
   vec3 deepCobalt = mix(uDeepColor * 0.55, vec3(0.004, 0.036, 0.125), 0.60);
   vec3 shallowToMid = mix(shallowTurq, midAzure, smoothstep(0.0, 0.34, depthRatio));
@@ -216,9 +226,9 @@ void main() {
   float facetShade = mix(0.56, 1.32, facingLight * 0.60 + NoL * 0.40);
 
   // Turquoise subsurface scatter glowing through sunlit nearshore & wave crests
-  vec3 sssDir = normalize(L + N * 0.52);
-  float sss = pow(max(dot(V, -sssDir), 0.0), 3.2) * crestMask;
-  float ridgeGlow = pow(max(crestMask, 0.0), 2.4) * (0.42 + 0.58 * facingLight);
+  vec3 sssDir = normalize(L + N * 0.52 + vec3(1e-5));
+  float sss = pow(max(dot(V, -sssDir), 0.0001), 3.2) * crestMask;
+  float ridgeGlow = pow(max(crestMask, 0.0001), 2.4) * (0.42 + 0.58 * facingLight);
   vec3 sssTint = mix(shallowTurq * 1.45, vec3(0.025, 0.30, 0.38), 0.45);
 
   vec3 waterBody = baseBody * facetShade;
@@ -227,7 +237,7 @@ void main() {
 
   // Fresnel sky reflection: deep marine blue zenith warming gently near sunset horizon
   float NoV = max(dot(N, V), 0.0);
-  float fresnel = clamp(0.04 + 0.96 * pow(max(1.0 - NoV, 0.0), 4.0), 0.0, 1.0);
+  float fresnel = clamp(0.04 + 0.96 * pow(max(1.0 - NoV, 0.0001), 4.0), 0.0, 1.0);
   vec3 reflDir = reflect(-V, N);
   float skyUp = clamp(reflDir.y * 1.75 + 0.10, 0.0, 1.0);
   vec3 skyZenith = mix(vec3(0.024, 0.115, 0.320), vec3(0.006, 0.018, 0.062), uNightMix);
@@ -239,7 +249,7 @@ void main() {
   vec2 viewDirXZ = -V.xz / max(length(V.xz), 0.0001);
   vec2 sunDirXZ = L.xz / max(length(L.xz), 0.0001);
   float sunAzim = max(dot(viewDirXZ, sunDirXZ), 0.0);
-  float ribbonEnv = pow(max(sunAzim, 0.0), 5.0) * smoothstep(25.0, 190.0, camDist);
+  float ribbonEnv = pow(max(sunAzim, 0.0001), 5.0) * smoothstep(25.0, 190.0, camDist);
 
   float specBroad = ggxSunGlitter(N, V, L, 0.20) * 0.58;
   float specTight = ggxSunGlitter(N, V, L, 0.052) * 2.15;
@@ -249,43 +259,37 @@ void main() {
   float horizonLift = mix(0.65, 1.55, smoothstep(45.0, 280.0, camDist));
   float glitterCore = (specBroad + specTight * (0.55 + 0.95 * glintSpark) + specMicro * glintSpark) * horizonLift;
   float pathRibbon = ribbonEnv * (0.28 + 0.92 * crestMask) * (0.55 + 0.95 * glintSpark);
-  float glitter = min((glitterCore * (0.48 + 0.52 * fresnel) + pathRibbon * 1.45) * mix(1.30, 0.58, uNightMix), uMaxGlitter);
+  float glitter = min((glitterCore * (0.48 + 0.52 * fresnel) + pathRibbon * 1.45) * mix(1.30, 0.22, uNightMix), uMaxGlitter);
   vec3 sunGlintColor = mix(mix(uSunColor, vec3(1.22, 0.78, 0.40), 0.48), vec3(0.58, 0.76, 1.0), uNightMix);
   color += sunGlintColor * glitter * (0.45 + 0.55 * fresnel);
 
   // Subtle cool facet glint off non-sun-facing crests for depth across the bay
-  vec3 skyL = normalize(vec3(-L.x, 0.74, -L.z));
+  vec3 skyL = normalize(vec3(-L.x, 0.74, -L.z) + vec3(1e-5));
   float skySpec = ggxSunGlitter(N, V, skyL, 0.26) * 0.16 * (0.4 + 0.6 * crestMask);
   color += mix(vec3(0.24, 0.58, 0.82), vec3(0.14, 0.28, 0.52), uNightMix) * min(skySpec, 0.55);
 
-  // Domain-warped organic scalloped surf pockets hugging the seawall (0..14m) — zero parallel stripes
-  float pocketBig = organicFbm(vec2(vWorldPos.x * 0.11 + 3.1, shoreDist * 0.16), uTime * 0.45);
-  float pocketMid = organicFbm(vec2(vWorldPos.x * 0.28 - 7.4, shoreDist * 0.26), uTime * 0.72);
+  // Isotropic rotated world-space organic foam hugging the shoreline (0..3.6m) — zero parallel bands.
+  vec2 rotUv = vec2(vWorldPos.x * 0.84 - vWorldPos.z * 0.54, vWorldPos.x * 0.54 + vWorldPos.z * 0.84);
+  float pocketBig = organicFbm(rotUv * 0.14, uTime * 0.42);
+  float pocketMid = organicFbm(rotUv * 0.31 + vec2(4.7, -2.9), uTime * 0.68);
   float foamLace = organicFbm(vWorldPos.xz * 0.78 + vec2(uTime * 0.22, -uTime * 0.18), uTime * 1.15);
   float foamFine = organicFbm(vWorldPos.xz * 1.95 - vec2(uTime * 0.35, uTime * 0.28), uTime * 1.55);
 
-  float edgeWarp = (pocketBig - 0.5) * 7.6 + (pocketMid - 0.5) * 3.8;
+  float edgeWarp = (pocketBig - 0.5) * 3.8 + (pocketMid - 0.5) * 1.8;
   float warpedDist = max(shoreDist + edgeWarp, 0.0);
 
-  // Broken lacy edge wash immediately against seawall rocks
-  float shoreWash = (1.0 - smoothstep(0.4, 5.2, warpedDist))
-                  * smoothstep(0.30, 0.72, foamLace * 0.65 + foamFine * 0.35);
-
-  // Irregular scalloped surge pockets inside 0..14m that ebb and flow asynchronously
-  float surgePulse = 0.5 + 0.5 * sin(uTime * 1.35 + pocketBig * 5.8 + pocketMid * 3.4);
-  float pocketMask = smoothstep(0.46, 0.80, pocketBig * 0.68 + pocketMid * 0.32);
-  float pocketReach = (1.0 - smoothstep(2.0, 14.0, warpedDist)) * smoothstep(0.0, 2.2, warpedDist + 1.2);
-  float pocketFoam = pocketMask * pocketReach * smoothstep(0.38, 0.78, surgePulse * 0.52 + foamLace * 0.48)
-                   * smoothstep(0.32, 0.74, foamLace * 0.55 + foamFine * 0.45);
+  // Broken lacy edge wash immediately against seawall rocks / sand skirt
+  float shoreWash = (1.0 - smoothstep(0.2, 3.6, warpedDist))
+                  * smoothstep(0.36, 0.76, foamLace * 0.60 + foamFine * 0.40);
 
   // Sparse wind-driven whitecaps riding highest open-ocean crests in organic gust clusters
-  float gustPatch = smoothstep(0.52, 0.84, organicFbm(vWorldPos.xz * 0.065, uTime * 0.38));
-  float capBreakup = smoothstep(0.48, 0.86, foamLace * 0.55 + foamFine * 0.45);
-  float crestFoam = smoothstep(0.73, 0.96, vWaveCrest) * gustPatch * capBreakup
-                  * 0.48 * mix(1.0, 0.35, smoothstep(95.0, 300.0, camDist));
+  float gustPatch = smoothstep(0.56, 0.88, organicFbm(vWorldPos.xz * 0.065, uTime * 0.38));
+  float capBreakup = smoothstep(0.50, 0.88, foamLace * 0.55 + foamFine * 0.45);
+  float crestFoam = smoothstep(0.76, 0.97, vWaveCrest) * gustPatch * capBreakup
+                  * 0.34 * mix(1.0, 0.30, smoothstep(95.0, 300.0, camDist));
 
-  float foamMask = clamp(max(shoreWash * 0.90, pocketFoam * 0.82) + crestFoam, 0.0, 0.90);
-  vec3 litFoam = uFoamColor * mix(vec3(1.03, 0.98, 0.94), vec3(0.28, 0.36, 0.50), uNightMix);
+  float foamMask = clamp(shoreWash * 0.78 + crestFoam, 0.0, 0.82) * mix(1.0, 0.16, uNightMix);
+  vec3 litFoam = uFoamColor * mix(vec3(1.02, 0.97, 0.93), vec3(0.18, 0.25, 0.36), uNightMix);
   color = mix(color, litFoam, foamMask);
 
   // Soft horizon haze blending distant ocean seamlessly into uHorizonColor sunset mist
@@ -306,6 +310,11 @@ void main() {
   #include <colorspace_fragment>
 }
 `
+
+/** Shared curving East coastline formula matching `backdrop.ts` beach & foam. */
+export function sampleEastShoreX(z: number, shoreEastX = 52.0): number {
+  return shoreEastX + Math.sin(z * 0.022) * 5.5 + Math.cos(z * 0.053) * 2.4
+}
 
 export function createStylizedWater(
   opts: StylizedWaterOptions = {},
@@ -331,10 +340,13 @@ export function createStylizedWater(
       uDeepColor: { value: new THREE.Color(opts.deepColor ?? 0x091f42) },
       uFoamColor: { value: new THREE.Color(opts.foamColor ?? 0xf0f9fc) },
       uShoreZ: { value: opts.shoreZ ?? 0.0 },
+      uShoreHalfWidthX: { value: opts.shoreHalfWidthX ?? 25.5 },
       uShoreDir: { value: opts.shoreDirection ?? 1.0 },
       uShoreRange: { value: opts.shoreDepthRange ?? 45.0 },
+      uShoreMode: { value: opts.shoreMode === 'eastCoast' ? 1.0 : 0.0 },
+      uShoreEastX: { value: opts.shoreEastX ?? 48.0 },
       uFogDensity: { value: opts.fogDensity ?? 0.0022 },
-      uMaxGlitter: { value: opts.maxGlitter ?? 5.5 },
+      uMaxGlitter: { value: opts.maxGlitter ?? 4.8 },
       uNightMix: { value: 0.0 },
     },
     fog: false,
@@ -370,4 +382,13 @@ export function createStylizedWater(
   }
 
   return { mesh, material, update, dispose }
+}
+
+/** Shared Vice Coast West coastal park & undulating dune elevation (used by backdrop & boulevard). */
+export function sampleWestParkHeight(x: number, z: number): number {
+  const f = Math.min(1, Math.max(0, (-24.4 - x) / 360.0))
+  const s = Math.sqrt(f)
+  if (s <= 0.001) return -0.02
+  const dune = Math.sin(x * 0.028 + z * 0.022) * 2.4 + Math.cos(x * 0.062 - z * 0.038) * 1.4 + s * 15.0
+  return Math.max(0.04, dune * Math.min(1.0, s * 4.2))
 }

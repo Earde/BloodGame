@@ -1,0 +1,71 @@
+namespace sim.slices.fuel
+
+@budget(max_heap_allocs: 0)
+pub fn write_fuel_snapshot(fs: FuelStationState, mut c: sim.core.FloatCursor, mut out: [f32]) -> bool {
+    for i in 0u64..PUMP_COUNT {
+        let p = fs.pumps[i]
+        if !c.write_destructible(mut out, p.d) { return false }
+        let _ = c.write_f32(mut out, if p.igniting { 1.0f32 } else { 0.0f32 })
+        let _ = c.write_f32(mut out, p.ignite_timer)
+    }
+    let _ = c.write_f32(mut out, if fs.door_open { 1.0f32 } else { 0.0f32 })
+    let _ = c.write_f32(mut out, fs.door_angle)
+    let _ = c.write_f32(mut out, fs.register_it.state.to_f32())
+    let _ = c.write_f32(mut out, fs.register_it.timer)
+    let _ = c.write_f32(mut out, if fs.register_looted { 1.0f32 } else { 0.0f32 })
+    let _ = c.write_f32(mut out, fs.cash_total.to_f32())
+    let _ = c.write_f32(mut out, fs.wanted_level.to_f32())
+    let _ = c.write_f32(mut out, fs.heat_timer)
+    let _ = c.write_f32(mut out, fs.light_override.to_f32())
+    let _ = c.write_f32(mut out, fs.sfx_pump_explode_seq.to_f32())
+    let _ = c.write_f32(mut out, fs.sfx_refuel_seq.to_f32())
+    let _ = c.write_f32(mut out, fs.sfx_register_rob_seq.to_f32())
+    let _ = c.write_f32(mut out, fs.sfx_alarm_seq.to_f32())
+    let _ = c.write_f32(mut out, fs.refuel_cd)
+    for _ in 0u64..4u64 { let _ = c.write_f32(mut out, 0.0f32) }
+    true
+}
+
+pub fn validate_fuel_snapshot(data: [f32], offset: u64) -> bool {
+    if data.len() < offset + FUEL_SNAPSHOT_FLOATS { return false }
+    for k in 0u64..FUEL_SNAPSHOT_FLOATS {
+        if !std.f32.is_finite(data[offset + k]) { return false }
+    }
+    true
+}
+
+@budget(max_heap_allocs: 0)
+pub fn read_fuel_snapshot(mut fs: FuelStationState, mut c: sim.core.FloatCursor, data: [f32]) -> bool {
+    for i in 0u64..PUMP_COUNT {
+        let (_, d) = c.read_destructible(data, PUMP_CFG)
+        let (_, ign_f) = c.read_f32(data)
+        let (_, ign_t) = c.read_clamped_f32(data, 0.0f32, 5.0f32)
+        let p = fs.pumps[i]
+        p.d = d; p.igniting = ign_f > 0.5f32; p.ignite_timer = ign_t
+        fs.pumps[i] = p
+    }
+    let (_, dopen) = c.read_f32(data)
+    let (_, dang) = c.read_clamped_f32(data, 0.0f32, 2.0f32)
+    let (_, rst) = c.read_u32(data)
+    let (_, rtm) = c.read_clamped_f32(data, 0.0f32, 60.0f32)
+    let (_, rloot) = c.read_f32(data)
+    let (_, cash) = c.read_u32(data)
+    let (_, wanted) = c.read_u32(data)
+    let (_, heat) = c.read_clamped_f32(data, 0.0f32, 120.0f32)
+    let (_, lo) = c.read_u32(data)
+    let (_, s_exp) = c.read_u32(data)
+    let (_, s_ref) = c.read_u32(data)
+    let (_, s_rob) = c.read_u32(data)
+    let (_, s_alm) = c.read_u32(data)
+    let (_, ref_cd) = c.read_clamped_f32(data, 0.0f32, 10.0f32)
+    fs.door_open = dopen > 0.5f32; fs.door_angle = dang
+    fs.register_it.state = if rst <= 3u32 { rst } else { 0u32 }
+    fs.register_it.timer = rtm; fs.register_looted = rloot > 0.5f32
+    fs.cash_total = cash; fs.wanted_level = if wanted <= 5u32 { wanted } else { 5u32 }; fs.heat_timer = heat
+    fs.light_override = if lo <= LIGHT_FORCED_OFF { lo } else { LIGHT_AUTO }
+    fs.sfx_pump_explode_seq = s_exp; fs.sfx_refuel_seq = s_ref
+    fs.sfx_register_rob_seq = s_rob; fs.sfx_alarm_seq = s_alm
+    fs.refuel_cd = ref_cd
+    recount_broken(mut fs)
+    true
+}

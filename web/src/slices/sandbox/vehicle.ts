@@ -110,9 +110,10 @@ export async function createVehicleSlice(
   sharedDiscGeo: THREE.BufferGeometry,
 ): Promise<RenderSlice> {
   const { scene, setupMaterial } = ctx
-  const [ferrariAoTex, carGltf] = await Promise.all([
+  const [ferrariAoTex, carGltf, carLod1Gltf] = await Promise.all([
     texLoader.loadAsync('./assets/textures/ferrari_ao.png'),
     gltfLoader.loadAsync('./assets/sports_car.glb'),
+    gltfLoader.loadAsync('./assets/sports_car_lod1.glb'),
   ])
 
   const carBodyMat = new THREE.MeshPhysicalMaterial({
@@ -175,21 +176,19 @@ export async function createVehicleSlice(
   setupMaterial(carTrimMat)
   setupMaterial(carHeadlightMat)
 
-  const gltfPools = extractGltfPools(
-    carGltf.scene,
-    {
-      car_body: { material: carBodyMat, castShadow: true, receiveShadow: true },
-      car_glass: { material: carGlassMat, castShadow: true, receiveShadow: true },
-      car_tires: { material: carTiresMat, castShadow: true, receiveShadow: true },
-      car_rims: { material: carRimsMat, receiveShadow: true },
-      car_trim: { material: carTrimMat, receiveShadow: true },
-      car_headlights: { material: carHeadlightMat },
-      car_taillights: { material: carTaillightMat },
-    },
-    CAP_CAR,
-    scene,
-  )
+  const poolSpecs = {
+    car_body: { material: carBodyMat, castShadow: true, receiveShadow: true },
+    car_glass: { material: carGlassMat, castShadow: true, receiveShadow: true },
+    car_tires: { material: carTiresMat, castShadow: true, receiveShadow: true },
+    car_rims: { material: carRimsMat, receiveShadow: true },
+    car_trim: { material: carTrimMat, receiveShadow: true },
+    car_headlights: { material: carHeadlightMat },
+    car_taillights: { material: carTaillightMat },
+  }
+  const gltfPools = extractGltfPools(carGltf.scene, poolSpecs, CAP_CAR, scene)
+  const lod1Pools = extractGltfPools(carLod1Gltf.scene, poolSpecs, CAP_CAR, scene)
   let carPlatePool: THREE.InstancedMesh | null = null
+  let lod1PlatePool: THREE.InstancedMesh | null = null
   const carPlateTextures: THREE.Texture[] = []
   carGltf.scene.traverse((obj) => {
     if (carPlatePool || !(obj instanceof THREE.Mesh) || obj.name !== 'car_plate') return
@@ -200,16 +199,41 @@ export async function createVehicleSlice(
       plateMat.envMapIntensity = 0.55
       collectMaterialTextures(plateMat, ctx.maxAniso, carPlateTextures)
     }
-    const geo = obj.geometry.clone()
-    geo.applyMatrix4(obj.matrixWorld)
+    const geo = obj.geometry.clone(); geo.applyMatrix4(obj.matrixWorld)
     carPlatePool = createMeshPool(geo, plateMat, CAP_CAR, { scene, castShadow: false, receiveShadow: true })
     carPlatePool.name = 'car_plate'
   })
+  carLod1Gltf.scene.traverse((obj) => {
+    if (lod1PlatePool || !carPlatePool || !(obj instanceof THREE.Mesh) || obj.name !== 'car_plate') return
+    const geo = obj.geometry.clone(); geo.applyMatrix4(obj.matrixWorld)
+    lod1PlatePool = createMeshPool(geo, Array.isArray(carPlatePool.material) ? carPlatePool.material[0] : carPlatePool.material, CAP_CAR, { scene, castShadow: false, receiveShadow: true })
+    lod1PlatePool.name = 'car_plate_lod1'
+  })
+  const disposeUnusedTextures = (root: THREE.Object3D) => {
+    const texSet = new Set<THREE.Texture>()
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
+      for (const raw of mats) {
+        const m = raw as THREE.MeshStandardMaterial
+        for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap, m.emissiveMap, m.alphaMap]) {
+          if (t && !carPlateTextures.includes(t)) texSet.add(t)
+        }
+      }
+    })
+    for (const t of texSet) t.dispose()
+  }
+  disposeUnusedTextures(carGltf.scene); disposeUnusedTextures(carLod1Gltf.scene)
   disposeGltfScene(carGltf.scene)
+  disposeGltfScene(carLod1Gltf.scene)
 
   const carBodyPool = gltfPools.get('car_body')!
   const carGlassPool = gltfPools.get('car_glass')!
   const carTiresPool = gltfPools.get('car_tires')!
+  const lod1Body = lod1Pools.get('car_body')!, lod1Glass = lod1Pools.get('car_glass')!
+  const lod1Tires = lod1Pools.get('car_tires')!, lod1Rims = lod1Pools.get('car_rims')!
+  const lod1Trim = lod1Pools.get('car_trim')!, lod1Hl = lod1Pools.get('car_headlights')!
+  const lod1Tl = lod1Pools.get('car_taillights')!
   const carRimsPool = gltfPools.get('car_rims')!
   const carTrimPool = gltfPools.get('car_trim')!
   const carHeadlightPool = gltfPools.get('car_headlights')!
@@ -258,8 +282,10 @@ export async function createVehicleSlice(
     carBodyPool, carGlassPool, carTiresPool, carRimsPool, carTrimPool,
     carHeadlightPool, carTaillightPool,
   ]
+  const carLod1Pools = [lod1Body, lod1Glass, lod1Tires, lod1Rims, lod1Trim, lod1Hl, lod1Tl]
   if (carPlatePool) carPools.push(carPlatePool)
-  const allPools = [...carPools, carShadowProxyPool, carBlobPool, carHeadlightConePool]
+  if (lod1PlatePool) carLod1Pools.push(lod1PlatePool)
+  const allPools = [...carPools, ...carLod1Pools, carShadowProxyPool, carBlobPool, carHeadlightConePool]
 
   const tmpPos = new THREE.Vector3()
   const tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ')
@@ -268,12 +294,8 @@ export async function createVehicleSlice(
   const tmpMat = new THREE.Matrix4()
   const tmpColor = new THREE.Color()
 
-  let cc = 0
-  let cb = 0
-  let cs = 0
-  let hc = 0
-  let hlOn = false
-  let useProxyShadow = true
+  let cc = 0, cb = 0, cs = 0, hc = 0
+  let hlOn = false, useProxyShadow = true, useLod1 = false
 
   const handleCar: InstanceHandler = (buf, o) => {
     const px = buf[o + 1]
@@ -287,23 +309,15 @@ export async function createVehicleSlice(
 
     if (cc < CAP_CAR) {
       composeInstanceMatrix(buf, o, tmpPos, tmpEuler, tmpQuat, tmpScale, tmpMat)
-      carBodyPool.setMatrixAt(cc, tmpMat)
+      const bodyP = useLod1 ? lod1Body : carBodyPool
+      const tailP = useLod1 ? lod1Tl : carTaillightPool
+      const setList = useLod1 ? carLod1Pools : carPools
+      for (const p of setList) p.setMatrixAt(cc, tmpMat)
       tmpColor.setRGB(r, g, b, THREE.SRGBColorSpace)
-      carBodyPool.setColorAt(cc, tmpColor)
-      carGlassPool.setMatrixAt(cc, tmpMat)
-      carTiresPool.setMatrixAt(cc, tmpMat)
-      carRimsPool.setMatrixAt(cc, tmpMat)
-      carTrimPool.setMatrixAt(cc, tmpMat)
-      carHeadlightPool.setMatrixAt(cc, tmpMat)
-      carTaillightPool.setMatrixAt(cc, tmpMat)
-      if (carPlatePool) carPlatePool.setMatrixAt(cc, tmpMat)
+      bodyP.setColorAt(cc, tmpColor)
       const isBraking = (flags & FLAG_BRAKING) !== 0
-      if (isBraking) {
-        tmpColor.setRGB(2.45, 0.04, 0.05)
-      } else {
-        tmpColor.setRGB(1.15, 0.02, 0.03)
-      }
-      carTaillightPool.setColorAt(cc, tmpColor)
+      tmpColor.setRGB(isBraking ? 2.45 : 1.15, isBraking ? 0.04 : 0.02, isBraking ? 0.05 : 0.03)
+      tailP.setColorAt(cc, tmpColor)
       if (useProxyShadow) carShadowProxyPool.setMatrixAt(cc, tmpMat)
       cc++
     }
@@ -350,7 +364,8 @@ export async function createVehicleSlice(
       carHeadlightMat.emissiveIntensity = hlOn ? hlb : goldenDrl
     },
     endFrame() {
-      for (const p of carPools) p.count = cc
+      for (const p of carPools) p.count = useLod1 ? 0 : cc
+      for (const p of carLod1Pools) p.count = useLod1 ? cc : 0
       carShadowProxyPool.count = useProxyShadow ? cc : 0
       carBlobPool.count = cb
       contactShadowPool.setCount(cs)
@@ -358,10 +373,12 @@ export async function createVehicleSlice(
       flushMeshPools(allPools)
     },
     applyQuality(tier: QualityTier) {
+      useLod1 = tier === 'low'
       useProxyShadow = tier === 'medium'
       carBodyPool.castShadow = tier === 'high'
       carGlassPool.castShadow = tier === 'high'
-      carTiresPool.castShadow = tier !== 'low'
+      carTiresPool.castShadow = tier === 'high'
+      for (const p of carLod1Pools) p.castShadow = false
       carShadowProxyPool.castShadow = useProxyShadow
       if (tier === 'low') {
         carBodyMat.clearcoat = 0.0
@@ -376,6 +393,7 @@ export async function createVehicleSlice(
     dispose() {
       for (const p of allPools) scene.remove(p)
       for (const p of carPools) p.geometry.dispose()
+      for (const p of carLod1Pools) p.geometry.dispose()
       contactShadowPool.dispose()
       carShadowProxyGeo.dispose()
       carShadowProxyMat.dispose()

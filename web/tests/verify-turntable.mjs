@@ -76,6 +76,8 @@ async function main() {
         if (tt.tintMesh) qs.set('tintMesh', tt.tintMesh)
         if (tt.tint) qs.set('tint', tt.tint)
         if (tt.frontYaw !== undefined) qs.set('frontYaw', String(tt.frontYaw))
+        if (tt.poseClip) qs.set('poseClip', String(tt.poseClip))
+        if (tt.poseTime !== undefined) qs.set('poseTime', String(tt.poseTime))
         if (tt.nightEmissives) qs.set('nightEmissives', JSON.stringify(tt.nightEmissives))
         const targetUrl = `${url}turntable.html?${qs.toString()}`
         await page.goto(targetUrl, { waitUntil: 'networkidle' })

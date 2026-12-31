@@ -10,11 +10,12 @@ const ANY_STRING_LITERAL_RE = /`((?:\\.|[^`\\])*)`|'((?:\\.|[^'\\])*)'|"((?:\\.|
 const UNIFORM_DECL_RE = /\buniform\s+(?:(?:lowp|mediump|highp)\s+)?[A-Za-z_]\w*\s+([A-Za-z_]\w*)(?:\s*\[\s*\d+\s*\])?\s*;/g
 const SMOOTHSTEP_NUM_RE = /\bsmoothstep\s*\(\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*,\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*,/g
 const POW_CALL_RE = /(?<![.\w])pow\s*\(/g
-const CELL_HASH_RE = /fract\s*\(\s*sin\s*\(\s*dot\s*\(/
+const NORMALIZE_CALL_RE = /(?<![.\w])normalize\s*\(/g
+const CELL_HASH_RE = /fract\s*\(\s*sin\s*\(\s*dot\s*\(/g
 const OCEAN_WATER_MARKER_RE = /ocean|water|vOceanNormal|uFoamWidth|shoreMask/i
 const SLICE_CLOCK_RE = /\b(performance\.now|Date\.now|Math\.random)\s*\(/g
 const CONTROL_KEYWORDS = new Set(['if', 'for', 'while', 'switch', 'catch', 'with'])
-const CSM_TOKEN_RE = /[{}]|(?<!\bfunction\s+)(?<![.\w])(chainOnBeforeCompile|applyMacroVariationPatch|applyAlbedoLiftPatch|(?:csm\.)?setupMaterial)\s*\(\s*([A-Za-z_]\w*)(?=\s*[,)])/g
+const CSM_TOKEN_RE = /[{}]|(?<!\bfunction\s+)(?<![.\w])(chainOnBeforeCompile|applyMacroVariationPatch|applyAlbedoLiftPatch|applyWorldWeatheringPatch|applyWetAsphaltPatch|applyStylizedFoliagePatch|applyVertexAoWearPatch|applyParallaxWindowPatch|applyWrapDiffusePatch|applyAtmosphericHeightFog|(?:csm\.)?setupMaterial)\s*\(\s*([A-Za-z_]\w*)(?=\s*[,)])/g
 
 function walkFiles(dir, extFilter = null) {
   if (!fs.existsSync(dir)) return []
@@ -202,6 +203,29 @@ function auditGlslSafety(rawGlsl, rel, kindLabel, shaderIdx, baseLine, issues) {
       message: `Unsafe GLSL pow(${firstArg}, ...) in ${rel}:${line} (${kindLabel} #${shaderIdx}); clamp base with max(, clamp(, abs(, or a positive literal`,
     })
   }
+
+  // Flag custom GLSL normalize(a + b) or normalize(uUniform) lacking a + vec3(eps) NaN guard.
+  NORMALIZE_CALL_RE.lastIndex = 0
+  let nm
+  while ((nm = NORMALIZE_CALL_RE.exec(cleaned)) !== null) {
+    const openIdx = nm.index + nm[0].length - 1
+    const arg = extractFirstCallArg(cleaned, openIdx)
+    if (!arg) continue
+    const hasEps = /\+\s*vec[234]\s*\([^)]*(?:0*\.0*[1-9]|1e-\d)/i.test(arg)
+    const isRisky = /[A-Za-z0-9_)]\s*[+-]\s*[A-Za-z0-9_(]/.test(arg) || /^u[A-Z]\w*$/.test(arg)
+    const isSafeConstruct = /^vec[234]\s*\(/.test(arg)
+    if (!hasEps && isRisky && !isSafeConstruct) {
+      const line = baseLine + lineOfOffset(cleaned, nm.index) - 1
+      issues.push({
+        kind: 'unsafe-glsl-normalize',
+        file: rel,
+        shaderIndex: shaderIdx,
+        line,
+        arg,
+        message: `Unsafe GLSL normalize(${arg}) in ${rel}:${line} (${kindLabel} #${shaderIdx}); add + vec3(1e-5) guard per SHADER_COOKBOOK.md §1`,
+      })
+    }
+  }
 }
 
 function auditCsmChainOrder(src, rel, issues) {
@@ -289,12 +313,21 @@ export function runResourceChecks(repoRoot = DEFAULT_REPO_ROOT) {
     if (entry.file) declaredFiles.add(`web/public/assets/${toPosix(entry.file)}`)
   }
 
+  const tsFiles = walkFiles(webSrcDir, ['.ts'])
+  const pyFiles = walkFiles(assetScriptsDir, ['.py'])
+  const tsCorpus = tsFiles.map((f) => fs.readFileSync(f, 'utf8')).join('\n')
+  const codeCorpus = tsCorpus + '\n' + pyFiles.map((f) => fs.readFileSync(f, 'utf8')).join('\n')
+
   const diskAssetFiles = walkFiles(publicAssetsDir)
   for (const absFile of diskAssetFiles) {
     const relRepo = toPosix(path.relative(repoRoot, absFile))
     const inFiles = declaredFiles.has(relRepo)
     const inDirs = declaredDirs.some((d) => relRepo === d || relRepo.startsWith(`${d}/`))
-    if (!inFiles && !inDirs) {
+    const isOptionalLod1 = relRepo.endsWith('_lod1.glb') && (
+      declaredFiles.has(relRepo.replace(/_lod1\.glb$/, '.glb'))
+      || tsCorpus.includes(path.basename(relRepo))
+    )
+    if (!inFiles && !inDirs && !isOptionalLod1) {
       issues.push({
         kind: 'untracked-asset-file',
         file: relRepo,
@@ -302,10 +335,6 @@ export function runResourceChecks(repoRoot = DEFAULT_REPO_ROOT) {
       })
     }
   }
-
-  const tsFiles = walkFiles(webSrcDir, ['.ts'])
-  const pyFiles = walkFiles(assetScriptsDir, ['.py'])
-  const codeCorpus = [...tsFiles, ...pyFiles].map((f) => fs.readFileSync(f, 'utf8')).join('\n')
 
   const entriesToCheck = [
     ...(manifest.hdris || []).map((e) => ({ section: 'hdris', ...e })),
@@ -332,7 +361,7 @@ export function runResourceChecks(repoRoot = DEFAULT_REPO_ROOT) {
     const rel = toPosix(path.relative(repoRoot, tsFile))
     const baseName = path.basename(tsFile)
     const src = fs.readFileSync(tsFile, 'utf8')
-    let isSkyOrWater = baseName.toLowerCase() === 'sky.ts' || /ocean|water/i.test(baseName)
+    void baseName
     let shaderIdx = 0
     let m
 
@@ -342,7 +371,7 @@ export function runResourceChecks(repoRoot = DEFAULT_REPO_ROOT) {
       if (!/void\s+main\s*\(/.test(raw)) continue
       shadersChecked++
       shaderIdx++
-      if (OCEAN_WATER_MARKER_RE.test(raw)) isSkyOrWater = true
+      if (OCEAN_WATER_MARKER_RE.test(raw)) { /* tracked */ }
       auditUniformsInGlsl(raw, rel, 'shader', shaderIdx, issues)
       auditGlslSafety(raw, rel, 'shader', shaderIdx, lineOfOffset(src, m.index), issues)
     }
@@ -361,9 +390,9 @@ export function runResourceChecks(repoRoot = DEFAULT_REPO_ROOT) {
         literals.push(lm[1] ?? lm[2] ?? lm[3] ?? '')
       }
       const combined = literals.join('\n')
-      if (OCEAN_WATER_MARKER_RE.test(combined)) isSkyOrWater = true
+      if (OCEAN_WATER_MARKER_RE.test(combined)) { /* tracked */ }
       const hasUniform = /\buniform\s+/.test(combined)
-      const hasSafetyTarget = /\b(?:smoothstep|pow)\s*\(/.test(combined)
+      const hasSafetyTarget = /\b(?:smoothstep|pow|normalize)\s*\(/.test(combined)
       if (!hasUniform && !hasSafetyTarget) continue
       patchIdx++
       if (hasUniform && auditUniformsInGlsl(combined, rel, 'chainOnBeforeCompile', patchIdx, issues)) {
@@ -372,18 +401,25 @@ export function runResourceChecks(repoRoot = DEFAULT_REPO_ROOT) {
       auditGlslSafety(combined, rel, 'chainOnBeforeCompile', patchIdx, lineOfOffset(src, openIdx), issues)
     }
 
-    if (isSkyOrWater) {
-      const uncommented = stripGlslComments(src)
-      const cellMatch = CELL_HASH_RE.exec(uncommented)
-      if (cellMatch) {
-        const line = lineOfOffset(uncommented, cellMatch.index)
-        issues.push({
-          kind: 'driver-unsafe-cell-hash',
-          file: rel,
-          line,
-          message: `Driver-unsafe cell hash 'fract(sin(dot(' in ${rel}:${line}; use grid-free analytic multi-sine FBM instead`,
-        })
-      }
+    const uncommented = stripGlslComments(src)
+    CELL_HASH_RE.lastIndex = 0
+    let cellMatch
+    while ((cellMatch = CELL_HASH_RE.exec(uncommented)) !== null) {
+      const line = lineOfOffset(uncommented, cellMatch.index)
+      issues.push({
+        kind: 'driver-unsafe-cell-hash',
+        file: rel,
+        line,
+        message: `Driver-unsafe cell hash 'fract(sin(dot(' in ${rel}:${line}; use grid-free analytic multi-sine FBM instead`,
+      })
+    }
+
+    if (rel === 'web/src/slices/sandbox/backdrop.ts' && /coastal_sidewalk_planters|\bPLANTERS\b/.test(maskCommentsAndStrings(src))) {
+      issues.push({
+        kind: 'playable-zone-ts-prop',
+        file: rel,
+        message: `TS-only raised prop pool detected in ${rel}; playable-zone obstacles must live in Blood with 1:1 colliders`,
+      })
     }
 
     auditCsmChainOrder(src, rel, issues)

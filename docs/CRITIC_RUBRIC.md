@@ -1,4 +1,4 @@
-# BloodGame — Fresh-Context Quad-Critic Rubric (Loop v5.1)
+# BloodGame — Fresh-Context Quad-Critic Rubric (Loop v5.4)
 
 > **ZERO SELF-GRADING:** After **Stage 4** (`pwsh -File verify.ps1` exits `0`), `D0` spawns **four brand-new flat `TypeName: "research"` subagents in parallel** with zero overlap and zero build history:
 > 1. Visual Director · 2. Gameplay, P2P & Performance · 3. Living World & Interactivity · 4. Architecture & Reuse (text-only).

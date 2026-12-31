@@ -1,0 +1,244 @@
+namespace sim.slices.skyline
+
+/// Fixed-capacity Vice Coast Art Deco skyline strip (vista hotels/towers, terraced limestone
+/// planters, shootable neon billboards, and hackable street-side Hotel ATM).
+pub const HOTEL_COUNT: u64 = 10u64
+pub const TOWER_COUNT: u64 = 6u64
+pub const PLANTER_COUNT: u64 = 20u64
+pub const BILLBOARD_COUNT: u64 = 2u64
+/// 2*3 billboard Destructible + 3 ATM Interactable (state, timer, uses) + 1 hack count + 3 sfx + 3 spare = 16 floats.
+pub const SKYLINE_SNAPSHOT_FLOATS: u64 = 16u64
+
+pub const PROMPT_ATM: u32 = 11u32
+
+pub const HOTEL_X: f32 = -33.75f32
+
+/// Set back behind hotel rear walls (max_x = -39.0 < hotel min_x = -38.5) so zero building overlap.
+pub const TOWER_X: f32 = -44.5f32
+
+pub const PLANTER_X: f32 = -25.8f32
+pub const PLANTER_HX: f32 = 0.65f32
+pub const PLANTER_HZ: f32 = 4.0f32
+
+pub const BILLBOARD_X: f32 = -27.5f32
+pub const BILLBOARD_HX: f32 = 0.70f32
+pub const BILLBOARD_HZ: f32 = 3.60f32
+pub const BILLBOARD_HIT_RADIUS: f32 = 0.90f32
+
+pub const ATM_X: f32 = -23.2f32
+pub const ATM_Z: f32 = 16.0f32
+pub const ATM_HX: f32 = 0.55f32
+pub const ATM_HZ: f32 = 0.48f32
+pub const ATM_INTERACT_RADIUS: f32 = 2.1f32
+pub const ATM_REWARD_CASH: u32 = 250u32
+pub const ATM_COOLDOWN_S: f32 = 25.0f32
+
+pub const NIGHT_ON_THRESHOLD: f32 = 0.02f32
+
+pub const BILLBOARD_LIGHT_CFG: sim.core.DestructibleConfig = sim.core.DestructibleConfig {
+    max_hp: 25.0f32, fall_duration: 0.25f32, broken_hold: 20.0f32, repair_duration: 1.4f32,
+}
+
+pub struct SkylineState {
+    pub billboard_lights: Vec<sim.core.Destructible> = []
+    pub atm_it: sim.core.Interactable = sim.core.Interactable { state: 0u32, timer: 0.0f32, radius: 2.1f32, uses: 0u32 }
+    pub atm_hack_count: u32 = 0u32
+    pub broken_billboard_light_count: u32 = 0u32
+    pub sfx_billboard_shatter_seq: u32 = 0u32
+    pub sfx_atm_hack_seq: u32 = 0u32
+    pub sfx_skyline_repair_seq: u32 = 0u32
+}
+
+pub fn hotel_pos(idx: u64) -> (f32, f32) {
+    let zs: [f32; 10] = [
+        -69.0f32, -54.5f32, -40.0f32, -25.5f32, -4.0f32,
+        10.5f32, 32.5f32, 47.5f32, 62.5f32, 77.0f32,
+    ]
+    let i = if idx < HOTEL_COUNT { idx } else { 0u64 }
+    (HOTEL_X, zs[i])
+}
+
+pub fn tower_pos(idx: u64) -> (f32, f32) {
+    let zs: [f32; 6] = [-62.0f32, -38.0f32, -14.0f32, 12.0f32, 36.0f32, 60.0f32]
+    let i = if idx < TOWER_COUNT { idx } else { 0u64 }
+    (TOWER_X, zs[i])
+}
+
+pub fn planter_pos(idx: u64) -> (f32, f32) {
+    let i = if idx < PLANTER_COUNT { idx } else { 0u64 }
+    (PLANTER_X, -76.0f32 + i.to_f32() * 8.0f32)
+}
+
+pub fn billboard_pos(idx: u64) -> (f32, f32) {
+    let zs: [f32; 2] = [-14.0f32, 22.0f32]
+    let i = if idx < BILLBOARD_COUNT { idx } else { 0u64 }
+    (BILLBOARD_X, zs[i])
+}
+
+pub fn is_atm_cooling_down(s: SkylineState) -> bool {
+    s.atm_it.state == sim.core.INTERACT_COOLDOWN
+}
+
+pub fn SkylineState.new() -> SkylineState {
+    let lights: Vec<sim.core.Destructible> = Vec.with_capacity<sim.core.Destructible>(BILLBOARD_COUNT)
+    for _ in 0u64..BILLBOARD_COUNT {
+        lights.push(sim.core.Destructible.new(BILLBOARD_LIGHT_CFG))
+    }
+    SkylineState {
+        billboard_lights: move lights,
+        atm_it: sim.core.Interactable.new(ATM_INTERACT_RADIUS),
+        atm_hack_count: 0u32,
+        broken_billboard_light_count: 0u32,
+        sfx_billboard_shatter_seq: 0u32,
+        sfx_atm_hack_seq: 0u32,
+        sfx_skyline_repair_seq: 0u32,
+    }
+}
+
+pub fn SkylineState.reset(mut s: SkylineState) {
+    for i in 0u64..BILLBOARD_COUNT {
+        s.billboard_lights[i] = sim.core.Destructible.new(BILLBOARD_LIGHT_CFG)
+    }
+    s.atm_it = sim.core.Interactable.new(ATM_INTERACT_RADIUS)
+    s.atm_hack_count = 0u32
+    s.broken_billboard_light_count = 0u32
+    s.sfx_billboard_shatter_seq = 0u32
+    s.sfx_atm_hack_seq = 0u32
+    s.sfx_skyline_repair_seq = 0u32
+}
+
+@budget(max_heap_allocs: 0)
+pub fn recount_broken(mut s: SkylineState) {
+    let n: u32 = 0u32
+    for i in 0u64..BILLBOARD_COUNT {
+        if s.billboard_lights[i].state != sim.core.DESTRUCT_INTACT { n += 1u32 }
+    }
+    s.broken_billboard_light_count = n
+}
+
+/// Steps billboard floodlight repair cycles and Hotel ATM cooldown.
+@budget(max_heap_allocs: 0)
+pub fn step_skyline(mut s: SkylineState, dt: f32) {
+    let safe_dt = sim.core.clamp_f32(sim.core.sanitize_f32(dt, 0.0f32), 0.0f32, 0.1f32)
+    for i in 0u64..BILLBOARD_COUNT {
+        let d = s.billboard_lights[i]
+        let ev = d.step(BILLBOARD_LIGHT_CFG, safe_dt)
+        s.billboard_lights[i] = d
+        if ev.repaired { s.sfx_skyline_repair_seq += 1u32 }
+    }
+    let _ = s.atm_it.step(safe_dt)
+    recount_broken(mut s)
+}
+
+/// Ray-casts weapon shots or crowbar swings against intact billboard floodlight banks.
+/// Returns `(hit, hx, hy, hz)`.
+@budget(max_heap_allocs: 0)
+pub fn apply_skyline_weapon_hit(
+    mut s: SkylineState,
+    ox: f32, oz: f32, yaw: f32, range: f32, damage: f32,
+) -> (bool, f32, f32, f32) {
+    let ray = sim.core.Ray2 { ox: ox, oz: oz, dx: -std.f32.sin(yaw), dz: -std.f32.cos(yaw) }
+    let best_t = range + 1.0f32
+    let best_idx: u64 = 0u64
+    let found = false
+    for i in 0u64..BILLBOARD_COUNT {
+        if s.billboard_lights[i].state != sim.core.DESTRUCT_INTACT { continue }
+        let (bx, bz) = billboard_pos(i)
+        let t = sim.core.ray_vs_circle(ray, sim.core.Circle2 { x: bx, z: bz, r: BILLBOARD_HIT_RADIUS }, range)
+        if t >= 0.0f32 && t < best_t {
+            best_t = t; best_idx = i; found = true
+        }
+    }
+    if !found { return (false, 0.0f32, 0.0f32, 0.0f32) }
+    let d = s.billboard_lights[best_idx]
+    let broke = d.damage(damage)
+    s.billboard_lights[best_idx] = d
+    if broke {
+        s.sfx_billboard_shatter_seq += 1u32
+        recount_broken(mut s)
+    }
+    let (hx, hz) = billboard_pos(best_idx)
+    (true, hx + 0.65f32, 4.1f32, hz)
+}
+
+/// Resolves solid collisions against Hotel ATM, continuous terraced planters, and billboard pedestals.
+@budget(max_heap_allocs: 0)
+pub fn resolve_skyline_collisions(x: f32, z: f32, radius: f32) -> (f32, f32, bool) {
+    let px = x
+    let pz = z
+    let bumped = false
+    let atm_box = sim.core.Aabb2 { min_x: ATM_X - ATM_HX, min_z: ATM_Z - ATM_HZ, max_x: ATM_X + ATM_HX, max_z: ATM_Z + ATM_HZ }
+    let po_atm = sim.core.push_out_aabb(sim.core.Circle2 { x: px, z: pz, r: radius }, atm_box)
+    if po_atm.hit { px += po_atm.nx * po_atm.depth; pz += po_atm.nz * po_atm.depth; bumped = true }
+
+    let planter_hz_span = PLANTER_COUNT.to_f32() * PLANTER_HZ
+    let planter_box = sim.core.Aabb2 { min_x: PLANTER_X - PLANTER_HX, min_z: -planter_hz_span, max_x: PLANTER_X + PLANTER_HX, max_z: planter_hz_span }
+    let po_pl = sim.core.push_out_aabb(sim.core.Circle2 { x: px, z: pz, r: radius }, planter_box)
+    if po_pl.hit { px += po_pl.nx * po_pl.depth; pz += po_pl.nz * po_pl.depth; bumped = true }
+
+    for i in 0u64..BILLBOARD_COUNT {
+        let (bx, bz) = billboard_pos(i)
+        let bb_box = sim.core.Aabb2 { min_x: bx - BILLBOARD_HX, min_z: bz - BILLBOARD_HZ, max_x: bx + BILLBOARD_HX, max_z: bz + BILLBOARD_HZ }
+        let po_bb = sim.core.push_out_aabb(sim.core.Circle2 { x: px, z: pz, r: radius }, bb_box)
+        if po_bb.hit { px += po_bb.nx * po_bb.depth; pz += po_bb.nz * po_bb.depth; bumped = true }
+    }
+    (px, pz, bumped)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn nearest_skyline_prompt(s: SkylineState, x: f32, z: f32) -> (u32, f32) {
+    if is_atm_cooling_down(s) { return (0u32, 1.0e9f32) }
+    let dx = x - ATM_X
+    let dz = z - ATM_Z
+    let d_sq = dx * dx + dz * dz
+    if d_sq <= ATM_INTERACT_RADIUS * ATM_INTERACT_RADIUS {
+        (PROMPT_ATM, d_sq)
+    } else {
+        (0u32, 1.0e9f32)
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn try_hack_atm(mut s: SkylineState) -> bool {
+    if !s.atm_it.toggle(ATM_COOLDOWN_S) { return false }
+    s.atm_hack_count += 1u32
+    s.sfx_atm_hack_seq += 1u32
+    true
+}
+
+@budget(max_heap_allocs: 0)
+pub fn emit_skyline(
+    s: SkylineState, mut out: Vec<f32>, max_inst: u64,
+    m_hotel: f32, m_tower: f32, m_planter: f32, m_billboard: f32, m_atm: f32, night: f32,
+) {
+    let night_em = if night > NIGHT_ON_THRESHOLD { sim.core.FLAG_EMISSIVE } else { sim.core.FLAG_NONE }
+    let hotel_sy: [f32; 10] = [0.86f32, 1.06f32, 0.94f32, 1.14f32, 0.90f32, 1.16f32, 0.98f32, 1.12f32, 0.88f32, 1.08f32]
+    let tower_sy: [f32; 6] = [0.88f32, 1.18f32, 0.94f32, 1.22f32, 0.84f32, 1.10f32]
+    for i in 0u64..HOTEL_COUNT {
+        let (hx, hz) = hotel_pos(i)
+        let id = sim.core.EntityIdentity { archetype_id: 6u32, variant_id: i.to_u32(), seed: 600u32 + i.to_u32() * 13u32, flags: 0u32 }
+        let (tr, tg, tb) = sim.core.variant_tint(id, 0.03f32)
+        let _ = sim.core.push_instance(mut out, max_inst, m_hotel, hx, 0.0f32, hz, 0.0f32, 0.0f32, 0.0f32, 1.0f32, hotel_sy[i], 1.0f32, tr, tg, tb, night_em)
+    }
+    for i in 0u64..TOWER_COUNT {
+        let (tx, tz) = tower_pos(i)
+        let id = sim.core.EntityIdentity { archetype_id: 7u32, variant_id: i.to_u32(), seed: 700u32 + i.to_u32() * 17u32, flags: 0u32 }
+        let (tr, tg, tb) = sim.core.variant_tint(id, 0.03f32)
+        let _ = sim.core.push_instance(mut out, max_inst, m_tower, tx, 0.0f32, tz, 0.0f32, 0.0f32, 0.0f32, 1.0f32, tower_sy[i], 1.0f32, tr, tg, tb, night_em)
+    }
+    for i in 0u64..PLANTER_COUNT {
+        let (px, pz) = planter_pos(i)
+        let id = sim.core.EntityIdentity { archetype_id: 8u32, variant_id: i.to_u32(), seed: 800u32 + i.to_u32() * 7u32, flags: 0u32 }
+        let (tr, tg, tb) = sim.core.variant_tint(id, 0.03f32)
+        let _ = sim.core.push_instance(mut out, max_inst, m_planter, px, 0.0f32, pz, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32, tr, tg, tb, sim.core.FLAG_NONE)
+    }
+    for i in 0u64..BILLBOARD_COUNT {
+        let (bx, bz) = billboard_pos(i)
+        let intact = s.billboard_lights[i].state == sim.core.DESTRUCT_INTACT
+        let tint = if intact { 1.0f32 } else { 0.38f32 }
+        let bflags = if intact && night > NIGHT_ON_THRESHOLD { sim.core.FLAG_EMISSIVE } else { sim.core.FLAG_NONE }
+        let _ = sim.core.push_instance(mut out, max_inst, m_billboard, bx, 0.0f32, bz, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32, tint, tint, tint, bflags)
+    }
+    let atm_flags = night_em + (if is_atm_cooling_down(s) { sim.core.FLAG_BRAKING } else { sim.core.FLAG_NONE })
+    let _ = sim.core.push_instance(mut out, max_inst, m_atm, ATM_X, 0.0f32, ATM_Z, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, atm_flags)
+}

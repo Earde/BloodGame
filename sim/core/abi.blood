@@ -5,7 +5,7 @@ namespace sim.core
 /// Number of `f32` values packed per render instance:
 /// `[mesh_kind, px, py, pz, yaw, pitch, roll, sx, sy, sz, r, g, b, flags_or_alpha]`
 /// Slot 13 (`flags_or_alpha`) contract:
-/// - Solid/vehicle/box/prop mesh kinds: bitmask (`FLAG_*` in bits `0..3`, slice-local flags in bits `4..7`).
+/// - Solid/vehicle/box/prop mesh kinds: bitmask (`FLAG_*` in bits `0..3`, slice-local flags in bits `4..8`).
 /// - Particle/decal mesh kinds (`MESH_SMOKE`, `MESH_SKID`): normalized opacity fade in `[0.0, 1.0]`.
 pub const INSTANCE_STRIDE: u64 = 14u64
 
@@ -28,7 +28,7 @@ pub const FLAG_SHINY: f32 = 2.0f32
 pub const FLAG_BRAKING: f32 = 4.0f32
 
 /// Input bitmask flags.
-/// Bits `0..3` are engine protocol flags; bits `4..7` are reserved for slice-local flags.
+/// Bits `0..3` are engine driving flags; bits `4..15` are action and weapon-slot flags.
 pub const INPUT_THROTTLE: u32 = 1u32
 pub const INPUT_BRAKE: u32 = 2u32
 pub const INPUT_LEFT: u32 = 4u32
@@ -36,3 +36,11 @@ pub const INPUT_RIGHT: u32 = 8u32
 pub const INPUT_INTERACT: u32 = 16u32
 pub const INPUT_FIRE: u32 = 32u32
 pub const INPUT_ACTION_ALT: u32 = 64u32
+pub const INPUT_JUMP: u32 = 128u32
+pub const INPUT_CROUCH: u32 = 256u32
+pub const INPUT_RELOAD: u32 = 512u32
+pub const INPUT_WEAPON_CYCLE: u32 = 1024u32
+pub const INPUT_SLOT_1: u32 = 2048u32
+pub const INPUT_SLOT_2: u32 = 4096u32
+pub const INPUT_SLOT_3: u32 = 8192u32
+pub const INPUT_SLOT_4: u32 = 16384u32

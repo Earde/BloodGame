@@ -127,14 +127,16 @@ export function createContactShadowPool(maxInstances: number, scene?: THREE.Scen
   const geo = new THREE.PlaneGeometry(1, 1)
   geo.rotateX(-Math.PI / 2)
   const tex = makeCanvasTexture(128, (nx, ny, data, p) => {
-    const dist = Math.hypot(Math.max(Math.abs(nx) - 0.30, 0), Math.max(Math.abs(ny) - 0.36, 0))
-    const t = Math.max(0, Math.min(1, 1 - dist / 0.62))
+    // Smooth elliptical ground contact AO (no hard corners, zero bright blue sRGB mismatch).
+    const dist = Math.hypot(nx * 1.08, ny * 1.02)
+    const t = Math.max(0, Math.min(1, 1 - dist / 0.96))
     const falloff = t * t * (3 - 2 * t)
-    data[p] = 16
-    data[p + 1] = 24
-    data[p + 2] = 44
-    data[p + 3] = Math.round(falloff * 185)
+    data[p] = 5
+    data[p + 1] = 6
+    data[p + 2] = 9
+    data[p + 3] = Math.round(falloff * 175)
   })
+  tex.colorSpace = THREE.SRGBColorSpace
   const mat = new THREE.MeshBasicMaterial({
     map: tex,
     color: 0xffffff,

@@ -4,9 +4,12 @@ import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import {
   DEFAULT_REPO_ROOT, buildCodebaseMap, canonicalJson,
-  parseBloodAbiConstants, parseHtmlEntrypoints, parseTsAbiConstants,
-  runBloodMap, summarizeMapDiff, toPosix, walkFiles,
+  parseHtmlEntrypoints, runBloodMap, summarizeMapDiff, toPosix, walkFiles,
 } from './generate-codebase-map.mjs'
+import {
+  checkAbiPair, checkLocalLightCaps, checkLod1TextureShare,
+  checkPromptParity, checkPyBoundariesAndReachability,
+} from './lib/arch-checks.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DEFAULT_BUDGETS_PATH = path.join(__dirname, 'arch-budgets.json')
@@ -249,115 +252,6 @@ function checkTsBoundariesAndReachability(rootDir, issues) {
   return { tsFilesChecked: allTs.length, entrypoints, deadTs }
 }
 
-function parsePyImports(src) {
-  const mods = []
-  for (const rawLine of src.split(/\r?\n/)) {
-    const line = rawLine.replace(/#.*$/, '').trim()
-    let m = /^from\s+([A-Za-z_][A-Za-z0-9_.]*)\s+import\s+(.+)$/.exec(line)
-    if (m) {
-      const base = m[1]
-      mods.push(base)
-      for (const part of m[2].split(',')) {
-        const name = part.trim().split(/\s+as\s+/)[0].trim()
-        if (name && name !== '*' && /^[A-Za-z_]\w*$/.test(name)) mods.push(`${base}.${name}`)
-      }
-      continue
-    }
-    m = /^import\s+(.+)$/.exec(line)
-    if (m) {
-      for (const part of m[1].split(',')) {
-        const name = part.trim().split(/\s+as\s+/)[0].trim()
-        if (name && /^[A-Za-z_][\w.]*$/.test(name)) mods.push(name)
-      }
-    }
-  }
-  return mods
-}
-
-function resolvePyMod(scriptsDir, modName) {
-  const relPath = modName.split('.').join(path.sep)
-  const fileCand = path.join(scriptsDir, `${relPath}.py`)
-  if (fs.existsSync(fileCand) && fs.statSync(fileCand).isFile()) return fileCand
-  const pkgCand = path.join(scriptsDir, relPath, '__init__.py')
-  if (fs.existsSync(pkgCand) && fs.statSync(pkgCand).isFile()) return pkgCand
-  return null
-}
-
-function checkPyBoundariesAndReachability(rootDir, issues) {
-  const scriptsDir = path.join(rootDir, 'assets/scripts')
-  if (!fs.existsSync(scriptsDir)) return { pyFilesChecked: 0, deadPy: [] }
-  const allPy = walkFiles(scriptsDir, ['.py'])
-  const adj = new Map()
-
-  for (const abs of allPy) {
-    const rel = toPosix(path.relative(rootDir, abs))
-    const src = fs.readFileSync(abs, 'utf8')
-    const fromSliceMatch = /^assets\/scripts\/slices\/([^/]+)\//.exec(rel)
-    const fromIsLib = rel.startsWith('assets/scripts/lib/')
-    const deps = []
-    for (const mod of parsePyImports(src)) {
-      if (fromIsLib && (mod === 'slices' || mod.startsWith('slices.'))) {
-        issues.push({ kind: 'py-layer-violation', from: rel, to: mod, message: `Asset lib ${rel} must not import ${mod}` })
-      } else if (fromSliceMatch && mod.startsWith('slices.')) {
-        const toSlice = mod.split('.')[1]
-        if (toSlice && toSlice !== fromSliceMatch[1]) {
-          issues.push({ kind: 'py-slice-violation', from: rel, to: mod, message: `Cross-slice Python import ${rel} -> ${mod}` })
-        }
-      }
-      const resolved = resolvePyMod(scriptsDir, mod)
-      if (resolved) deps.push(resolved)
-    }
-    adj.set(abs, deps)
-  }
-
-  const orchestrator = path.join(scriptsDir, 'build_all_assets.py')
-  const deadPy = []
-  if (fs.existsSync(orchestrator)) {
-    const visited = new Set()
-    const stack = [orchestrator]
-    while (stack.length > 0) {
-      const cur = stack.pop()
-      if (visited.has(cur)) continue
-      visited.add(cur)
-      for (const next of adj.get(cur) || []) {
-        if (!visited.has(next)) stack.push(next)
-      }
-    }
-    for (const abs of allPy) {
-      if (path.basename(abs) === '__init__.py') continue
-      if (!visited.has(abs)) {
-        const rel = toPosix(path.relative(rootDir, abs))
-        deadPy.push(rel)
-        issues.push({ kind: 'dead-source-file', lang: 'py', file: rel, message: `Unreachable Python script: ${rel}` })
-      }
-    }
-  }
-  return { pyFilesChecked: allPy.length, deadPy }
-}
-
-function checkAbiPair(rootDir, label, bloodRel, tsRel, issues) {
-  const bloodPath = path.join(rootDir, bloodRel)
-  const tsPath = path.join(rootDir, tsRel)
-  const blood = parseBloodAbiConstants(bloodPath)
-  const tsConsts = parseTsAbiConstants(tsPath)
-  const keys = [...new Set([...Object.keys(blood), ...Object.keys(tsConsts)])].sort()
-  let mismatches = 0
-  for (const k of keys) {
-    if (!(k in blood) || !(k in tsConsts) || blood[k] !== tsConsts[k]) {
-      mismatches++
-      issues.push({
-        kind: 'abi-mismatch',
-        tier: label,
-        constant: k,
-        blood: blood[k] ?? null,
-        ts: tsConsts[k] ?? null,
-        message: `ABI ${label} mismatch for ${k}: ${bloodRel}=${blood[k] ?? '<missing>'} vs ${tsRel}=${tsConsts[k] ?? '<missing>'}`,
-      })
-    }
-  }
-  return { tier: label, count: keys.length, mismatches }
-}
-
 function parseCliArgs(argv) {
   let rootDir = DEFAULT_REPO_ROOT
   let skipMapFreshness = false
@@ -379,6 +273,9 @@ function main() {
   const bloodSummary = checkBloodGraph(bloodMapData, budgets, issues)
   const tsSummary = checkTsBoundariesAndReachability(rootDir, issues)
   const pySummary = checkPyBoundariesAndReachability(rootDir, issues)
+  const localLights = checkLocalLightCaps(rootDir, issues)
+  const promptParity = checkPromptParity(rootDir, issues)
+  const lod1TextureShare = checkLod1TextureShare(rootDir, issues)
   const abiChecks = [
     checkAbiPair(rootDir, 'protocol', 'sim/core/abi.blood', 'web/src/engine/abi.ts', issues),
     checkAbiPair(rootDir, 'world', 'sim/game/world/abi.blood', 'web/src/slices/world-abi.ts', issues),
@@ -410,6 +307,9 @@ function main() {
     bloodCycles: bloodSummary.cycles,
     bloodDeps: bloodMapData ? bloodMapData.deps || [] : [],
     abiChecks,
+    localLights,
+    promptParity,
+    lod1TextureShare,
     deadFiles: [...tsSummary.deadTs, ...pySummary.deadPy],
     mapFresh,
     issues,

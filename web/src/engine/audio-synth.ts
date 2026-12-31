@@ -8,6 +8,79 @@ export class AudioSynthBase {
   protected ctx: AudioContext | null = null
   private muted = false
   private loops: EngineSkidLoop[] = []
+  private noiseSeed = 0x51a7c3d9
+
+  protected nextNoiseSample(): number {
+    // Deterministic LCG avoids Math.random() inside slices.
+    this.noiseSeed = (Math.imul(this.noiseSeed, 1664525) + 1013904223) >>> 0
+    return (this.noiseSeed / 0x80000000) - 1.0
+  }
+
+  protected scheduleNoise(
+    delaySec: number,
+    duration: number,
+    filterType: BiquadFilterType,
+    filterFreq: number,
+    gainPeak: number,
+    q = 1.6,
+  ): void {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return
+    const sampleCount = Math.max(1, Math.floor(this.ctx.sampleRate * duration))
+    const buffer = this.ctx.createBuffer(1, sampleCount, this.ctx.sampleRate)
+    const data = buffer.getChannelData(0)
+    for (let i = 0; i < sampleCount; i++) data[i] = this.nextNoiseSample()
+    const src = this.ctx.createBufferSource()
+    src.buffer = buffer
+    const filter = this.ctx.createBiquadFilter()
+    filter.type = filterType
+    filter.frequency.value = filterFreq
+    filter.Q.value = q
+    const g = this.ctx.createGain()
+    const start = this.ctx.currentTime + Math.max(0, delaySec)
+    g.gain.setValueAtTime(gainPeak, start)
+    g.gain.exponentialRampToValueAtTime(0.0001, start + duration)
+    src.connect(filter); filter.connect(g); g.connect(this.ctx.destination)
+    src.start(start); src.stop(start + duration + 0.02)
+  }
+
+  protected scheduleTone(
+    delaySec: number,
+    freqStart: number,
+    freqEnd: number,
+    duration: number,
+    type: OscillatorType,
+    gainPeak: number,
+  ): void {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return
+    const start = this.ctx.currentTime + Math.max(0, delaySec)
+    const osc = this.ctx.createOscillator()
+    const g = this.ctx.createGain()
+    osc.type = type
+    osc.frequency.setValueAtTime(freqStart, start)
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), start + duration)
+    g.gain.setValueAtTime(gainPeak, start)
+    g.gain.exponentialRampToValueAtTime(0.0001, start + duration)
+    osc.connect(g); g.connect(this.ctx.destination)
+    osc.start(start); osc.stop(start + duration + 0.02)
+  }
+
+  protected advanceSeqCounter<T extends object, K extends keyof T>(
+    last: T,
+    fired: T,
+    key: K,
+    nextVal: number,
+    onAdvance: () => void,
+  ): void {
+    const prev = last[key] as unknown as number
+    if (nextVal > prev) {
+      const f = fired[key] as unknown as number
+      ;(fired[key] as unknown as number) = f + (nextVal - prev)
+      ;(last[key] as unknown as number) = nextVal
+      onAdvance()
+    } else if (nextVal < prev) {
+      ;(last[key] as unknown as number) = nextVal
+    }
+  }
 
   unlock(): void {
     if (this.ctx) {
@@ -46,7 +119,7 @@ export class AudioSynthBase {
 
     const skidBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate)
     const sd = skidBuf.getChannelData(0)
-    for (let i = 0; i < sd.length; i++) sd[i] = Math.random() * 2 - 1
+    for (let i = 0; i < sd.length; i++) sd[i] = this.nextNoiseSample()
     const skidSrc = ctx.createBufferSource()
     skidSrc.buffer = skidBuf
     skidSrc.loop = true
@@ -131,7 +204,7 @@ export class AudioSynthBase {
     const sampleCount = Math.max(1, Math.floor(this.ctx.sampleRate * duration))
     const buffer = this.ctx.createBuffer(1, sampleCount, this.ctx.sampleRate)
     const data = buffer.getChannelData(0)
-    for (let i = 0; i < sampleCount; i++) data[i] = Math.random() * 2 - 1
+    for (let i = 0; i < sampleCount; i++) data[i] = this.nextNoiseSample()
     const src = this.ctx.createBufferSource()
     src.buffer = buffer
     const filter = this.ctx.createBiquadFilter()

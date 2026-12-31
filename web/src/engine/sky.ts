@@ -245,9 +245,9 @@ uniform float uOpacity;
 varying vec3 vColor;
 varying float vElev;
 void main() {
-  float hFade = smoothstep(0.04, 0.22, vElev);
+  float hFade = smoothstep(0.02, 0.14, vElev);
   float r = length(gl_PointCoord - 0.5);
-  float alpha = (1.0 - smoothstep(0.0, 0.34, r)) * hFade * uOpacity;
+  float alpha = (1.0 - smoothstep(0.0, 0.42, r)) * hFade * uOpacity;
   if (alpha < 0.01) discard;
   gl_FragColor = vec4(vColor, alpha);
 }
@@ -275,8 +275,8 @@ export function createPinpointStars(count: number): {
     pos[i * 3 + 1] = tmpDir.y * r
     pos[i * 3 + 2] = tmpDir.z * r
     const hero = rnd() > 0.94
-    const bright = hero ? 1.12 + rnd() * 0.32 : 0.42 + Math.pow(rnd(), 2.0) * 0.68
-    size[i] = hero ? 1.85 + rnd() * 0.45 : 1.0 + Math.pow(rnd(), 2.2) * 0.75
+    const bright = hero ? 1.35 + rnd() * 0.45 : 0.65 + Math.pow(rnd(), 1.6) * 0.60
+    size[i] = hero ? 2.6 + rnd() * 0.8 : 1.4 + Math.pow(rnd(), 1.8) * 1.4
     const tint = rnd()
     const [cr, cg, cb] = tint < 0.25 ? [0.72, 0.84, 1.0] : tint > 0.84 ? [1.0, 0.88, 0.72] : [0.92, 0.95, 1.0]
     col[i * 3 + 0] = cr * bright; col[i * 3 + 1] = cg * bright; col[i * 3 + 2] = cb * bright
