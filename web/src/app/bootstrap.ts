@@ -33,13 +33,13 @@ export async function bootstrap(): Promise<void> {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true })
   renderer.info.autoReset = false
   renderer.outputColorSpace = THREE.SRGBColorSpace
-  renderer.toneMapping = THREE.ACESFilmicToneMapping
+  renderer.toneMapping = THREE.AgXToneMapping
   renderer.toneMappingExposure = 0.96
   renderer.setSize(window.innerWidth, window.innerHeight, false)
 
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.2, 800)
-  const pipeline = createRenderPipeline({ renderer, scene, camera, initialSunDir: new THREE.Vector3(0.76, 0.26, -0.58).normalize(), bloomThreshold: 1.55, bloomIntensity: 0.44 })
+  const pipeline = createRenderPipeline({ renderer, scene, camera, initialSunDir: new THREE.Vector3(0.76, 0.26, -0.58).normalize(), bloomThreshold: 2.10, bloomIntensity: 0.44 })
 
   const sliceCtx: SliceContext = { scene, camera, setupMaterial: pipeline.setupMaterial, maxAniso: renderer.capabilities.getMaxAnisotropy() }
   const texLoader = new THREE.TextureLoader()
@@ -74,7 +74,7 @@ export async function bootstrap(): Promise<void> {
   let paused = false, manualCamera = false
   let forcedInputBits: number | null = null
   let lastInstanceCount = 0, lastDrawCalls = 0, lastTriangles = 0
-  let lastFpsSampleTime = performance.now(), fpsFrames = 0, currentFps = 0
+  let lastFpsSampleTime = performance.now(), fpsFrames = 0, currentFps = 0, fpsSampleSeq = 0
   let hostTickCounter = 0, lastWallBumpSeqSent = 0, lastResetSeqSent = 0
   let firstSnapshotSynced = false, timePresetIdx = 1
 
@@ -106,7 +106,6 @@ export async function bootstrap(): Promise<void> {
     manualCamera = false
     sim.reset(seed)
     resetEventTrackers()
-    audio.syncCounters(tmpTel)
     if (mode === 'host') { net.broadcastWorldEvent({ type: 'reset', seq: lastResetSeqSent }); net.broadcastSnapshot(sim.writeSnapshotBytes()) }
     renderFrame()
   }
@@ -126,9 +125,9 @@ export async function bootstrap(): Promise<void> {
     onWorldEvent: (ev) => {
       if (ev.type === 'wall_bump') audio.recordRemoteEvent('wall_bump')
       else if (ev.type === 'reset') audio.recordRemoteEvent('reset')
-      else if (ev.type === 'time_changed') sim.setTimeOfDay(ev.timeOfDay)
+      else if (ev.type === 'time_changed' && 'timeOfDay' in ev) sim.setTimeOfDay(ev.timeOfDay)
     },
-  })
+  }, { allowedEvents: ['wall_bump', 'reset'] })
 
   const snapshotDebugTelemetry = (): DebugTelemetry => ({
     ...sim.readTelemetry(), quality, renderMode: pipeline.getRenderMode(),
@@ -155,7 +154,7 @@ export async function bootstrap(): Promise<void> {
     renderer.info.reset()
     pipeline.render()
     lastInstanceCount = count; lastDrawCalls = renderer.info.render.calls; lastTriangles = renderer.info.render.triangles
-    hud.update(mode, net.fillStatus(tmpNetStatus), tmpTel.world.timeOfDay, sim.readActivePlayerCount(), lastDrawCalls, currentFps, tmpTel.vehicle.speed)
+    hud.update(mode, net.fillStatus(tmpNetStatus), tmpTel.world.timeOfDay, sim.readActivePlayerCount(), lastDrawCalls, currentFps, tmpTel.vehicle.speed, fpsSampleSeq)
   }
 
   const keyboard = bindKeyboardControls({ mode, onUnlockAudio: () => audio.unlock(), onReset: () => doHostOrSoloReset(42), onCycleTime: unlockAndCycleTime, onToggleMute: toggleMute })
@@ -190,6 +189,8 @@ export async function bootstrap(): Promise<void> {
 
   renderFrame()
   lastFrameTime = performance.now()
+  lastFpsSampleTime = lastFrameTime
+  fpsFrames = 0
   simAccumMs = 0
   function loop(now: number): void {
     requestAnimationFrame(loop)
@@ -197,6 +198,7 @@ export async function bootstrap(): Promise<void> {
     lastFrameTime = now
     if (++fpsFrames && now - lastFpsSampleTime >= 500) {
       currentFps = Math.round((fpsFrames * 1000) / (now - lastFpsSampleTime))
+      fpsSampleSeq++
       fpsFrames = 0; lastFpsSampleTime = now
     }
     if (!paused) {

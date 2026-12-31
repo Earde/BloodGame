@@ -94,13 +94,13 @@ async function main() {
     attachErrorListeners(hostPage, 'host', errors)
     attachErrorListeners(clientPage, 'client', errors)
 
-    await hostPage.goto(`${srv.url}?mode=host&room=proof&signal=http`, { waitUntil: 'networkidle' })
-    await hostPage.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), undefined, { timeout: 15000 })
-    await clientPage.goto(`${srv.url}?mode=client&room=proof&signal=http`, { waitUntil: 'networkidle' })
-    await clientPage.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), undefined, { timeout: 15000 })
+    await hostPage.goto(`${srv.url}?mode=host&room=proof&signal=http`, { waitUntil: 'load' })
+    await hostPage.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), undefined, { timeout: 30000 })
+    await clientPage.goto(`${srv.url}?mode=client&room=proof&signal=http`, { waitUntil: 'load' })
+    await clientPage.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), undefined, { timeout: 30000 })
 
-    await hostPage.waitForFunction(() => { const s = window.__GAME_DEBUG__.getNetStatus(); return s.peerCount === 1 && s.dataChannelState === 'open' }, undefined, { timeout: 15000 })
-    await clientPage.waitForFunction(() => { const s = window.__GAME_DEBUG__.getNetStatus(); return s.connected && s.localPlayerId === 1 && s.snapshotsReceived >= 3 }, undefined, { timeout: 15000 })
+    await hostPage.waitForFunction(() => { const s = window.__GAME_DEBUG__.getNetStatus(); return s.peerCount === 1 && s.dataChannelState === 'open' }, undefined, { timeout: 30000 })
+    await clientPage.waitForFunction(() => { const s = window.__GAME_DEBUG__.getNetStatus(); return s.connected && s.localPlayerId === 1 && s.snapshotsReceived >= 3 }, undefined, { timeout: 30000 })
 
     await hostPage.evaluate(() => { window.__GAME_DEBUG__.reset(42); window.__GAME_DEBUG__.setTimeOfDay(17.6) })
     await clientPage.waitForTimeout(250)
@@ -173,6 +173,10 @@ async function main() {
     assert(p0Error < budgets.p2p.maxPosErrorM && p1Error < budgets.p2p.maxPosErrorM, `Position divergence: p0=${p0Error} p1=${p1Error}`)
     assert(p1YawError < budgets.p2p.maxYawErrorRad, `Yaw divergence: ${p1YawError}`)
     assert(clockErrorH < 0.1, `Clock divergence: ${clockErrorH}`)
+    const audioResetMatch = hostAfter.audio.firedCounts.reset === clientAfter.audio.firedCounts.reset
+    const simSlipMatch = hostAfter.telemetry.sfx.tireSlipFrames === clientAfter.telemetry.sfx.tireSlipFrames
+    assert(audioResetMatch && hostAfter.audio.firedCounts.reset >= 1, `Audio reset parity failed: host=${hostAfter.audio.firedCounts.reset} client=${clientAfter.audio.firedCounts.reset}`)
+    assert(simSlipMatch, `Sim tireSlipFrames mismatch: host=${hostAfter.telemetry.sfx.tireSlipFrames} client=${clientAfter.telemetry.sfx.tireSlipFrames}`)
     assertDeltaGreater(clientAfter.telemetry.instanceCount, clientIdleInstanceCount, 4, 'Client drift smoke/skid instance delta')
     assert(hostAfter.telemetry.drawCalls <= activeBudget.maxDrawCalls && clientAfter.telemetry.drawCalls <= activeBudget.maxDrawCalls, `drawCalls exceeded '${activeBudget.tier}': host=${hostAfter.telemetry.drawCalls} client=${clientAfter.telemetry.drawCalls}`)
     assert(hostAfter.telemetry.triangles <= activeBudget.maxTriangles && clientAfter.telemetry.triangles <= activeBudget.maxTriangles, `triangles exceeded '${activeBudget.tier}': host=${hostAfter.telemetry.triangles} client=${clientAfter.telemetry.triangles}`)

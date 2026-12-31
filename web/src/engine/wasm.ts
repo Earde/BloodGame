@@ -42,6 +42,7 @@ export interface SimTelemetry {
   }
   tick: number
   memoryBytes: number
+  worldTelemetry?: Float32Array
 }
 
 interface BloodSimExports {
@@ -74,6 +75,7 @@ export class SimBridge {
   private readonly ex: BloodSimExports
   private readonly handle: bigint
   private readonly telemetryFloats: number
+  private readonly extraCount: number
   private readonly snapFloats: number
   private instPtr = 0
   private instCapFloats = 0
@@ -93,6 +95,7 @@ export class SimBridge {
     this.ex = ex
     this.handle = handle
     this.telemetryFloats = abi.telemetryFloats
+    this.extraCount = Math.max(0, this.telemetryFloats - 24)
     this.snapFloats = ex.sim_snapshot_floats() >>> 0
     if (this.snapFloats !== abi.snapshotFloats) {
       throw new Error(`Snapshot ABI mismatch: WASM=${this.snapFloats}, TS=${abi.snapshotFloats}`)
@@ -291,6 +294,12 @@ export class SimBridge {
     target.sfx.tireSlipFrames = Math.round(buf[21])
     target.fx.activeSmoke = Math.round(buf[22])
     target.fx.activeSkids = Math.round(buf[23])
+    if (this.extraCount > 0) {
+      if (!target.worldTelemetry || target.worldTelemetry.length !== this.extraCount) {
+        target.worldTelemetry = new Float32Array(this.extraCount)
+      }
+      target.worldTelemetry.set(buf.subarray(24, this.telemetryFloats))
+    }
     target.memoryBytes = this.ex.memory.buffer.byteLength
     return target
   }
@@ -313,6 +322,7 @@ export class SimBridge {
       sfx: { wallBumpSeq: 0, resetSeq: 0, tireSlipFrames: 0 },
       tick: 0,
       memoryBytes: 0,
+      worldTelemetry: this.extraCount > 0 ? new Float32Array(this.extraCount) : undefined,
     })
   }
 

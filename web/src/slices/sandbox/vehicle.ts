@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { FLAG_BRAKING, MAX_PLAYERS } from '../../engine/abi'
 import { createContactShadowPool } from '../../engine/decals'
-import { composeInstanceMatrix, createMeshPool, disposeGltfScene, extractGltfPools, flushMeshPools } from '../../engine/pool'
+import { collectMaterialTextures, composeInstanceMatrix, createMeshPool, disposeGltfScene, extractGltfPools, flushMeshPools } from '../../engine/pool'
 import type { QualityTier } from '../../engine/renderer-core'
 import { smoothstep } from '../../engine/shader-utils'
 import type { AtmosphereState, InstanceHandler, RenderSlice, SliceContext } from '../../engine/slice'
@@ -120,12 +120,12 @@ export async function createVehicleSlice(
   ])
 
   const carBodyMat = new THREE.MeshPhysicalMaterial({
-    color: '#e8d8d8',
-    roughness: 0.28,
-    metalness: 0.18,
+    color: '#ffffff',
+    roughness: 0.30,
+    metalness: 0.24,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.065,
-    envMapIntensity: 1.35,
+    clearcoatRoughness: 0.17,
+    envMapIntensity: 0.94,
   })
   const carGlassMat = new THREE.MeshPhysicalMaterial({
     color: '#182330',
@@ -193,6 +193,22 @@ export async function createVehicleSlice(
     CAP_CAR,
     scene,
   )
+  let carPlatePool: THREE.InstancedMesh | null = null
+  const carPlateTextures: THREE.Texture[] = []
+  carGltf.scene.traverse((obj) => {
+    if (carPlatePool || !(obj instanceof THREE.Mesh) || obj.name !== 'car_plate') return
+    const srcMat = Array.isArray(obj.material) ? obj.material[0] : obj.material
+    const plateMat = srcMat.clone()
+    if (plateMat instanceof THREE.MeshStandardMaterial) {
+      setupMaterial(plateMat)
+      plateMat.envMapIntensity = 0.55
+      collectMaterialTextures(plateMat, ctx.maxAniso, carPlateTextures)
+    }
+    const geo = obj.geometry.clone()
+    geo.applyMatrix4(obj.matrixWorld)
+    carPlatePool = createMeshPool(geo, plateMat, CAP_CAR, { scene, castShadow: false, receiveShadow: true })
+    carPlatePool.name = 'car_plate'
+  })
   disposeGltfScene(carGltf.scene)
 
   const carBodyPool = gltfPools.get('car_body')!
@@ -246,6 +262,7 @@ export async function createVehicleSlice(
     carBodyPool, carGlassPool, carTiresPool, carRimsPool, carTrimPool,
     carHeadlightPool, carTaillightPool,
   ]
+  if (carPlatePool) carPools.push(carPlatePool)
   const allPools = [...carPools, carShadowProxyPool, carBlobPool, carHeadlightConePool]
 
   const tmpPos = new THREE.Vector3()
@@ -283,6 +300,7 @@ export async function createVehicleSlice(
       carTrimPool.setMatrixAt(cc, tmpMat)
       carHeadlightPool.setMatrixAt(cc, tmpMat)
       carTaillightPool.setMatrixAt(cc, tmpMat)
+      if (carPlatePool) carPlatePool.setMatrixAt(cc, tmpMat)
       const isBraking = (flags & FLAG_BRAKING) !== 0
       if (isBraking) {
         tmpColor.setRGB(2.45, 0.04, 0.05)
@@ -319,7 +337,7 @@ export async function createVehicleSlice(
   return {
     id: 'sandbox-vehicle',
     handlers: [[MESH_CAR, handleCar]],
-    trackedTextures: [ferrariAoTex, carContactAoTex],
+    trackedTextures: [ferrariAoTex, carContactAoTex, ...carPlateTextures],
     beginFrame(atmosphere: AtmosphereState) {
       cc = 0
       cb = 0
@@ -354,7 +372,7 @@ export async function createVehicleSlice(
         carGlassMat.clearcoat = 0.0
       } else {
         carBodyMat.clearcoat = 1.0
-        carBodyMat.clearcoatRoughness = 0.065
+        carBodyMat.clearcoatRoughness = 0.17
         carGlassMat.clearcoat = 1.0
         carGlassMat.clearcoatRoughness = 0.02
       }
@@ -375,6 +393,12 @@ export async function createVehicleSlice(
       carTrimMat.dispose()
       carHeadlightMat.dispose()
       carTaillightMat.dispose()
+      if (carPlatePool) {
+        const pm = (carPlatePool as THREE.InstancedMesh).material
+        if (Array.isArray(pm)) for (const m of pm) m.dispose()
+        else pm.dispose()
+      }
+      for (const tex of carPlateTextures) tex.dispose()
       ferrariAoTex.dispose()
       carContactAoTex.dispose()
     },

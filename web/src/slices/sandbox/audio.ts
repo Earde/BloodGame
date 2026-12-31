@@ -17,6 +17,7 @@ export class SandboxAudio extends AudioSynthBase {
   private vehicleVoice: EngineSkidLoop | null = null
   private lastWallBumpSeq = 0
   private lastResetSeq = 0
+  private lastTireSlipFrames = 0
   private firedCounts = {
     wallBump: 0,
     reset: 0,
@@ -30,11 +31,13 @@ export class SandboxAudio extends AudioSynthBase {
   syncCounters(tel: SimTelemetry): void {
     this.lastWallBumpSeq = tel.sfx.wallBumpSeq
     this.lastResetSeq = tel.sfx.resetSeq
+    this.lastTireSlipFrames = tel.sfx.tireSlipFrames
   }
 
   updateFromTelemetry(tel: SimTelemetry, skipDiscreteEvents = false): void {
     if (skipDiscreteEvents) {
-      this.syncCounters(tel)
+      this.lastWallBumpSeq = tel.sfx.wallBumpSeq
+      this.lastResetSeq = tel.sfx.resetSeq
     } else {
       if (tel.sfx.wallBumpSeq > this.lastWallBumpSeq) {
         this.firedCounts.wallBump += tel.sfx.wallBumpSeq - this.lastWallBumpSeq
@@ -53,7 +56,12 @@ export class SandboxAudio extends AudioSynthBase {
       }
     }
 
-    if (tel.fx.tireSlip > 0.35) this.firedCounts.tireSlipFrames++
+    if (tel.sfx.tireSlipFrames > this.lastTireSlipFrames) {
+      this.firedCounts.tireSlipFrames += tel.sfx.tireSlipFrames - this.lastTireSlipFrames
+      this.lastTireSlipFrames = tel.sfx.tireSlipFrames
+    } else if (tel.sfx.tireSlipFrames < this.lastTireSlipFrames) {
+      this.lastTireSlipFrames = tel.sfx.tireSlipFrames
+    }
     this.vehicleVoice?.update(tel.fx.engineRpm, tel.fx.tireSlip, this.isMuted())
   }
 

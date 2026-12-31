@@ -1,6 +1,6 @@
 import type * as THREE from 'three'
 import { Vector3 } from 'three'
-import { INPUT_BRAKE, INPUT_LEFT, INPUT_RIGHT, INPUT_THROTTLE } from '../engine/abi'
+import { INPUT_BRAKE, INPUT_FIRE, INPUT_INTERACT, INPUT_LEFT, INPUT_RIGHT, INPUT_THROTTLE } from '../engine/abi'
 import { sampleCanvasStats, type CanvasStats } from '../engine/canvas-stats'
 import type { NetMode, NetStatus, P2PNet } from '../engine/net'
 import type { QualityTier, RenderMode } from '../engine/renderer-core'
@@ -121,6 +121,8 @@ export function bindKeyboardControls(opts: KeyboardControlsOptions): {
       if (pressedKeys.has('s') || pressedKeys.has('arrowdown')) bits |= INPUT_BRAKE
       if (pressedKeys.has('a') || pressedKeys.has('arrowleft')) bits |= INPUT_LEFT
       if (pressedKeys.has('d') || pressedKeys.has('arrowright')) bits |= INPUT_RIGHT
+      if (pressedKeys.has('e')) bits |= INPUT_INTERACT
+      if (pressedKeys.has('f')) bits |= INPUT_FIRE
       return bits
     },
     dispose: () => {

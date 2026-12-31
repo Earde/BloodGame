@@ -1,3 +1,5 @@
+import { MAX_PLAYERS } from './abi'
+
 export type NetMode = 'solo' | 'host' | 'client'
 export type SignalKind = 'broadcast' | 'http'
 
@@ -90,9 +92,12 @@ interface HostPeerSlot {
 }
 
 export type WorldEvent =
-  | { type: 'wall_bump'; seq: number }
-  | { type: 'reset'; seq: number }
+  | { type: string; seq: number }
   | { type: 'time_changed'; timeOfDay: number }
+
+export interface P2PNetOptions {
+  allowedEvents?: readonly string[]
+}
 
 export interface P2PCallbacks {
   onAssignedPlayer?: (playerId: number) => void
@@ -115,6 +120,8 @@ export class P2PNet {
   readonly peerId: string
 
   private readonly callbacks: P2PCallbacks
+  private readonly allowedEvents: Set<string>
+  private readonly lastEventSeq = new Map<string, number>()
   private readonly rtcConfig: RTCConfiguration
   private readonly signaling: SignalingTransport | null = null
   private readonly hostPeers = new Map<string, HostPeerSlot>()
@@ -138,11 +145,12 @@ export class P2PNet {
   private worldEventsReceived = 0
   private disposed = false
 
-  constructor(mode: NetMode, room: string, signal: SignalKind, callbacks: P2PCallbacks) {
+  constructor(mode: NetMode, room: string, signal: SignalKind, callbacks: P2PCallbacks, options?: P2PNetOptions) {
     this.mode = mode
     this.room = room
     this.signal = signal
     this.callbacks = callbacks
+    this.allowedEvents = new Set<string>(options?.allowedEvents ?? [])
     this.peerId = makePeerId(mode)
     this.rtcConfig = signal === 'http' ? { iceServers: [] } : { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }
 
@@ -211,7 +219,7 @@ export class P2PNet {
   }
 
   private allocatePlayerSlot(): number | null {
-    for (let id = 1; id < 8; id++) {
+    for (let id = 1; id < MAX_PLAYERS; id++) {
       if (!this.usedSlots.has(id)) {
         this.usedSlots.add(id)
         return id
@@ -291,7 +299,7 @@ export class P2PNet {
       const view = new Uint32Array(ev.data, 0, 2)
       const seq = view[0] >>> 0
       const inputBits = view[1] >>> 0
-      if (seq < slot.lastInputSeq) return
+      if (seq <= slot.lastInputSeq) return
       slot.lastInputSeq = seq
       this.inputsReceived++
       this.callbacks.onPeerInput?.(playerId, inputBits)
@@ -356,7 +364,14 @@ export class P2PNet {
               this.localPlayerId = data.playerId
               this.callbacks.onAssignedPlayer?.(data.playerId)
               this.callbacks.onStatusChange?.()
-            } else if (data.type === 'wall_bump' || data.type === 'reset' || data.type === 'time_changed') {
+            } else if (this.allowedEvents.has(data.type) && typeof data.seq === 'number' && Number.isFinite(data.seq)) {
+              const prevSeq = this.lastEventSeq.get(data.type)
+              if (prevSeq !== undefined && data.seq <= prevSeq) return
+              if (data.type === 'reset') this.lastEventSeq.clear()
+              this.lastEventSeq.set(data.type, data.seq)
+              this.worldEventsReceived++
+              this.callbacks.onWorldEvent?.(data as WorldEvent)
+            } else if (data.type === 'time_changed' && typeof data.timeOfDay === 'number' && Number.isFinite(data.timeOfDay)) {
               this.worldEventsReceived++
               this.callbacks.onWorldEvent?.(data as WorldEvent)
             }

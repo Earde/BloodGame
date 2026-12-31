@@ -26,6 +26,7 @@ export interface HudHandle {
     drawCalls: number,
     fps: number,
     speedMs: number,
+    fpsSampleSeq?: number,
   ) => void
 }
 
@@ -61,6 +62,10 @@ export function createHud(callbacks: HudCallbacks): HudHandle {
   let lastPlayersNum = -1
   let lastDrawCalls = -1
   let lastFps = -1
+  let lastFpsSampleSeq = -1
+  let skippedSamples = 0
+  let emaWarmed = false
+  let emaFps = 0
   let lastSpeedKmh = -1
 
   return {
@@ -73,7 +78,7 @@ export function createHud(callbacks: HudCallbacks): HudHandle {
       btnMute.textContent = muted ? 'SFX OFF' : 'SFX ON'
       btnMute.classList.toggle('active', !muted)
     },
-    update(mode, netStatus, timeOfDay, activePlayers, drawCalls, fps, speedMs) {
+    update(mode, netStatus, timeOfDay, activePlayers, drawCalls, fps, speedMs, fpsSampleSeq = -1) {
       if (mode !== lastMode || netStatus.peerCount !== lastPeerCount || netStatus.localPlayerId !== lastLocalPlayerId) {
         lastMode = mode
         lastPeerCount = netStatus.peerCount
@@ -93,11 +98,22 @@ export function createHud(callbacks: HudCallbacks): HudHandle {
         lastPlayersNum = activePlayers
         hudPlayers.textContent = String(activePlayers)
       }
-      const displayFps = fps > 0 ? fps : 60
+      if (fpsSampleSeq > lastFpsSampleSeq && fps > 0) {
+        lastFpsSampleSeq = fpsSampleSeq
+        if (skippedSamples < 2) {
+          skippedSamples++
+        } else if (!emaWarmed) {
+          emaWarmed = true
+          emaFps = fps
+        } else {
+          emaFps = emaFps * 0.72 + fps * 0.28
+        }
+      }
+      const displayFps = emaWarmed ? Math.round(emaFps) : -1
       if (drawCalls !== lastDrawCalls || displayFps !== lastFps) {
         lastDrawCalls = drawCalls
         lastFps = displayFps
-        hudPerfPill.textContent = `${drawCalls} draws · ${displayFps} fps`
+        hudPerfPill.textContent = `${drawCalls} draws · ${displayFps > 0 ? displayFps : '--'} fps`
       }
       const speedKmh = Math.round(Math.abs(speedMs) * 3.6)
       if (speedKmh !== lastSpeedKmh) {

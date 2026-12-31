@@ -35,7 +35,8 @@
   "assets": {
     "lib": [
       "assets/scripts/lib/blender_utils.py",
-      "assets/scripts/lib/pbr_materials.py"
+      "assets/scripts/lib/pbr_materials.py",
+      "assets/scripts/lib/texture_utils.py"
     ],
     "orchestrator": "assets/scripts/build_all_assets.py",
     "slices": {
@@ -44,6 +45,7 @@
       "props": [],
       "vehicle": [
         "assets/scripts/slices/vehicle/sports_car.py",
+        "assets/scripts/slices/vehicle/sports_car_details.py",
         "assets/scripts/slices/vehicle/wheel_hardware.py"
       ]
     }
@@ -394,6 +396,7 @@
           "type:NetMode",
           "type:NetStatus",
           "type:P2PCallbacks",
+          "type:P2PNetOptions",
           "type:SignalKind",
           "type:WorldEvent"
         ],

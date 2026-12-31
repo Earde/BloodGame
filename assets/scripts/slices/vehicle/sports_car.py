@@ -6,7 +6,6 @@ import math
 import os
 import bmesh
 import bpy
-import mathutils
 
 from lib.blender_utils import (
     SOURCES_DIR,
@@ -36,11 +35,24 @@ from lib.pbr_materials import (
     make_satin_alloy_mat,
     make_tinted_glass_mat,
 )
+from slices.vehicle.sports_car_details import (
+    build_contoured_wheel_well_liner as _build_contoured_wheel_well_liner,
+    build_dual_exhaust_tips as _build_dual_exhaust_tips,
+    build_headlight_drl_blade as _build_headlight_drl_blade,
+    build_headlight_reflector_bowls as _build_headlight_reflector_bowls,
+    build_rear_diffuser_and_header_seams as _build_rear_diffuser_and_header_seams,
+    build_rear_license_plate_graphic as _build_rear_license_plate_graphic,
+    build_rear_license_plate_panel as _build_rear_license_plate_panel,
+    build_taillight_vent_louvers as _build_taillight_vent_louvers,
+    build_windshield_header_seal as _build_windshield_header_seal,
+    make_license_plate_material as _make_license_plate_material,
+    separate_wheel_barrels as _separate_wheel_barrels,
+    smooth_car_body_normals as _smooth_car_body_normals,
+)
 from slices.vehicle.wheel_hardware import (
     build_brake_rotors_and_calipers,
     build_front_intake_radiator,
     build_taillight_reflector_housing,
-    build_wheel_well_liner,
     compute_wheel_hubs,
     rebuild_flush_taillight_rings,
 )
@@ -49,134 +61,116 @@ DROP_NAMES = ("carpet", "steering_")
 
 TRIM_SUB_BUDGETS = {
     "grills": 850,
-    "chrome": 850,
-    "plastic_gray": 1100,
-    "interior_dark": 950,
+    "chrome": 700,
+    "plastic_gray": 700,
+    "interior_dark": 600,
     "wipers": 150,
     "metal": 220,
-    "leather": 750,
-    "carbon_fibre_trim": 200,
+    "leather": 500,
+    "carbon_fibre_trim": 150,
     "trim": 120,
     "yellow_trim": 60,
     "taillight_outer_housing_trim": 1400,
 }
 
 TARGET_BUDGETS = {
-    "car_body": 14300,
+    "car_body": 16500,
     "car_glass": 1400,
-    "car_tires": 1800,
-    "car_rims": 3000,
-    "car_trim": 6800,
-    "car_headlights": 1100,
+    "car_tires": 2200,
+    "car_rims": 4400,
+    "car_trim": 5200,
+    "car_headlights": 1400,
     "car_taillights": 1800,
 }
 
 
 def _build_role_materials() -> dict[str, bpy.types.Material]:
     return {
-        "car_body": make_clearcoat_paint_mat("mat_car_body", hex_to_linear("#c8ccd2"), 0.20, 0.30, coat_weight=1.0, coat_roughness=0.06),
+        "car_body": make_clearcoat_paint_mat("mat_car_body", hex_to_linear("#c8ccd2"), 0.28, 0.12, coat_weight=1.0, coat_roughness=0.06),
         "car_glass": make_tinted_glass_mat("mat_car_glass", hex_to_linear("#141e2a"), 0.06, 0.0, ior=1.52, alpha=0.86, specular_ior_level=0.75),
-        "car_tires": make_matte_dielectric_mat("mat_car_tires", hex_to_linear("#2c3038"), 0.80, 0.0),
-        "car_rims": make_satin_alloy_mat("mat_car_rims", (0.58, 0.62, 0.68, 1.0), 0.24, 0.90),
-        "car_trim": make_matte_dielectric_mat("mat_car_trim", hex_to_linear("#2c313a"), 0.74, 0.14),
-        "car_headlights": make_emissive_mat("mat_car_headlights", (1.0, 0.94, 0.80, 1.0), 0.10, (1.0, 0.92, 0.76, 1.0), 3.2),
-        "car_taillights": make_emissive_mat("mat_car_taillights", (0.28, 0.002, 0.002, 1.0), 0.30, (1.0, 0.003, 0.003, 1.0), 1.6),
+        "car_tires": make_matte_dielectric_mat("mat_car_tires", hex_to_linear("#2c3038"), 0.90, 0.0),
+        "car_rims": make_satin_alloy_mat("mat_car_rims", (0.64, 0.68, 0.74, 1.0), 0.22, 0.92),
+        "car_trim": make_matte_dielectric_mat("mat_car_trim", hex_to_linear("#262a32"), 0.46, 0.25),
+        "car_headlights": make_emissive_mat("mat_car_headlights", (1.0, 0.95, 0.84, 1.0), 0.08, (1.0, 0.93, 0.78, 1.0), 4.8),
+        "car_taillights": make_emissive_mat("mat_car_taillights", (0.28, 0.002, 0.002, 1.0), 0.30, (1.0, 0.003, 0.003, 1.0), 4.2),
     }
 
-
-def _link_bm(name: str, bm: bmesh.types.BMesh, smooth: bool = False) -> bpy.types.Object:
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    me = bpy.data.meshes.new(name)
-    bm.to_mesh(me)
-    bm.free()
-    obj = bpy.data.objects.new(name, me)
-    bpy.context.scene.collection.objects.link(obj)
-    for p in obj.data.polygons:
-        p.use_smooth = smooth
-    obj.data.update()
-    return obj
-
-
-def _build_rear_diffuser_and_header_seams() -> bpy.types.Object:
-    """Seal rear diffuser backing plate, lower fins, and windshield-header interior seam."""
-    bm = bmesh.new()
-    boxes = [
-        ((0.0, -2.075, 0.360), (1.38, 0.055, 0.205)),   # Rear diffuser recessed backing plate
-        ((-0.40, -2.125, 0.310), (0.018, 0.11, 0.11)),  # Left diffuser strake
-        ((0.40, -2.125, 0.310), (0.018, 0.11, 0.11)),   # Right diffuser strake
-        ((0.0, 0.295, 1.148), (1.14, 0.048, 0.022)),    # Windshield header gasket backing
-    ]
-    for center, size in boxes:
-        xf = mathutils.Matrix.Translation(center) @ mathutils.Matrix.Diagonal((size[0], size[1], size[2], 1.0))
-        bmesh.ops.create_cube(bm, size=1.0, matrix=xf)
-    return _link_bm("rear_diffuser_and_header_seams", bm, smooth=False)
-
-
-def _build_dual_exhaust_tips() -> bpy.types.Object:
-    """Build crisp hollow dual chrome exhaust tips seated inside the rear diffuser aperture."""
-    bm = bmesh.new()
-    segs, y_rear, y_front, z_c, r_out, r_in = 18, -2.248, -2.115, 0.398, 0.032, 0.024
-    for cx in (-0.056, 0.056):
-        ro_b, ro_f, ri_b, ri_f = [], [], [], []
-        for i in range(segs):
-            a = 2.0 * math.pi * (i / float(segs))
-            ca, sa = math.cos(a), math.sin(a)
-            ro_b.append(bm.verts.new((cx + ca * r_out, y_rear, z_c + sa * r_out)))
-            ro_f.append(bm.verts.new((cx + ca * r_out, y_front, z_c + sa * r_out)))
-            ri_b.append(bm.verts.new((cx + ca * r_in, y_rear + 0.005, z_c + sa * r_in)))
-            ri_f.append(bm.verts.new((cx + ca * r_in, y_front, z_c + sa * r_in)))
-        for i in range(segs):
-            j = (i + 1) % segs
-            bm.faces.new((ro_b[i], ro_b[j], ro_f[j], ro_f[i]))
-            bm.faces.new((ri_f[i], ri_f[j], ri_b[j], ri_b[i]))
-            bm.faces.new((ro_b[i], ri_b[i], ri_b[j], ro_b[j]))
-        bm.faces.new(ri_f[::-1])
-    return _link_bm("dual_exhaust_tips", bm, smooth=True)
-
-
-def _build_smooth_drl_ribbon(src_obj: bpy.types.Object, side_sign: float) -> bpy.types.Object | None:
-    """Build a continuous sleek emissive DRL strip tracing one side's LED beads."""
-    pts = [v.co.copy() for v in src_obj.data.vertices if v.co.y > 1.2 and (v.co.x * side_sign) > 0.0]
+def _extract_drl_spine(src_obj: bpy.types.Object, side_sign: float) -> list:
+    pts = sorted((v.co.copy() for v in src_obj.data.vertices if v.co.y > 1.2 and (v.co.x * side_sign) > 0.0), key=lambda p: p.y)
     if len(pts) < 6:
-        return None
-    pts.sort(key=lambda p: p.y)
-    y_min, y_max = pts[0].y, pts[-1].y
-    n_bins = 12
-    spine = []
-    for i in range(n_bins):
-        lo = y_min + (y_max - y_min) * (i / n_bins)
-        hi = y_min + (y_max - y_min) * ((i + 1) / n_bins) + (1e-4 if i == n_bins - 1 else 0.0)
+        return []
+    y0, span, bins = pts[0].y, max(1e-5, pts[-1].y - pts[0].y), 14
+    out = []
+    for i in range(bins):
+        lo, hi = y0 + span * (i / bins), y0 + span * ((i + 1) / bins) + (1e-4 if i == bins - 1 else 0.0)
         grp = [p for p in pts if lo <= p.y < hi]
         if grp:
-            avg = sum(grp, start=pts[0] * 0.0) / len(grp)
-            avg.y += 0.008
-            avg.z += 0.003
-            spine.append(avg)
-    if len(spine) < 3:
-        return None
+            out.append(sum(grp, start=pts[0] * 0.0) / len(grp))
+    return out
 
-    curve_data = bpy.data.curves.new(name=f"drl_ribbon_{'r' if side_sign > 0 else 'l'}", type="CURVE")
-    curve_data.dimensions = "3D"
-    curve_data.resolution_u = 6
-    curve_data.bevel_depth = 0.0115
-    curve_data.bevel_resolution = 2
-    curve_data.use_fill_caps = True
-    spline = curve_data.splines.new(type="POLY")
-    spline.points.add(len(spine) - 1)
-    for idx, p in enumerate(spine):
-        spline.points[idx].co = (p.x, p.y, p.z, 1.0)
+def _orient_hl_reflector_outward(obj: bpy.types.Object) -> None:
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.normal_update()
+    flipped = [f for f in bm.faces if f.normal.dot((math.copysign(0.35, f.calc_center_median().x), 0.85, 0.45)) < -0.08]
+    if len(flipped) > len(bm.faces) * 0.45:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces)
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
 
-    cobj = bpy.data.objects.new(curve_data.name, curve_data)
-    bpy.context.scene.collection.objects.link(cobj)
+def _separate_selected_faces(obj: bpy.types.Object, pred, new_name: str) -> list[bpy.types.Object]:
     bpy.ops.object.select_all(action="DESELECT")
-    cobj.select_set(True)
-    bpy.context.view_layer.objects.active = cobj
-    bpy.ops.object.convert(target="MESH")
-    mesh_obj = bpy.context.view_layer.objects.active
-    for p in mesh_obj.data.polygons:
-        p.use_smooth = True
-    mesh_obj.data.update()
-    return mesh_obj
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.mode_set(mode="EDIT")
+    victims = [f for f in bmesh.from_edit_mesh(obj.data).faces if pred(f)]
+    if not victims:
+        bpy.ops.object.mode_set(mode="OBJECT")
+        return []
+    bpy.ops.mesh.select_all(action="DESELECT")
+    for f in victims:
+        f.select = True
+    bmesh.update_edit_mesh(obj.data)
+    bpy.ops.mesh.separate(type="SELECTED")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    out = [o for o in bpy.context.selected_objects if o != obj]
+    for o in out:
+        o.name = new_name
+    return out
+
+def _separate_hl_reflectors(trim_objs: list[bpy.types.Object]) -> list[bpy.types.Object]:
+    """Pull internal headlight bucket/reflector meshes out of car_trim so they render bright chrome."""
+    reflectors: list[bpy.types.Object] = []
+    preds = {
+        "plastic_gray": lambda f: 0.57 < abs(f.calc_center_median().x) < 0.85 and f.calc_center_median().y > 1.42 and 0.53 < f.calc_center_median().z < 0.80,
+        "metal": lambda f: abs(f.calc_center_median().x) > 0.70 and f.calc_center_median().y > 1.44 and 0.60 < f.calc_center_median().z < 0.79,
+        "chrome": lambda f: 0.60 < abs(f.calc_center_median().x) < 0.75 and f.calc_center_median().y > 1.78 and 0.55 < f.calc_center_median().z < 0.67,
+    }
+    for tr in trim_objs:
+        nl = tr.name.lower()
+        pred = preds.get(nl)
+        if pred is None:
+            continue
+        for sel_o in _separate_selected_faces(tr, pred, f"hl_reflector_{nl}"):
+            clean_weld_and_normals(sel_o, merge_dist=0.0005, recalc_normals=True)
+            decimate_object(sel_o, 900 if nl == "plastic_gray" else 220, preserve_sharp=False)
+            _orient_hl_reflector_outward(sel_o)
+            reflectors.append(sel_o)
+    return reflectors
+
+def _projector_specs(hl_objs: list[bpy.types.Object]) -> list[tuple[float, float, float, float]]:
+    specs: list[tuple[float, float, float, float]] = []
+    for o in hl_objs:
+        if o.name.lower() != "lights":
+            continue
+        for sx in (-1.0, 1.0):
+            pts = [v.co for v in o.data.vertices if (v.co.x * sx) > 0.0 and v.co.y > 1.5]
+            if len(pts) >= 6:
+                xs, zs = [p.x for p in pts], [p.z for p in pts]
+                r = max(0.028, ((max(xs) - min(xs)) + (max(zs) - min(zs))) * 0.25)
+                specs.append(((min(xs) + max(xs)) * 0.5, max(p.y for p in pts), (min(zs) + max(zs)) * 0.5, r))
+    return specs
 
 
 def _extract_apillar_trim() -> bpy.types.Object | None:
@@ -191,7 +185,7 @@ def _extract_apillar_trim() -> bpy.types.Object | None:
     if tri_count(il) == 0:
         bpy.data.objects.remove(il, do_unlink=True)
         return None
-    decimate_object(il, 1200, preserve_sharp=True, sharp_angle_deg=42.0)
+    decimate_object(il, 750, preserve_sharp=True, sharp_angle_deg=42.0)
     print(f"  Preserved A-pillar/header trim from interior_light: {tri_count(il):,} tris")
     return il
 
@@ -219,59 +213,18 @@ def _bucket_meshes() -> dict[str, list[bpy.types.Object]]:
     return buckets
 
 
-def _separate_faces_to_trim(
-    obj: bpy.types.Object, pred, new_name: str, buckets: dict[str, list[bpy.types.Object]]
-) -> int:
-    bpy.ops.object.select_all(action="DESELECT")
-    obj.select_set(True)
-    bpy.context.view_layer.objects.active = obj
-    bpy.ops.object.mode_set(mode="EDIT")
-    bm = bmesh.from_edit_mesh(obj.data)
-    victims = [f for f in bm.faces if pred(f)]
-    if not victims:
-        bpy.ops.object.mode_set(mode="OBJECT")
-        return 0
-    bpy.ops.mesh.select_all(action="DESELECT")
-    for f in victims:
-        f.select = True
-    bmesh.update_edit_mesh(obj.data)
-    bpy.ops.mesh.separate(type="SELECTED")
-    bpy.ops.object.mode_set(mode="OBJECT")
-    for sel_o in list(bpy.context.selected_objects):
-        if sel_o != obj:
-            sel_o.name = new_name
-            buckets["car_trim"].append(sel_o)
-    return len(victims)
-
-
 def _prep_taillights(buckets: dict[str, list[bpy.types.Object]]) -> None:
     for tlo in list(buckets["car_taillights"]):
         nl = tlo.name.lower()
         if nl == "brakes":
-            clean_weld_and_normals(
-                tlo, merge_dist=0.0005, recalc_normals=True,
-                delete_faces_pred=lambda f: f.calc_center_median().y > -1.97,
-            )
-            continue
-        if nl != "lights_red":
+            clean_weld_and_normals(tlo, merge_dist=0.0005, recalc_normals=True, delete_faces_pred=lambda f: f.calc_center_median().y > -1.97)
+        elif nl != "lights_red":
             clean_weld_and_normals(tlo, merge_dist=0.0005, recalc_normals=True)
-            continue
-        removed = clean_weld_and_normals(
-            tlo, merge_dist=0.0005, recalc_normals=True,
-            delete_faces_pred=lambda f: f.calc_center_median().y > -1.0,
-        )
-        print(f"  Removed {removed} stray interior faces from lights_red")
-        n_low = _separate_faces_to_trim(
-            tlo, lambda f: f.calc_center_median().z < 0.65, "rear_lower_reflectors_trim", buckets
-        )
-        if n_low:
-            print(f"  Moved {n_low} low rear reflector faces (z<0.65) from lights_red -> car_trim")
-        # Move outer swept-back teardrop bezel shell to dark car_trim (zero glowing red fender wing).
-        n_shell = _separate_faces_to_trim(
-            tlo, lambda f: abs(f.calc_center_median().x) >= 0.30, "taillight_outer_housing_trim", buckets
-        )
-        if n_shell:
-            print(f"  Moved {n_shell} outer taillight housing faces from lights_red -> car_trim")
+        else:
+            clean_weld_and_normals(tlo, merge_dist=0.0005, recalc_normals=True, delete_faces_pred=lambda f: f.calc_center_median().y > -1.0)
+            buckets["car_trim"].extend(_separate_selected_faces(tlo, lambda f: f.calc_center_median().z < 0.65, "rear_lower_reflectors_trim"))
+            # Move outer swept-back teardrop bezel shell to dark car_trim (zero glowing red fender wing).
+            buckets["car_trim"].extend(_separate_selected_faces(tlo, lambda f: abs(f.calc_center_median().x) >= 0.30, "taillight_outer_housing_trim"))
 
 
 def _prep_trim_buckets(trim_objs: list[bpy.types.Object]) -> list[bpy.types.Object]:
@@ -285,16 +238,14 @@ def _prep_trim_buckets(trim_objs: list[bpy.types.Object]) -> list[bpy.types.Obje
         clean_weld_and_normals(tr, merge_dist=0.0005, recalc_normals=True)
         if not nl.startswith("centre"):
             decimate_object(tr, TRIM_SUB_BUDGETS.get(nl, 180), preserve_sharp=(nl == "grills"), sharp_angle_deg=42.0)
-            if nl in ("interior_dark", "plastic_gray"):
-                n_del = delete_faces_in_edit(
+            if nl == "interior_dark":
+                delete_faces_in_edit(
                     tr,
                     lambda f: (
                         (0.56 < abs(f.calc_center_median().x) < 0.80 and f.calc_center_median().y > 1.835 and 0.54 < f.calc_center_median().z < 0.68)
                         or any(0.56 < abs(v.co.x) < 0.80 and v.co.y > 1.855 and 0.55 < v.co.z < 0.67 for v in f.verts)
                     ),
                 )
-                if n_del:
-                    print(f"  Removed {n_del} headlight-blocking faces from {nl}")
         kept.append(tr)
     return kept
 
@@ -319,7 +270,10 @@ def _merge_extras_into(
 
 
 def _finalize_car_trim(
-    joined: bpy.types.Object, trim_mat: bpy.types.Material, extra_objs: list[bpy.types.Object] | None = None
+    joined: bpy.types.Object,
+    trim_mat: bpy.types.Material,
+    hubs: list,
+    extra_objs: list[bpy.types.Object] | None = None,
 ) -> bpy.types.Object:
     n_flaps = delete_faces_in_edit(
         joined,
@@ -327,11 +281,25 @@ def _finalize_car_trim(
     )
     if n_flaps:
         print(f"  Removed {n_flaps} stray vertical flap faces behind seats from car_trim")
+    liners = [
+        _build_contoured_wheel_well_liner(
+            f"wheel_well_{h.label.lower()}",
+            h.side_sign,
+            h.center_y,
+            h.center_z,
+            is_front=h.is_front,
+            x_in=0.54,
+            segs=14,
+        )
+        for h in hubs
+    ]
     extra_trim = [
         build_front_intake_radiator(),
-        build_wheel_well_liner("wheel_well_rl", -1.0, -1.490, 0.357, 0.398, 0.56, 0.902, segs=14),
-        build_wheel_well_liner("wheel_well_rr", +1.0, -1.491, 0.357, 0.398, 0.56, 0.902, segs=14),
+        *liners,
         _build_rear_diffuser_and_header_seams(),
+        _build_rear_license_plate_panel(),
+        _build_taillight_vent_louvers(),
+        _build_windshield_header_seal(),
     ]
     if extra_objs:
         extra_trim.extend(extra_objs)
@@ -373,26 +341,38 @@ def build_sports_car(out_dir: str) -> None:
     for role in ("car_body", "car_tires", "car_rims"):
         for obj in buckets[role]:
             clean_weld_and_normals(obj, merge_dist=0.0005, recalc_normals=True)
+    wheel_barrels = _separate_wheel_barrels(buckets["car_rims"], target_tris=320)
+    body_hipoly_ref = buckets["car_body"][0].copy()
+    body_hipoly_ref.data = buckets["car_body"][0].data.copy()
+    bpy.context.scene.collection.objects.link(body_hipoly_ref)
+    for p in body_hipoly_ref.data.polygons:
+        p.use_smooth = True
 
-    new_hl_ribbons: list[bpy.types.Object] = []
+    hl_drl_blades: list[bpy.types.Object] = []
+    drl_spines: dict[float, list] = {}
+    kept_hl: list[bpy.types.Object] = []
     for ho in buckets["car_headlights"]:
         if ho.name.lower() == "leds":
-            removed = clean_weld_and_normals(
+            clean_weld_and_normals(
                 ho, merge_dist=0.0005, recalc_normals=True, delete_faces_pred=lambda f: f.calc_center_median().y <= 1.2
             )
-            print(f"  Removed {removed} non-headlight faces from leds")
             for side_sign in (-1.0, 1.0):
-                rib = _build_smooth_drl_ribbon(ho, side_sign)
-                if rib is not None:
-                    new_hl_ribbons.append(rib)
-            for v in ho.data.vertices:
-                v.co.y += 0.003
-            ho.data.update()
+                sp = _extract_drl_spine(ho, side_sign)
+                if sp:
+                    drl_spines[side_sign] = sp
+                    blade = _build_headlight_drl_blade(sp, side_sign)
+                    if blade is not None:
+                        hl_drl_blades.append(blade)
+            # Remove disconnected floating LED dots now replaced by smooth continuous DRL blades.
+            bpy.data.objects.remove(ho, do_unlink=True)
         else:
             clean_weld_and_normals(ho, merge_dist=0.0005, recalc_normals=True)
-    buckets["car_headlights"].extend(new_hl_ribbons)
+            kept_hl.append(ho)
+    proj_specs = _projector_specs(kept_hl)
+    buckets["car_headlights"] = kept_hl + hl_drl_blades
 
     _prep_taillights(buckets)
+    hl_reflectors = _separate_hl_reflectors(buckets["car_trim"])
     buckets["car_trim"] = _prep_trim_buckets(buckets["car_trim"])
     role_mats = _build_role_materials()
 
@@ -402,15 +382,20 @@ def build_sports_car(out_dir: str) -> None:
             raise RuntimeError(f"Ferrari normalization produced empty bucket '{role}'")
         joined = join_and_assign(b_objs, role, role_mats[role])
         if role != "car_trim" and role != "car_taillights":
-            decimate_object(joined, TARGET_BUDGETS[role], preserve_sharp=(role == "car_body"), sharp_angle_deg=38.0)
+            decimate_object(
+                joined,
+                TARGET_BUDGETS[role],
+                preserve_sharp=(role == "car_body"),
+                sharp_angle_deg=34.0 if role == "car_body" else 38.0,
+            )
         elif role == "car_trim" and tri_count(joined) > TARGET_BUDGETS["car_trim"]:
             decimate_object(joined, TARGET_BUDGETS["car_trim"], preserve_sharp=False)
 
         if role == "car_body":
-            apply_edge_split(joined, angle_deg=42.0)
-            apply_bevel_and_weighted_normals(joined, width=0.0, weight=65)
+            _smooth_car_body_normals(joined, body_hipoly_ref)
+            bpy.data.objects.remove(body_hipoly_ref, do_unlink=True)
         elif role == "car_rims":
-            apply_edge_split(joined, angle_deg=42.0)
+            apply_edge_split(joined, angle_deg=54.0)
             apply_bevel_and_weighted_normals(joined, width=0.0, weight=65)
         elif role == "car_headlights":
             for v in joined.data.vertices:
@@ -419,21 +404,26 @@ def build_sports_car(out_dir: str) -> None:
             joined.data.update()
         joined_map[role] = joined
 
+    # Compute exact wheel hub centers once for both contoured wheel-well liners and brake hardware.
+    hubs = compute_wheel_hubs(joined_map["car_tires"], joined_map["car_rims"])
+
     # Build solid recessed taillight reflector cups BEFORE replacing rings, then flush LED rings.
     tl_housing = build_taillight_reflector_housing(joined_map["car_taillights"])
     joined_map["car_taillights"], _ = rebuild_flush_taillight_rings(joined_map["car_taillights"])
-    tl_extras = [tl_housing] + ([apillar_trim] if apillar_trim is not None else [])
-    joined_map["car_trim"] = _finalize_car_trim(joined_map["car_trim"], role_mats["car_trim"], tl_extras)
+    tl_extras = [tl_housing, *wheel_barrels] + ([apillar_trim] if apillar_trim is not None else [])
+    joined_map["car_trim"] = _finalize_car_trim(joined_map["car_trim"], role_mats["car_trim"], hubs, tl_extras)
     apply_edge_split(joined_map["car_trim"], angle_deg=38.0)
     apply_bevel_and_weighted_normals(joined_map["car_trim"], width=0.0, weight=65)
+    joined_map["car_plate"] = _build_rear_license_plate_graphic(_make_license_plate_material())
 
-    # Build ventilated brake rotors + dual exhaust tips (car_rims) and painted calipers (car_body).
-    hubs = compute_wheel_hubs(joined_map["car_tires"], joined_map["car_rims"])
+    # Merge bright chrome headlight reflector bowls, ventilated rotors, and exhaust tips into car_rims.
     rotors_obj, calipers_obj = build_brake_rotors_and_calipers(hubs)
     exhaust_obj = _build_dual_exhaust_tips()
+    hl_bowls = _build_headlight_reflector_bowls(proj_specs, drl_spines)
     apply_edge_split(calipers_obj, angle_deg=42.0)
     apply_edge_split(exhaust_obj, angle_deg=42.0)
-    joined_map["car_rims"] = _merge_extras_into(joined_map["car_rims"], [rotors_obj, exhaust_obj], role_mats["car_rims"], "car_rims")
+    rim_extras = [rotors_obj, exhaust_obj, hl_bowls, *hl_reflectors]
+    joined_map["car_rims"] = _merge_extras_into(joined_map["car_rims"], rim_extras, role_mats["car_rims"], "car_rims")
     joined_map["car_body"] = _merge_extras_into(joined_map["car_body"], [calipers_obj], role_mats["car_body"], "car_body")
 
     for bake_role in ("car_body", "car_trim", "car_rims"):

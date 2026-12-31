@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { chainOnBeforeCompile } from './shader-utils'
 
 export type RenderMode = 'beauty' | 'clay' | 'value' | 'roughness' | 'normal' | 'albedo' | 'ao'
-export interface AovMaterialCache { get: (src: THREE.Material) => THREE.ShaderMaterial; dispose: () => void }
+export interface AovMaterialCache { get: (src: THREE.Material, hasUv?: boolean, hasColor?: boolean) => THREE.ShaderMaterial; dispose: () => void }
 export interface AovOverrideManager { apply: (mode: RenderMode) => void; restore: () => void; dispose: () => void }
 
 function extractUv(tex: THREE.Texture | null | undefined, out: THREE.Matrix3): THREE.Texture | null {
@@ -25,20 +25,28 @@ function makeSolidTex(r: number, g: number, b: number): THREE.DataTexture {
   return t
 }
 
-function makeCache(build: (src: THREE.Material, dummy: THREE.DataTexture) => THREE.ShaderMaterial,
-  update: (mat: THREE.ShaderMaterial, src: THREE.Material) => void, rgb: [number, number, number]): AovMaterialCache {
-  const cache = new Map<THREE.Material, THREE.ShaderMaterial>()
+function makeCache(
+  build: (src: THREE.Material, dummy: THREE.DataTexture, hasUv: boolean, hasColor: boolean) => THREE.ShaderMaterial,
+  update: (mat: THREE.ShaderMaterial, src: THREE.Material, hasUv: boolean) => void,
+  rgb: [number, number, number],
+): AovMaterialCache {
+  const cache = new Map<THREE.Material, Array<THREE.ShaderMaterial | undefined>>()
   const dummy = makeSolidTex(rgb[0], rgb[1], rgb[2])
   return {
-    get: (src) => {
-      const hit = cache.get(src)
-      if (hit) { update(hit, src); return hit }
-      const mat = build(src, dummy)
-      cache.set(src, mat)
+    get: (src, hasUv = true, hasColor = false) => {
+      const key = (hasUv ? 1 : 0) | (hasColor ? 2 : 0)
+      let bucket = cache.get(src)
+      if (!bucket) { bucket = []; cache.set(src, bucket) }
+      const hit = bucket[key]
+      if (hit) { update(hit, src, hasUv); return hit }
+      const mat = build(src, dummy, hasUv, hasColor)
+      bucket[key] = mat
       return mat
     },
     dispose: () => {
-      for (const m of cache.values()) m.dispose()
+      for (const bucket of cache.values()) {
+        for (const m of bucket) m?.dispose()
+      }
       cache.clear()
       dummy.dispose()
     },
@@ -54,7 +62,9 @@ void main() {
     vMetalUv = (uMetalUv * vec3(uv, 1.0)).xy;
     vAlphaUv = (uAlphaUv * vec3(uv, 1.0)).xy;
   #else
-    vRoughUv = vec2(0.0); vMetalUv = vec2(0.0); vAlphaUv = vec2(0.0);
+    vRoughUv = vec2(0.0);
+    vMetalUv = vec2(0.0);
+    vAlphaUv = vec2(0.0);
   #endif
   vec4 mv = vec4(position, 1.0);
   #ifdef USE_INSTANCING
@@ -88,23 +98,25 @@ export function createRoughnessAovMaterialCache(): AovMaterialCache {
     }
   }
   return makeCache(
-    (src, dummy) => {
+    (src, dummy, hasUv) => {
       const s = read(src)
       return new THREE.ShaderMaterial({
         vertexShader: ROUGH_VERT, fragmentShader: ROUGH_FRAG, side: src.side,
+        defines: hasUv ? { USE_UV: '' } : {},
         uniforms: {
           uRoughUv: { value: s.rUv }, uMetalUv: { value: s.mUv }, uAlphaUv: { value: s.aUv },
           uRough: { value: s.rough }, uMetal: { value: s.metal }, uCcRough: { value: s.cc },
-          uHasRough: { value: s.rMap ? 1.0 : 0.0 }, uHasMetal: { value: s.mMap ? 1.0 : 0.0 },
-          uAlphaTest: { value: s.alpha.test }, uRoughMap: { value: s.rMap ?? dummy },
+          uHasRough: { value: hasUv && s.rMap ? 1.0 : 0.0 }, uHasMetal: { value: hasUv && s.mMap ? 1.0 : 0.0 },
+          uAlphaTest: { value: hasUv ? s.alpha.test : 0.0 }, uRoughMap: { value: s.rMap ?? dummy },
           uMetalMap: { value: s.mMap ?? dummy }, uAlphaMap: { value: s.alpha.tex ?? dummy },
         },
       })
     },
-    (mat, src) => {
+    (mat, src, hasUv) => {
       const s = read(src); const u = mat.uniforms
       u.uRough.value = s.rough; u.uMetal.value = s.metal; u.uCcRough.value = s.cc
-      u.uAlphaTest.value = s.alpha.test; u.uRoughUv.value.copy(s.rUv)
+      u.uHasRough.value = hasUv && s.rMap ? 1.0 : 0.0; u.uHasMetal.value = hasUv && s.mMap ? 1.0 : 0.0
+      u.uAlphaTest.value = hasUv ? s.alpha.test : 0.0; u.uRoughUv.value.copy(s.rUv)
       u.uMetalUv.value.copy(s.mUv); u.uAlphaUv.value.copy(s.aUv)
     },
     [255, 255, 255],
@@ -120,7 +132,8 @@ void main() {
     vNormUv = (uNormUv * vec3(uv, 1.0)).xy;
     vAlphaUv = (uAlphaUv * vec3(uv, 1.0)).xy;
   #else
-    vNormUv = vec2(0.0); vAlphaUv = vec2(0.0);
+    vNormUv = vec2(0.0);
+    vAlphaUv = vec2(0.0);
   #endif
   vec4 lp = vec4(position, 1.0); vec3 ln = normal;
   #ifdef USE_INSTANCING
@@ -163,21 +176,23 @@ export function createWorldNormalAovMaterialCache(): AovMaterialCache {
     return { nMap, nUv, aUv, scale, alpha: getCutoutAlpha(src, aUv) }
   }
   return makeCache(
-    (src, dummy) => {
+    (src, dummy, hasUv) => {
       const s = read(src)
       return new THREE.ShaderMaterial({
         vertexShader: NORM_VERT, fragmentShader: NORM_FRAG, side: src.side,
+        defines: hasUv ? { USE_UV: '' } : {},
         uniforms: {
           uNormMap: { value: s.nMap ?? dummy }, uAlphaMap: { value: s.alpha.tex ?? dummy },
-          uHasNorm: { value: s.nMap ? 1.0 : 0.0 }, uNormScale: { value: s.scale },
-          uAlphaTest: { value: s.alpha.test }, uNormUv: { value: s.nUv }, uAlphaUv: { value: s.aUv },
+          uHasNorm: { value: hasUv && s.nMap ? 1.0 : 0.0 }, uNormScale: { value: s.scale },
+          uAlphaTest: { value: hasUv ? s.alpha.test : 0.0 }, uNormUv: { value: s.nUv }, uAlphaUv: { value: s.aUv },
         },
       })
     },
-    (mat, src) => {
+    (mat, src, hasUv) => {
       const s = read(src); const u = mat.uniforms
+      u.uHasNorm.value = hasUv && s.nMap ? 1.0 : 0.0
       u.uNormScale.value.copy(s.scale); u.uNormUv.value.copy(s.nUv)
-      u.uAlphaUv.value.copy(s.aUv); u.uAlphaTest.value = s.alpha.test
+      u.uAlphaUv.value.copy(s.aUv); u.uAlphaTest.value = hasUv ? s.alpha.test : 0.0
     },
     [128, 128, 255],
   )
@@ -194,8 +209,8 @@ void main() {
     vMapUv = vec2(0.0);
   #endif
   vVertCol = vec3(1.0);
-  #ifdef USE_COLOR
-    vVertCol *= color;
+  #if defined( USE_COLOR_ALPHA ) || defined( USE_COLOR )
+    vVertCol *= color.rgb;
   #endif
   #ifdef USE_INSTANCING_COLOR
     vVertCol *= instanceColor;
@@ -223,8 +238,9 @@ void main() {
   vec3 srgb = linToSrgb(uColor * tex.rgb * vVertCol);
   if (uWarnGamut > 0.5 && uIsDielectric > 0.5) {
     float l = dot(srgb, vec3(0.2126, 0.7152, 0.0722));
-    if (l < 0.17647) srgb = mix(srgb, vec3(1.0, 0.0, 0.78), 0.25);
-    else if (l > 0.84314) srgb = mix(srgb, vec3(0.0, 0.92, 1.0), 0.25);
+    // Canonical dielectric sRGB gamut bounds: 50..205 (assets/material-palette.json).
+    if (l < 0.19608) srgb = mix(srgb, vec3(1.0, 0.0, 0.78), 0.25);
+    else if (l > 0.80392) srgb = mix(srgb, vec3(0.0, 0.92, 1.0), 0.25);
   }
   gl_FragColor = vec4(srgb, 1.0);
 }`
@@ -241,23 +257,26 @@ export function createAlbedoAovMaterialCache(options?: { warnGamut?: boolean }):
     return { col, map, mUv, alphaTest, isDielectric: isPbr && src.metalness >= 0.2 ? 0.0 : 1.0 }
   }
   return makeCache(
-    (src, dummy) => {
+    (src, dummy, hasUv, hasColor) => {
       const s = read(src)
+      const useVertColors = hasColor && Boolean(src.vertexColors) && !src.userData?.hasBakeVcol
       return new THREE.ShaderMaterial({
         vertexShader: ALBEDO_VERT, fragmentShader: ALBEDO_FRAG,
-        vertexColors: Boolean(src.vertexColors), side: src.side,
+        vertexColors: useVertColors, side: src.side,
+        defines: hasUv ? { USE_UV: '' } : {},
         uniforms: {
           uColor: { value: s.col }, uMap: { value: s.map ?? dummy },
-          uHasMap: { value: s.map ? 1.0 : 0.0 }, uAlphaTest: { value: s.alphaTest },
+          uHasMap: { value: hasUv && s.map ? 1.0 : 0.0 }, uAlphaTest: { value: hasUv ? s.alphaTest : 0.0 },
           uIsDielectric: { value: s.isDielectric }, uWarnGamut: { value: warn ? 1.0 : 0.0 },
           uMapUv: { value: s.mUv },
         },
       })
     },
-    (mat, src) => {
+    (mat, src, hasUv) => {
       const s = read(src); const u = mat.uniforms
       u.uColor.value.copy(s.col); u.uMapUv.value.copy(s.mUv)
-      u.uAlphaTest.value = s.alphaTest; u.uIsDielectric.value = s.isDielectric
+      u.uHasMap.value = hasUv && s.map ? 1.0 : 0.0
+      u.uAlphaTest.value = hasUv ? s.alphaTest : 0.0; u.uIsDielectric.value = s.isDielectric
       u.uWarnGamut.value = warn ? 1.0 : 0.0
     },
     [255, 255, 255],
@@ -343,9 +362,9 @@ export function createAovOverrideManager(
     for (const [m, orig] of saved.entries()) m.material = orig
     saved.clear()
   }
-  const mapMat = (mode: RenderMode, src: THREE.Material): THREE.Material =>
-    mode === 'clay' ? getClay(src) : mode === 'roughness' ? roughness.get(src)
-      : mode === 'normal' ? normal.get(src) : albedo.get(src)
+  const mapMat = (mode: RenderMode, src: THREE.Material, hasUv: boolean, hasColor: boolean): THREE.Material =>
+    mode === 'clay' ? getClay(src) : mode === 'roughness' ? roughness.get(src, hasUv, false)
+      : mode === 'normal' ? normal.get(src, hasUv, false) : albedo.get(src, hasUv, hasColor)
 
   return {
     apply: (mode) => {
@@ -353,9 +372,11 @@ export function createAovOverrideManager(
       if (mode === 'beauty' || mode === 'value' || mode === 'ao') return
       scene.traverse((obj) => {
         if (!(obj instanceof THREE.Mesh) || !shouldOverrideForAov(obj)) return
+        const hasUv = Boolean(obj.geometry?.attributes?.uv)
+        const hasColor = Boolean(obj.geometry?.attributes?.color)
         saved.set(obj, obj.material)
         obj.material = Array.isArray(obj.material)
-          ? obj.material.map((m) => mapMat(mode, m)) : mapMat(mode, obj.material)
+          ? obj.material.map((m) => mapMat(mode, m, hasUv, hasColor)) : mapMat(mode, obj.material, hasUv, hasColor)
       })
     },
     restore,

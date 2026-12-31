@@ -79,6 +79,8 @@ async function boot(): Promise<void> {
   const closeupPreset = (params.get('closeup') || 'front').toLowerCase()
   const tintMesh = params.get('tintMesh') || ''
   const tintColor = params.get('tint') || ''
+  const frontYawDeg = Number(params.get('frontYaw') || '0')
+  const frontYawRad = Number.isFinite(frontYawDeg) ? (frontYawDeg * Math.PI) / 180 : 0
 
   const labelEl = document.getElementById('label')
   if (labelEl) {
@@ -98,7 +100,7 @@ async function boot(): Promise<void> {
   renderer.info.autoReset = false
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.AgXToneMapping
-  renderer.toneMappingExposure = 0.84
+  renderer.toneMappingExposure = 0.92
   renderer.setSize(window.innerWidth, window.innerHeight, false)
 
   const scene = new THREE.Scene()
@@ -124,10 +126,10 @@ async function boot(): Promise<void> {
   hdrTex.mapping = THREE.EquirectangularReflectionMapping
   const envRT = pmrem.fromEquirectangular(hdrTex)
   scene.environment = envRT.texture
-  scene.environmentIntensity = 0.72
+  scene.environmentIntensity = 0.65
   scene.background = hdrTex
   scene.backgroundBlurriness = 0.06
-  scene.backgroundIntensity = 0.72
+  scene.backgroundIntensity = 0.68
   pmrem.dispose()
 
   const defaultBg = hdrTex
@@ -135,49 +137,69 @@ async function boot(): Promise<void> {
   const defaultSunColor = new THREE.Color('#ffd6a5')
   const nightSunColor = new THREE.Color('#8fb4ff')
 
-  const hemi = new THREE.HemisphereLight('#88beff', '#5f4d50', 0.55)
+  const hemi = new THREE.HemisphereLight('#88beff', '#5f4d50', 0.45)
   scene.add(hemi)
-  const rimFill = new THREE.DirectionalLight('#7ea6d8', 0.52)
+  const rimFill = new THREE.DirectionalLight('#7ea6d8', 0.35)
   rimFill.position.set(-10, 6, -8)
   scene.add(rimFill)
+  pipeline.updateSunDirection(defaultSunDir, defaultSunColor, 1.95)
+
+  const NIGHT_EMISSIVE: Record<string, { color: string; intensity: number; base?: string }> = {
+    car_headlights: { color: '#ffe8be', intensity: 6.2, base: '#fff5e0' },
+    car_taillights: { color: '#ff0810', intensity: 14.0, base: '#ff121a' },
+    cafe_neon: { color: '#ff5cb8', intensity: 4.0 },
+    lamp_bulb: { color: '#ffcf86', intensity: 3.6, base: '#fff1d4' },
+    pier_lantern_emissive: { color: '#ffbe6b', intensity: 3.6 },
+  }
+  interface EmissiveSlot {
+    mat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial | THREE.MeshBasicMaterial
+    nightColor: THREE.Color; nightIntensity: number; nightBase?: THREE.Color
+    dayEmissive?: THREE.Color; dayIntensity: number; dayBase: THREE.Color; dayToneMapped: boolean
+  }
+  const emissiveSlots: EmissiveSlot[] = []
 
   // Load target GLB asset.
-  const gltfLoader = new GLTFLoader()
-  const gltf = await gltfLoader.loadAsync(assetUrl)
+  const gltf = await new GLTFLoader().loadAsync(assetUrl)
   const root = gltf.scene
   let meshCount = 0
   let triangles = 0
-
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return
     meshCount++
     obj.castShadow = true
     obj.receiveShadow = true
     const geom = obj.geometry
-    if (geom.index) triangles += geom.index.count / 3
-    else if (geom.attributes.position) triangles += geom.attributes.position.count / 3
-
+    triangles += geom.index ? geom.index.count / 3 : (geom.attributes.position?.count ?? 0) / 3
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
     const updatedMats = mats.map((orig) => {
-      if (!(orig instanceof THREE.MeshStandardMaterial || orig instanceof THREE.MeshPhysicalMaterial)) {
-        return orig
-      }
+      const isStd = orig instanceof THREE.MeshStandardMaterial || orig instanceof THREE.MeshPhysicalMaterial
+      const isBasic = orig instanceof THREE.MeshBasicMaterial
+      if (!isStd && !isBasic) return orig
       let mat = orig
       const hasBakeVcol = Boolean(geom.attributes.color)
-      if (tintMesh && tintColor && obj.name === tintMesh) {
+      const emSpec = NIGHT_EMISSIVE[obj.name]
+      if (isStd && tintMesh && tintColor && obj.name === tintMesh) {
+        mat = orig.clone(); mat.color.set(tintColor)
+      } else if (isStd && !tintMesh && assetUrl.includes('sports_car') && obj.name === 'car_body') {
+        mat = orig.clone(); mat.color.set('#a8131a'); mat.roughness = 0.28; mat.metalness = 0.12
+        if (mat instanceof THREE.MeshPhysicalMaterial) { mat.clearcoat = 1.0; mat.clearcoatRoughness = 0.06 }
+      } else if (emSpec || (hasBakeVcol && mat.vertexColors)) {
         mat = orig.clone()
-        mat.color.set(tintColor)
-      } else if (!tintMesh && assetUrl.includes('sports_car') && obj.name === 'car_body') {
-        mat = orig.clone()
-        mat.color.set('#b8181f')
-        mat.roughness = 0.24
-        mat.metalness = 0.22
-        if (mat instanceof THREE.MeshPhysicalMaterial) {
-          mat.clearcoat = 1.0
-          mat.clearcoatRoughness = 0.06
-        }
-      } else if (hasBakeVcol && mat.vertexColors) {
-        mat = orig.clone()
+      }
+      if (emSpec) {
+        const stdMat = mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial ? mat : null
+        const keepOwn = stdMat !== null && (obj.name === 'cafe_neon' || obj.name === 'pier_lantern_emissive')
+          && (stdMat.emissive.r + stdMat.emissive.g + stdMat.emissive.b > 0.05)
+        emissiveSlots.push({
+          mat,
+          nightColor: keepOwn ? stdMat.emissive.clone() : new THREE.Color(emSpec.color),
+          nightIntensity: emSpec.intensity,
+          nightBase: emSpec.base ? new THREE.Color(emSpec.base) : undefined,
+          dayEmissive: stdMat ? stdMat.emissive.clone() : undefined,
+          dayIntensity: stdMat ? stdMat.emissiveIntensity : 0,
+          dayBase: mat.color.clone(),
+          dayToneMapped: mat.toneMapped,
+        })
       }
       if (hasBakeVcol) {
         // COLOR_0 stores packed (R=AO, G=curvature, B=height) masks, not RGB albedo.
@@ -191,6 +213,9 @@ async function boot(): Promise<void> {
   })
 
   scene.add(root)
+  if (Math.abs(frontYawRad) > 0.0001) {
+    root.rotation.y = frontYawRad
+  }
   root.updateMatrixWorld(true)
 
   const box = new THREE.Box3().setFromObject(root)
@@ -310,6 +335,19 @@ async function boot(): Promise<void> {
       renderer.toneMappingExposure = 0.98
       pipeline.updateSunDirection(defaultSunDir, defaultSunColor, 2.35)
       pipeline.setNightMix(0.0)
+    }
+    for (const slot of emissiveSlots) {
+      const m = slot.mat
+      const nextTm = isNight ? false : slot.dayToneMapped
+      if (m.toneMapped !== nextTm) { m.toneMapped = nextTm; m.needsUpdate = true }
+      if (m instanceof THREE.MeshBasicMaterial) {
+        if (isNight) m.color.copy(slot.nightColor).multiplyScalar(slot.nightIntensity)
+        else m.color.copy(slot.dayBase)
+      } else {
+        m.emissive.copy(isNight ? slot.nightColor : slot.dayEmissive!)
+        m.emissiveIntensity = isNight ? slot.nightIntensity : slot.dayIntensity
+        if (slot.nightBase) m.color.copy(isNight ? slot.nightBase : slot.dayBase)
+      }
     }
   }
 

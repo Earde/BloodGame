@@ -230,12 +230,14 @@ export function applyStylizedFoliagePatch(mat: PbrMaterial, opts: StylizedFoliag
     shader.uniforms.uTranslucency = uTranslucency
     shader.uniforms.uSssTint = uSssTint
     shader.vertexShader =
-      'uniform float uFoliageTime;\nuniform float uDomeBlend;\nuniform vec3 uCanopyCenter;\nuniform float uSwayAmp;\nuniform float uSwayFreq;\n' +
+      'uniform float uFoliageTime;\nuniform float uDomeBlend;\nuniform vec3 uCanopyCenter;\nuniform float uSwayAmp;\nuniform float uSwayFreq;\nvarying float vFolTip;\nvarying float vFolUp;\n' +
       shader.vertexShader
         .replace(
           '#include <beginnormal_vertex>',
           `#include <beginnormal_vertex>
-          objectNormal = normalize(mix(objectNormal, normalize(position - uCanopyCenter + vec3(0.0, 0.001, 0.0)), clamp(uDomeBlend, 0.0, 1.0)));`,
+          objectNormal = normalize(mix(objectNormal, normalize(position - uCanopyCenter + vec3(0.0, 0.001, 0.0)), clamp(uDomeBlend, 0.0, 1.0)));
+          vFolTip = clamp(length(position - uCanopyCenter) * 0.30, 0.0, 1.0);
+          vFolUp = clamp(normalize(mat3(modelMatrix) * objectNormal).y * 0.5 + 0.5, 0.0, 1.0);`,
         )
         .replace(
           '#include <begin_vertex>',
@@ -252,13 +254,16 @@ export function applyStylizedFoliagePatch(mat: PbrMaterial, opts: StylizedFoliag
           transformed.z += cos(uFoliageTime * (uSwayFreq * 0.81) + spPhase * 1.15) * uSwayAmp * 0.6 * spMaskSq;`,
         )
     shader.fragmentShader =
-      'uniform float uTranslucency;\nuniform vec3 uSssTint;\n' +
+      'uniform float uTranslucency;\nuniform vec3 uSssTint;\nvarying float vFolTip;\nvarying float vFolUp;\n' +
       shader.fragmentShader.replace(
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
+        float spFolLift = clamp(vFolTip * 0.68 + vFolUp * 0.38, 0.0, 1.0);
+        reflectedLight.indirectDiffuse *= mix(vec3(0.36, 0.54, 0.36), vec3(0.95, 1.03, 0.84), spFolLift);
         #if NUM_DIR_LIGHTS > 0
           vec3 spBackDir = normalize(-directionalLights[0].direction + geometryNormal * 0.35);
-          reflectedLight.indirectDiffuse += diffuseColor.rgb * uSssTint * directionalLights[0].color * pow(max(dot(geometryViewDir, spBackDir), 0.0), 3.0) * uTranslucency;
+          vec3 spTipTint = mix(uSssTint, vec3(0.96, 0.94, 0.34), spFolLift * 0.65);
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * spTipTint * directionalLights[0].color * pow(max(dot(geometryViewDir, spBackDir), 0.0001), 2.6) * uTranslucency * (0.45 + 0.75 * vFolTip);
         #else
           reflectedLight.indirectDiffuse += diffuseColor.rgb * uSssTint * 0.0 * uTranslucency;
         #endif`,
@@ -280,8 +285,8 @@ export function applyParallaxWindowPatch(mat: PbrMaterial, opts: ParallaxWindowO
   const uRoomScale = { value: (opts.roomScale ?? new THREE.Vector2(1.0, 1.0)).clone() }
   const uRoomDepth = { value: opts.roomDepth ?? 0.65 }
   const uNightMix = opts.nightMixUniform ?? { value: 0.0 }
-  const uWarmTint = { value: new THREE.Color(opts.warmTint ?? 0xffcb7a) }
-  const uGlassRefl = { value: opts.glassReflectivity ?? 0.65 }
+  const uWarmTint = { value: new THREE.Color(opts.warmTint ?? 0xffbe6b) }
+  const uGlassRefl = { value: opts.glassReflectivity ?? 0.52 }
 
   chainOnBeforeCompile(mat, opts.cacheKey ?? 'parallax-window', (shader) => {
     shader.uniforms.uRoomScale = uRoomScale
@@ -290,36 +295,78 @@ export function applyParallaxWindowPatch(mat: PbrMaterial, opts: ParallaxWindowO
     shader.uniforms.uWarmTint = uWarmTint
     shader.uniforms.uGlassRefl = uGlassRefl
     shader.vertexShader =
-      'varying vec2 vWinUv;\n' +
-      shader.vertexShader.replace(
-        '#include <uv_vertex>',
-        '#include <uv_vertex>\n#ifdef USE_UV\nvWinUv = uv;\n#else\nvWinUv = vec2(0.0);\n#endif',
-      )
+      'varying vec2 vWinUv;\nvarying vec3 vWinWp;\n' +
+      shader.vertexShader
+        // WebGLProgram declares `attribute vec2 uv` unconditionally even when USE_UV is omitted.
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvWinUv = uv;')
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvec4 spWinP = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nspWinP = instanceMatrix * spWinP;\n#endif\nvWinWp = (modelMatrix * spWinP).xyz;')
     shader.fragmentShader =
-      'uniform vec2 uRoomScale;\nuniform float uRoomDepth;\nuniform float uWinNightMix;\nuniform vec3 uWarmTint;\nuniform float uGlassRefl;\nvarying vec2 vWinUv;\n' +
+      'uniform vec2 uRoomScale;\nuniform float uRoomDepth;\nuniform float uWinNightMix;\nuniform vec3 uWarmTint;\nuniform float uGlassRefl;\nvarying vec2 vWinUv;\nvarying vec3 vWinWp;\n' +
       shader.fragmentShader.replace(
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
         vec3 spDp1 = dFdx(-vViewPosition); vec3 spDp2 = dFdy(-vViewPosition);
         vec2 spDuv1 = dFdx(vWinUv); vec2 spDuv2 = dFdy(vWinUv);
+        float spUvDet = spDuv1.x * spDuv2.y - spDuv2.x * spDuv1.y;
+        float spUvSign = spUvDet < 0.0 ? -1.0 : 1.0;
         vec3 spN = normalize(geometryNormal);
-        vec3 spT = normalize(spDp1 * spDuv2.y - spDp2 * spDuv1.y + vec3(0.0001));
+        vec3 spT = normalize((spDp1 * spDuv2.y - spDp2 * spDuv1.y) * spUvSign + vec3(0.0001));
         vec3 spB = normalize(cross(spN, spT) + vec3(0.0001));
         vec3 spViewT = normalize(vec3(dot(-geometryViewDir, spT), dot(-geometryViewDir, spB), min(-0.08, dot(-geometryViewDir, spN))));
-        vec2 spCellUv = fract(vWinUv * uRoomScale); vec2 spCellId = floor(vWinUv * uRoomScale);
+        vec2 spWinScaled = vWinUv * uRoomScale;
+        vec2 spCellUv = fract(spWinScaled);
+        vec3 spCellCenterWp = vWinWp;
+        if (abs(spUvDet) > 1e-7) {
+          vec3 spDw1 = dFdx(vWinWp); vec3 spDw2 = dFdy(vWinWp);
+          vec2 spShift = (vec2(0.5) - spCellUv) / max(uRoomScale, vec2(0.001));
+          spCellCenterWp += ((spDw1 * spDuv2.y - spDw2 * spDuv1.y) * spShift.x + (spDw2 * spDuv1.x - spDw1 * spDuv2.x) * spShift.y) / spUvDet;
+        }
+        vec2 spCellId = vec2(floor((spCellCenterWp.x * 1.13 + spCellCenterWp.z * 0.87) * 0.85 + 0.5), floor(spCellCenterWp.y * 0.42 + 0.5));
+        vec3 spHp = fract(vec3(spCellId.xyx) * 0.1031); spHp += dot(spHp, spHp.yzx + 33.33);
+        float spH1 = fract((spHp.x + spHp.y) * spHp.z); float spH2 = fract((spHp.x + spHp.z) * spHp.y);
         vec3 spPos = vec3(spCellUv * 2.0 - 1.0, 0.0);
+        float spEffDepth = max(uRoomDepth, 0.28) * 1.55;
         vec3 spInvDir = 1.0 / (spViewT + sign(spViewT + vec3(0.0001)) * 0.0001);
         vec3 spTMax = (sign(spViewT) - spPos) * spInvDir;
-        vec3 spHit = spPos + spViewT * min(min(spTMax.x, spTMax.y), max((-max(uRoomDepth, 0.15) - spPos.z) * spInvDir.z, 0.01));
-        float spLitSeed = sin(spCellId.x * 12.7 + spCellId.y * 29.3) * 0.5 + 0.5;
-        float spCeiling = smoothstep(0.65, 0.98, spHit.y);
-        float spFloor = 1.0 - smoothstep(-0.98, -0.55, spHit.y);
-        vec3 spRoomCol = mix(vec3(0.09, 0.11, 0.16), vec3(0.22, 0.24, 0.30), spCeiling * 0.6 + spFloor * 0.3);
-        vec3 spLampGlow = uWarmTint * (0.35 + 0.85 * spCeiling) * (0.4 + 0.6 * spLitSeed) * step(0.42, spLitSeed) * clamp(uWinNightMix, 0.0, 1.0);
-        float spReflMix = clamp(clamp(0.04 + 0.96 * pow(max(1.0 - max(dot(spN, normalize(geometryViewDir)), 0.0), 0.0), 5.0), 0.0, 1.0) * uGlassRefl, 0.0, 0.95);
-        reflectedLight.indirectDiffuse = mix(spRoomCol, reflectedLight.indirectDiffuse, spReflMix);
-        reflectedLight.indirectSpecular *= (0.45 + 0.85 * spReflMix);
-        totalEmissiveRadiance += spLampGlow * (1.0 - spReflMix * 0.5);`,
+        vec3 spHit = spPos + spViewT * min(min(spTMax.x, spTMax.y), max((-spEffDepth - spPos.z) * spInvDir.z, 0.01));
+        float spDepthT = clamp(-spHit.z / spEffDepth, 0.0, 1.0);
+        float spCeil = smoothstep(0.50, 0.98, spHit.y); float spFloor = 1.0 - smoothstep(-0.98, -0.48, spHit.y);
+        float spCornerAo = (1.0 - smoothstep(0.68, 1.0, abs(spHit.x)) * 0.58) * (1.0 - smoothstep(0.64, 1.0, abs(spHit.y)) * 0.42);
+        float spBackWall = smoothstep(0.72, 0.98, spDepthT);
+        float spTrim = smoothstep(0.92, 0.99, abs(spHit.y - 0.52)) + smoothstep(0.92, 0.99, abs(spHit.y + 0.48));
+        float spFrame = step(0.58, spH1) * step(abs(spHit.x - (spH2 - 0.5) * 0.45), 0.22) * step(abs(spHit.y - 0.06), 0.18) * spBackWall;
+        float spShade = (1.0 - spDepthT * 0.48) * spCornerAo;
+        float spDrapeW = 0.20 + 0.28 * step(0.42, spH2) * spH2;
+        float spDrapeEdge = smoothstep(1.0 - spDrapeW - 0.06, 1.0 - spDrapeW + 0.01, abs(spHit.x + (spH1 - 0.5) * 0.08));
+        float spDrapeFold = 0.26 + 0.74 * (0.5 + 0.5 * sin(spHit.x * 44.0));
+        float spBlindMask = step(0.45, spH2) * smoothstep(0.16, 0.38, spCellUv.y);
+        float spBlindSlat = smoothstep(0.30, 0.70, sin(spCellUv.y * 62.0) * 0.5 + 0.5);
+        float spBlinds = spBlindMask * spBlindSlat;
+        float spNMix = clamp(uWinNightMix, 0.0, 1.0);
+        vec3 spDayRoom = mix(vec3(0.007, 0.013, 0.026), vec3(0.034, 0.048, 0.072), spCeil * 0.65 + spFloor * 0.35 + spTrim * 0.24) * spShade;
+        spDayRoom = mix(spDayRoom, vec3(0.005, 0.009, 0.018), spFrame * 0.72);
+        vec3 spNightRoom = vec3(0.016, 0.028, 0.068) * (0.52 + 0.48 * spShade);
+        vec3 spRoomCol = mix(spDayRoom, spNightRoom, spNMix) * (1.0 - spDrapeEdge * (0.78 - spDrapeFold * 0.22) - spBlinds * 0.74);
+        spRoomCol += vec3(0.042, 0.058, 0.082) * spBlindMask * (1.0 - spBlindSlat) * mix(0.36, 0.10, spNMix);
+        float spIsAmber = step(0.45, spH1) * (1.0 - step(0.90, spH1));
+        float spIsTv = step(0.90, spH1);
+        vec3 spAmberCol = mix(uWarmTint, vec3(1.0, 0.690, 0.334), spH2 * 0.72);
+        float spLampShape = (0.38 + 0.94 * spCeil + 0.34 * spFloor) * (1.0 - 0.50 * spDepthT) * spCornerAo * (1.0 - spDrapeEdge * (0.90 - spDrapeFold * 0.24)) * (1.0 - spBlinds * 0.84);
+        vec3 spTvCol = vec3(0.14, 0.48, 1.0) * (0.44 + 0.56 * (1.0 - smoothstep(0.12, 0.88, length(spHit.xy - vec2(spH2 - 0.5, -0.10)))));
+        vec3 spLitCol = spAmberCol * spIsAmber * (0.86 + 0.42 * spH2) * spLampShape + spTvCol * spIsTv * (1.0 - spDrapeEdge * (0.80 - spDrapeFold * 0.20)) * (1.0 - spBlinds * 0.72);
+        float spNoV = max(dot(spN, normalize(geometryViewDir)), 0.0);
+        float spFresnel = pow(max(1.0 - spNoV, 0.0001), 2.8);
+        float spDayRefl = clamp((0.18 + 0.74 * spFresnel) * max(uGlassRefl, 0.72), 0.0, 0.80);
+        float spNightRefl = clamp((0.10 + 0.56 * pow(max(1.0 - spNoV, 0.0001), 3.6)) * uGlassRefl, 0.0, 0.50);
+        float spReflMix = mix(spDayRefl, spNightRefl, spNMix);
+        // Dark cool charcoal-navy (#141f2e linear) glass tint with crisp Fresnel sky reflection by day.
+        vec3 spDayReflCol = mix(vec3(0.007, 0.014, 0.027), vec3(0.032, 0.072, 0.135), spFresnel) + reflectedLight.indirectDiffuse * 0.08;
+        vec3 spNightReflCol = reflectedLight.indirectDiffuse * 0.28 + vec3(0.02, 0.05, 0.12) * 0.72;
+        reflectedLight.directDiffuse *= spReflMix * mix(0.08, 0.14, spNMix);
+        reflectedLight.directSpecular *= mix(0.75 + 0.85 * spReflMix, 0.32 + 0.38 * spReflMix, spNMix);
+        reflectedLight.indirectDiffuse = mix(spRoomCol, mix(spDayReflCol, spNightReflCol, spNMix), spReflMix);
+        reflectedLight.indirectSpecular *= mix(0.68 + 0.92 * spReflMix, 0.42 + 0.52 * spReflMix, spNMix);
+        totalEmissiveRadiance += spLitCol * mix(0.025, 2.05, spNMix) * (1.0 - spReflMix * 0.28);`,
       )
   })
 }

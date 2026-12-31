@@ -95,13 +95,13 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
       if (activeTier === 'medium') breaks.push(0.24, 1.0, 1.0)
       else breaks.push(0.14, 0.44, 1.0)
     },
-    parent: scene, shadowMapSize: 2048, shadowBias: -0.00025,
+    parent: scene, shadowMapSize: 2048, shadowBias: -0.00018,
     lightDirection: initialSunTowardSky.clone().negate(),
     lightIntensity: 3.0, lightNear: 1, lightFar: 220, lightMargin: 80, camera,
   })
   csm.fade = true
   patchCsmLastActiveCascade()
-  for (const light of csm.lights) light.shadow.normalBias = 0.014
+  for (const light of csm.lights) light.shadow.normalBias = 0.012
 
   const lowSunLight = new THREE.DirectionalLight(0xffffff, 3.0)
   lowSunLight.castShadow = false
@@ -144,15 +144,15 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
   const n8aoPass = new N8AOPostPass(scene, camera, initW, initH) as unknown as N8AOPostPassHandle
   const aoCfg = n8aoPass.configuration
   aoCfg.halfRes = true; aoCfg.aoSamples = 16; aoCfg.denoiseSamples = 8
-  aoCfg.aoRadius = 1.25; aoCfg.intensity = 1.75; aoCfg.distanceFalloff = 0.55
+  aoCfg.aoRadius = 1.3; aoCfg.intensity = 1.85; aoCfg.distanceFalloff = 0.55
   aoCfg.gammaCorrection = false; aoCfg.transparencyAware = true
   aoCfg.colorMultiply = true; aoCfg.renderMode = 0
-  setN8aoSrgbColor(aoCfg, 0x16 / 255, 0x24 / 255, 0x42 / 255)
+  setN8aoSrgbColor(aoCfg, 0x14 / 255, 0x22 / 255, 0x44 / 255)
 
   const lutTex = createViceCoastLut3D(32)
   const bloomEffect = new BloomEffect({
-    mipmapBlur: true, luminanceThreshold: options.bloomThreshold ?? 1.55,
-    luminanceSmoothing: 0.28, intensity: options.bloomIntensity ?? 0.45,
+    mipmapBlur: true, luminanceThreshold: options.bloomThreshold ?? 2.10,
+    luminanceSmoothing: 0.18, intensity: options.bloomIntensity ?? 0.36,
     blendFunction: BlendFunction.ADD,
   })
   const toneMappingEffect = new ToneMappingEffect({ mode: ToneMappingMode.AGX })
@@ -188,9 +188,9 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
   const tmpSunDir = new THREE.Vector3()
 
   const applyCobaltAoTint = (nightMix: number): void => {
-    const r = (0x16 + (0x0a - 0x16) * nightMix) / 255
-    const g = (0x24 + (0x12 - 0x24) * nightMix) / 255
-    const b = (0x42 + (0x26 - 0x42) * nightMix) / 255
+    const r = (0x14 + (0x1a - 0x14) * nightMix) / 255
+    const g = (0x22 + (0x2d - 0x22) * nightMix) / 255
+    const b = (0x44 + (0x5c - 0x44) * nightMix) / 255
     setN8aoSrgbColor(aoCfg, r, g, b)
   }
 
@@ -209,12 +209,18 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
     if (isAo) {
       aoCfg.renderMode = 1
       aoCfg.colorMultiply = false
-      aoCfg.gammaCorrection = true
+      aoCfg.gammaCorrection = false
+      aoCfg.intensity = 4.2
+      aoCfg.aoRadius = 1.9
+      aoCfg.distanceFalloff = 0.85
       setN8aoSrgbColor(aoCfg, 0, 0, 0)
     } else {
       aoCfg.renderMode = 0
       aoCfg.colorMultiply = true
       aoCfg.gammaCorrection = false
+      aoCfg.intensity = 1.85 - currentNightMix * 0.40
+      aoCfg.aoRadius = 1.3
+      aoCfg.distanceFalloff = 0.55
       applyCobaltAoTint(currentNightMix)
     }
 
@@ -275,9 +281,12 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
   const setNightMix = (mix01: number): void => {
     const m = clamp01(mix01)
     currentNightMix = m
-    baseLutOpacity = 1.0 - m * 0.42
-    vignetteEffect.darkness = 0.24 + m * 0.07
-    if (activeMode !== 'ao') applyCobaltAoTint(m)
+    baseLutOpacity = 1.0 - m * 0.28
+    vignetteEffect.darkness = 0.22 + m * 0.02
+    if (activeMode !== 'ao') {
+      aoCfg.intensity = 1.85 - m * 0.40
+      applyCobaltAoTint(m)
+    }
     if (activeMode === 'beauty') {
       lutEffect.blendMode.opacity.value = baseLutOpacity
       vignetteEffect.blendMode.opacity.value = activeTier === 'high' ? 1.0 : 0.0
@@ -335,6 +344,7 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
     if (useComposer) {
       aoCfg.aoSamples = tier === 'high' ? 16 : 8
       aoCfg.denoiseSamples = tier === 'high' ? 8 : 4
+      aoCfg.transparencyAware = tier === 'high'
       resize(viewportW, viewportH)
     } else {
       csm.updateFrustums()
@@ -365,15 +375,30 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
     const isDataAov = activeMode === 'roughness' || activeMode === 'normal' || activeMode === 'albedo'
     if (isDataAov) {
       const prevTm = renderer.toneMapping
+      const prevAutoClear = renderer.autoClear
       renderer.toneMapping = THREE.NoToneMapping
+      renderer.autoClear = true
       renderer.setRenderTarget(null)
+      renderer.clear(true, true, false)
       renderer.render(scene, camera)
+      renderer.autoClear = prevAutoClear
       renderer.toneMapping = prevTm
       return
     }
     if (activeTier === 'low') {
       renderer.setRenderTarget(null)
       renderer.render(scene, camera)
+      return
+    }
+    if (activeMode === 'ao') {
+      const hidden: THREE.Object3D[] = []
+      scene.traverse((obj) => {
+        if (obj.visible && obj.userData?.isSky) { obj.visible = false; hidden.push(obj) }
+      })
+      csm.update()
+      try { composer.render() } finally {
+        for (const obj of hidden) obj.visible = true
+      }
       return
     }
     csm.update()
