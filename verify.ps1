@@ -48,6 +48,8 @@ Invoke-Step "1/14 Architecture, ABI, Feature Graph & Codebase Map gate + self-te
     node (Join-Path $repoRoot "scripts\feature-graph.mjs") validate
     if ($LASTEXITCODE -ne 0) { return }
     node (Join-Path $webDir "tests\test-feature-graph.mjs")
+    if ($LASTEXITCODE -ne 0) { return }
+    node (Join-Path $webDir "tests\test-context-bus.mjs")
 }
 
 Invoke-Step "2/14 Fetch/verify CC0 assets & HDRIs (manifest)" {

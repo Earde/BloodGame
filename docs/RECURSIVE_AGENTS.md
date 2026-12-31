@@ -1,6 +1,6 @@
-# BloodGame — Recursive Multi-Agent Tree Protocol (8-Stage Loop v6.0)
+# BloodGame — Recursive Multi-Agent Tree Protocol (8-Stage Loop v6.1)
 
-> Keep every agent's context sharp and high-signal using a bounded recursive tree (`D0 -> D1 -> D2 -> D3`, **max depth 3; `D4` forbidden**). Zero weakened bars: all 5 Critics stay `>= 8.0`, min dim `>= 7`, `criticalDefects: []`. Companions: [ARCHITECTURE.md](ARCHITECTURE.md) · [META_LOOP.md](META_LOOP.md) · [FEATURE_GRAPH.json](FEATURE_GRAPH.json) · [FLOW_RETROSPECTIVE.md](FLOW_RETROSPECTIVE.md) · [CRITIC_RUBRIC.md](CRITIC_RUBRIC.md) · [bloodgame-feature-loop](../.agents/skills/bloodgame-feature-loop/SKILL.md).
+> Keep every agent's context sharp and high-signal using a bounded recursive tree (`D0 -> D1 -> D2 -> D3`, **max depth 3; `D4` forbidden**), a **disk-backed Context Bus** (`scripts/context-bus.mjs`), and **multi-layer recursive feedback** (`leaf ↔ domain ↔ stage ↔ critic ↔ meta`). Zero weakened bars: all 5 Critics stay `>= 8.0`, min dim `>= 7`, `criticalDefects: []`. Companions: [ARCHITECTURE.md](ARCHITECTURE.md) · [META_LOOP.md](META_LOOP.md) · [FEATURE_GRAPH.json](FEATURE_GRAPH.json) · [FLOW_RETROSPECTIVE.md](FLOW_RETROSPECTIVE.md) · [CRITIC_RUBRIC.md](CRITIC_RUBRIC.md) · [bloodgame-feature-loop](../.agents/skills/bloodgame-feature-loop/SKILL.md).
 
 ## 1. Depth Topology & 8-Stage Applicability Matrix
 
@@ -37,11 +37,41 @@ flowchart TD
 | **`D2` / `D3` Leaves** | `self` | Multi-file group (`D2`) or 1 asset / 1–2 files `<= 250` SLOC (`D3`). `D3` never spawns children. | Touch roots or paths outside `OWNED_PATHS`. |
 | **Flat Critics** | `research` | Stage 2 Turntable Critic, Stage 3 Unified LookDev Pre-Critic (`>= 8.0`), Stage 5 **5-Critic Panel** — always flat under `D0`. | Edit files or nest under a `D1` Lead. |
 
-## 2. Never-Fill-Context Rule (Mandatory Fan-Out Trigger)
-Spawn parallel `TypeName: "self"` children (max depth 3) whenever owning **`>= 2` independent assets**, **`>= 2` independent slices/files**, or **`> ~200` SLOC across distinct concerns**. Keep in-place only for single-file tweaks `< ~150` SLOC, `D0` 1-line root wiring, or read-only checks.
+## 2. Never-Fill-Context Rule & Disk-Backed Context Bus (Loop v6.1)
+Spawn isolated children (max depth 3) whenever owning **`> 1` independent asset**, **`> 2` files**, **`> ~180` SLOC**, or **`> 1` distinct concern**, OR whenever an agent returns **`status: "NEEDS_SPLIT"`**. Never pass raw 50 KB repo maps or chat history into child prompts.
 
-## 3. Disjoint Ownership, Root Lock & Compact Handoff (`<= 25` Lines)
-- Every child brief specifies non-overlapping `OWNED_PATHS` and `FORBIDDEN_PATHS`.
+- **Ephemeral Run Workspace (`.bloodgame/runs/<nodeId>/`, gitignored):** Managed by `scripts/context-bus.mjs` (validated by `web/tests/test-context-bus.mjs`):
+  - `state.json`: stage, completed/active tasks, `wiringQueue`, `spawnQueue`, `tokenTotals`, `polishRound`.
+  - `contract.json`: frozen SSOT feature contract (`node`, `specSummary`, `paletteSlice`, `abiOffsets`, `colliderTable`, `budgets`).
+  - `handoffs/<taskId>.json`: structured decisions, metrics, wiring/spawn requests, `resolvedFeedbackIds`, and emitted `feedback[]`.
+  - `feedback-bus.jsonl`: append-only multi-layer feedback ledger (`emit` & `resolve` events).
+  - `packs/<taskId>.json`: compiled minimal **Context Pack (`<= 12 KB`)** containing ONLY `contract`, parent/sibling/child decision summaries, **unresolved** feedback packets matching the agent's layer/task/paths, and a filtered slice of `docs/CODEBASE_MAP.json`.
+- **Programmatic Orchestrator (`scripts/workflows/bloodgame_recursive.py`):** Runs inside `run_workflow` to execute deterministic CLI gates (e.g., `verify.ps1`, `context-bus.mjs`) at **zero LLM token cost**, enforce `with_budget` per layer (`leaf: 1.2M / 300s`, `domain: 3M / 600s`, `stage: 6M / 900s`), auto-split `NEEDS_SPLIT` responses into disjoint `parallel(...)` waves (serializing overlapping paths), and spawn a fresh **Domain Synthesizer** after every child wave.
+
+## 3. Multi-Layer Recursive Feedback Routing (`leaf ↔ domain ↔ stage ↔ critic ↔ meta`)
+
+```mermaid
+flowchart LR
+    L["leaf (D2/D3)"] -->|reuse gaps, local limits, tips| D["domain (D1)"]
+    L -->|missing prereqs, blockers| S["stage (D0)"]
+    L -->|process / helper gaps| M["meta (Stage 7)"]
+    D -->|split / retry / ownership conflicts| L
+    D -->|coherence & wiring| S
+    D -->|systemic lessons| M
+    C["critic (Stage 2/3/5)"] -->|L0-L3 defects| L
+    C -->|rubric / gate gaps| M
+    S -->|verify.ps1 & ABI gates| D
+    M -->|patched gates/skills| S
+```
+
+| Feedback Flow | Mechanism | Guarantees |
+| --- | --- | --- |
+| **Upward** (`leaf -> domain -> stage -> meta`) | `handoff` auto-emits every `feedback[]` packet to `feedback-bus.jsonl` | Local discoveries never vanish in collapsed summaries |
+| **Lateral** (`leaf <-> sibling leaf`) | `compileContextPack` injects `recentSiblingDecisions` + file-overlapping unresolved packets | Parallel leaves stay coherent without reading each other's files |
+| **Downward** (`critic/stage/domain -> leaf`) | Fresh replacement leaf receives ONLY its unresolved `L0..L3` / `blocker` feedback + contract slice | Zero stale-turn bloat during retries or polish rounds |
+| **Cross-Round** (`all layers -> meta -> Stage 7`) | Stage 7 reads `query-feedback --layer meta` before updating `FLOW_RETROSPECTIVE.md` | Every round concretely upgrades the pipeline itself |
+## 3.1 Disjoint Ownership, Root Lock & Compact Handoff (`<= 25` Lines)
+- Every child brief specifies non-overlapping `OWNED_PATHS` and `FORBIDDEN_PATHS` (checked by `checkDisjointOwnership` in `scripts/context-bus.mjs`).
 - **Locked during fan-out** (`D0` wires once after leaves return): `sim/game/world/world.blood`, `web/src/app/bootstrap.ts`, `assets/scripts/build_all_assets.py`, `docs/CODEBASE_MAP.json` (never hand-edit).
 - **ABI lock:** One designated Sim Lead updates both sides of Tier 1/2 ABI 1:1.
 - **Handoff format** (never paste full files/logs):

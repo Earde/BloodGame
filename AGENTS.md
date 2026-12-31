@@ -1,4 +1,4 @@
-# BloodGame — Agent Guide (Loop v6.0 — 8-Stage Self-Evolving Feature Factory)
+# BloodGame — Agent Guide (Loop v6.1 — Context-Isolated Self-Evolving Feature Factory)
 
 Browser 3D P2P GTA-style game: **Blood** deterministic sim (`sim/` -> `wasm32-unknown-unknown`) + dumb **Three.js** projector/WebRTC/Web Audio (`web/`) + headless **Blender 5.3** CC0 asset pipeline (`assets/`). Target: **100-player zero-cost P2P open world** at **locked 60+ FPS (`medium` & `high` only; `low` retired)**.
 
@@ -17,11 +17,11 @@ Browser 3D P2P GTA-style game: **Blood** deterministic sim (`sim/` -> `wasm32-un
 
 ## Commands
 - **Full 14-step gate:** `pwsh -File verify.ps1` (arch/ABI/feature-graph/map, CC0 fetch, Blender, glTF + ARM occlusion, dead-resource/GLSL safety, Blood check/lint/dead/test/WASM, typecheck/build, 8-tile turntable, solo, P2P, scenarios).
-- **Fast dev:** `npm --prefix web run lookdev` (~8s), `npm --prefix web run map`, `npm --prefix web run verify:arch`, `npm --prefix web run verify:graph`, `node scripts/feature-graph.mjs next`, `node scripts/feature-graph.mjs prompt`.
+- **Fast dev:** `npm --prefix web run lookdev` (~8s), `npm --prefix web run map`, `npm --prefix web run verify:arch`, `npm --prefix web run verify:graph`, `npm --prefix web run verify:context`, `node scripts/feature-graph.mjs next`, `node scripts/feature-graph.mjs prompt`, `node scripts/context-bus.mjs status <nodeId>`.
 - **Clean-slate experiment:** `pwsh -File scripts/new-loop-experiment.ps1 -Name <slug>` (defaults to `loop-v5.1.1-core`). Promote baselines only after 5-Critic approval: `npm --prefix web run baseline:update`.
 
-## 8-Stage Self-Evolving Feature Loop (v6.0) — Never Self-Grade
-Follow [bloodgame-feature-loop](.agents/skills/bloodgame-feature-loop/SKILL.md), [docs/META_LOOP.md](docs/META_LOOP.md), and [docs/RECURSIVE_AGENTS.md](docs/RECURSIVE_AGENTS.md) (`D0 -> D1 -> D2 -> D3`, max depth 3, disjoint `OWNED_PATHS`, `<= 25`-line handoffs, flat `research` Critics):
+## 8-Stage Self-Evolving Feature Loop (v6.1) — Never Self-Grade
+Follow [bloodgame-feature-loop](.agents/skills/bloodgame-feature-loop/SKILL.md), [docs/META_LOOP.md](docs/META_LOOP.md), and [docs/RECURSIVE_AGENTS.md](docs/RECURSIVE_AGENTS.md) (`D0 -> D1 -> D2 -> D3`, max depth 3, disjoint `OWNED_PATHS`, disk-backed `.bloodgame/runs/<nodeId>/` Context Packs `<= 12 KB` via `scripts/context-bus.mjs`, programmatic orchestration via `scripts/workflows/bloodgame_recursive.py`, multi-layer `leaf↔domain↔stage↔critic↔meta` feedback, flat `research` Critics):
 0. **Stage 0 — Recursive Feature-Explosion DAG (`docs/FEATURE_GRAPH.json`):** Run `node scripts/feature-graph.mjs next`. Decompose epics/features into deep atomic slices AND **recursively spawn missing prerequisites** (zero stubs) with acyclic `dependsOn` edges.
 1. **Stage 1 — Spec, Blueprint & CC0 Scout:** Spec (`docs/features/<NN>-<slug>.md`), Concept Keyframes (`refs/`), `assets/material-palette.json`, Vista Closure & Collider-to-GLB table, `search_cc0_assets.mjs`.
 2. **Stage 2 — Assets & 8-Tile Turntable Gate** *(skip if no `.glb`)*: CC0 fetch -> Blender leaves (zero Canvas-2D cross-card bushes / dodecahedron rocks, hard ARM occlusion, `*_lod1.glb`) -> flat `D0` Turntable Critic **`>= 8.0/10`**.

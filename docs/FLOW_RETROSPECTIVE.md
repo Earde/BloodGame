@@ -39,3 +39,20 @@
 
 ### Next Round Entry Point
 - `F07-organic-foliage-and-terrain-props` (`ready`, priority 1): replace Canvas-2D cross-card bushes & dodecahedron rocks with sculpted CC0 3D foliage/boulders + wind sway + bullet/vehicle reactivity + LOD1.
+
+---
+
+## Round 0.5 — Loop v6.0 → Loop v6.1 (Context Overflow & Multi-Layer Recursive Feedback Overhaul)
+**Date:** 2026-12-31
+**Trigger:** Repeated context compaction and agent degradation from overly broad single-agent scopes and one-way prose handoffs.
+
+### Findings (Root Causes)
+1. **Context bloat on Coordinator & Leads:** Agents repeatedly read full `docs/CODEBASE_MAP.json` (~50 KB) and multiple large specs/files instead of minimal scoped slices.
+2. **Oversized leaf scopes:** Fan-out only triggered at `>= 2` files / `~200` SLOC with no programmatic `NEEDS_SPLIT` recursion loop, so agents kept absorbing work until output quality degraded.
+3. **One-way prose handoffs:** Lessons, reuse gaps, and `L0..L3` defects did not persist in a structured multi-layer ledger across compactions or reach sibling leaves and Stage 7 automatically.
+
+### Concrete Flow & Infrastructure Upgrades Applied
+1. **Disk-backed Context Bus (`scripts/context-bus.mjs` + `.bloodgame/runs/<nodeId>/`):** Persistent `state.json`, deep-merged `contract.json`, schema-validated `handoffs/*.json`, append-only `feedback-bus.jsonl`, `checkDisjointOwnership()`, and token-bounded `packs/*.json` (`<= 12 KB`).
+2. **Programmatic Recursive Orchestrator (`scripts/workflows/bloodgame_recursive.py`):** `run_workflow` script executing `NEEDS_SPLIT` recursively into disjoint `parallel(...)` waves, zero-token subprocess gates, `with_budget` per layer, fresh **Domain Synthesizer** after child waves, and Stage 4/5/7 modes.
+3. **Gate & Test Integration:** Added `web/tests/test-context-bus.mjs` (`npm --prefix web run verify:context`), wired into Step 1/14 of `verify.ps1`, ignored `.bloodgame/` in `.gitignore` and `generate-codebase-map.mjs`.
+4. **Updated SSOT Docs & Skills:** `docs/RECURSIVE_AGENTS.md`, `docs/META_LOOP.md`, `.agents/skills/bloodgame-feature-loop/SKILL.md`, and `AGENTS.md` upgraded to Loop v6.1.

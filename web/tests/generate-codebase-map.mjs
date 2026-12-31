@@ -11,7 +11,7 @@ export function toPosix(p) {
   return p.replace(/\\/g, '/')
 }
 
-export const IGNORE_DIRS = new Set(['node_modules', '__pycache__', 'dist', 'test-artifacts'])
+export const IGNORE_DIRS = new Set(['node_modules', '__pycache__', 'dist', 'test-artifacts', '.bloodgame'])
 
 export function walkFiles(dir, exts = null, ignoreDirs = IGNORE_DIRS) {
   if (!fs.existsSync(dir)) return []

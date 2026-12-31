@@ -20,3 +20,6 @@ web/test-artifacts/
 # Python bytecode cache
 __pycache__/
 *.pyc
+
+# Ephemeral Loop v6.1 disk-backed context bus runs (durable outcomes promoted to docs/)
+.bloodgame/

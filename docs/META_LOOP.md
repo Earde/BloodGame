@@ -57,3 +57,9 @@ Every single approved node **must** end with:
 3. What **concrete artifact** was improved in this round (a rubric check, a `verify-*.mjs` gate, a Blender lib helper, a shader utility, a scenario test, or a `SKILL.md` rule)?
 4. Append the structured entry to `docs/FLOW_RETROSPECTIVE.md`.
 5. Set `retrospectiveApplied: true` + final 5-Critic scores on the node in `docs/FEATURE_GRAPH.json`, run `node scripts/feature-graph.mjs validate`, commit, and push.
+
+## 5. Context Isolation, Context Bus & Multi-Layer Feedback (Loop v6.1)
+To prevent context overflow across deep recursive runs without losing any decisions or defects:
+- Persist active run state on disk in `.bloodgame/runs/<nodeId>/` via `scripts/context-bus.mjs` (`state.json`, `contract.json`, `handoffs/*.json`, `packs/*.json`, `feedback-bus.jsonl`).
+- Orchestrate multi-layer execution via `scripts/workflows/bloodgame_recursive.py` inside `run_workflow`: every isolated agent gets a compiled Context Pack **`<= 12 KB`** (never raw 50 KB repo dumps), emits `NEEDS_SPLIT` when exceeding leaf scope (`> 1` asset, `> 2` files, `> 180` SLOC), and runs deterministic CLI gates (`verify.ps1`, `context-bus.mjs`) at zero LLM token cost.
+- Route structured feedback across `leaf`, `domain`, `stage`, `critic`, and `meta`. Stage 7 reads `node scripts/context-bus.mjs query-feedback <nodeId> --layer meta` so discoveries from deep leaves directly drive the next flow improvement.

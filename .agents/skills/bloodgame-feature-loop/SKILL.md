@@ -3,9 +3,11 @@ name: bloodgame-feature-loop
 description: 8-Stage Loop v6.0 Self-Evolving Feature Factory for BloodGame. Stage 0 (Recursive Feature-Explosion DAG & Prerequisite Spawning) -> Stages 1..6 (Spec/CC0 -> Assets/8-Tile Turntable -> Locked Build/Distance-LOD1/8-Frame Motion Filmstrip -> verify.ps1 + Graph Gate -> Flat 5-Critic Panel >= 8.0 -> Bottom-Up Polish) -> Stage 7 (Mandatory Meta-Retrospective & Flow Patch).
 ---
 
-# BloodGame — 8-Stage Self-Evolving Feature Loop (Loop v6.0)
+# BloodGame — 8-Stage Self-Evolving Feature Loop (Loop v6.1)
 
 Run stages in exact order (`docs/META_LOOP.md`, `docs/RECURSIVE_AGENTS.md`, `docs/FEATURE_GRAPH.json`). **Zero cheating:** never weaken budgets, skip gates, add `@ts-ignore`, self-grade, leave missing prerequisites stubbed, or advance without Stage 7 `retrospectiveApplied: true`.
+
+> **Context Isolation (Loop v6.1):** Initialize `.bloodgame/runs/<nodeId>/` via `node scripts/context-bus.mjs init <nodeId>` and orchestrate multi-layer stages with `run_workflow` using `scripts/workflows/bloodgame_recursive.py`. Every isolated agent receives a compact Context Pack (`<= 12 KB`), returns `NEEDS_SPLIT` instead of bloating context (`> 1` asset, `> 2` files, `> 180` SLOC), and routes feedback across `leaf <-> domain <-> stage <-> critic <-> meta`.
 
 ## Stage 0 — Feature Graph Scheduling & Recursive Expansion
 1. Run `node scripts/feature-graph.mjs next` (or `prompt`).
