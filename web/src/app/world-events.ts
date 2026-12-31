@@ -9,6 +9,13 @@ import {
 } from '../slices/boulevard/audio'
 import type { CharacterAudio } from '../slices/character/audio'
 import {
+  readFoliageEventPos,
+  WT_SFX_FOLIAGE_BREAK,
+  WT_SFX_FOLIAGE_RUSTLE,
+  WT_SFX_ROCK_CHIP,
+  type FoliageAudioEventKind,
+} from '../slices/foliage/audio'
+import {
   WT_SFX_ALARM_SEQ,
   WT_SFX_PUMP_EXPLODE_SEQ,
   WT_SFX_REFUEL_SEQ,
@@ -31,7 +38,7 @@ import {
   type TrafficAudioEventKind,
 } from '../slices/traffic/audio'
 
-export type { BoulevardAudioEventKind, FuelAudioEventKind, InteractionAudioEventKind, SkylineAudioEventKind, TrafficAudioEventKind }
+export type { BoulevardAudioEventKind, FoliageAudioEventKind, FuelAudioEventKind, InteractionAudioEventKind, SkylineAudioEventKind, TrafficAudioEventKind }
 
 export const ALLOWED_WORLD_EVENTS = [
   'wall_bump',
@@ -63,6 +70,9 @@ export const ALLOWED_WORLD_EVENTS = [
   'traffic_siren',
   'traffic_hijack',
   'traffic_disable',
+  'foliage_rustle',
+  'foliage_break',
+  'rock_chip',
 ] as const
 
 export interface InteractionAudioSink {
@@ -83,6 +93,10 @@ export interface SkylineAudioSink {
 
 export interface TrafficAudioSink {
   recordRemoteEvent: (kind: TrafficAudioEventKind) => void
+}
+
+export interface FoliageAudioSink {
+  recordRemoteEvent: (kind: FoliageAudioEventKind, x?: number, z?: number) => void
 }
 
 export interface WorldEventBridge {
@@ -121,6 +135,7 @@ export function createWorldEventBridge(
   fuelAudio?: FuelAudioSink,
   skylineAudio?: SkylineAudioSink,
   trafficAudio?: TrafficAudioSink,
+  foliageAudio?: FoliageAudioSink,
 ): WorldEventBridge {
   let lastWallBump = 0
   let lastReset = 0
@@ -151,11 +166,17 @@ export function createWorldEventBridge(
   let lastTrafficSiren = 0
   let lastTrafficHijack = 0
   let lastTrafficDisable = 0
+  let lastFoliageRustle = 0
+  let lastFoliageBreak = 0
+  let lastRockChip = 0
 
-  const emitSeq = (type: (typeof ALLOWED_WORLD_EVENTS)[number], prev: number, next: number): number => {
+  const emitSeq = (type: (typeof ALLOWED_WORLD_EVENTS)[number], prev: number, next: number, x?: number, z?: number): number => {
     if (next < prev) return next
     let cursor = prev
-    while (cursor < next) net.broadcastWorldEvent({ type, seq: ++cursor })
+    const hasCoords = typeof x === 'number' && typeof z === 'number' && Number.isFinite(x) && Number.isFinite(z)
+    while (cursor < next) {
+      net.broadcastWorldEvent(hasCoords ? { type, seq: ++cursor, x, z } : { type, seq: ++cursor })
+    }
     return cursor
   }
 
@@ -191,6 +212,9 @@ export function createWorldEventBridge(
       lastTrafficSiren = readWtSeq(wt, WT_SFX_TRAFFIC_SIREN)
       lastTrafficHijack = readWtSeq(wt, WT_SFX_TRAFFIC_HIJACK)
       lastTrafficDisable = readWtSeq(wt, WT_SFX_TRAFFIC_DISABLE)
+      lastFoliageRustle = readWtSeq(wt, WT_SFX_FOLIAGE_RUSTLE)
+      lastFoliageBreak = readWtSeq(wt, WT_SFX_FOLIAGE_BREAK)
+      lastRockChip = readWtSeq(wt, WT_SFX_ROCK_CHIP)
     },
     drainHost(tel) {
       lastWallBump = emitSeq('wall_bump', lastWallBump, tel.sfx.wallBumpSeq)
@@ -223,6 +247,10 @@ export function createWorldEventBridge(
       lastTrafficSiren = emitSeq('traffic_siren', lastTrafficSiren, readWtSeq(wt, WT_SFX_TRAFFIC_SIREN))
       lastTrafficHijack = emitSeq('traffic_hijack', lastTrafficHijack, readWtSeq(wt, WT_SFX_TRAFFIC_HIJACK))
       lastTrafficDisable = emitSeq('traffic_disable', lastTrafficDisable, readWtSeq(wt, WT_SFX_TRAFFIC_DISABLE))
+      const [fx, fz] = readFoliageEventPos(tel)
+      lastFoliageRustle = emitSeq('foliage_rustle', lastFoliageRustle, readWtSeq(wt, WT_SFX_FOLIAGE_RUSTLE), fx, fz)
+      lastFoliageBreak = emitSeq('foliage_break', lastFoliageBreak, readWtSeq(wt, WT_SFX_FOLIAGE_BREAK), fx, fz)
+      lastRockChip = emitSeq('rock_chip', lastRockChip, readWtSeq(wt, WT_SFX_ROCK_CHIP), fx, fz)
     },
     handleRemote(ev, sim) {
       if (ev.type === 'wall_bump' || ev.type === 'reset') {
@@ -251,6 +279,8 @@ export function createWorldEventBridge(
         skylineAudio?.recordRemoteEvent(ev.type)
       } else if (ev.type === 'traffic_horn' || ev.type === 'traffic_siren' || ev.type === 'traffic_hijack' || ev.type === 'traffic_disable') {
         trafficAudio?.recordRemoteEvent(ev.type)
+      } else if (ev.type === 'foliage_rustle' || ev.type === 'foliage_break' || ev.type === 'rock_chip') {
+        foliageAudio?.recordRemoteEvent(ev.type, 'x' in ev ? ev.x : undefined, 'z' in ev ? ev.z : undefined)
       } else if (ev.type === 'time_changed' && 'timeOfDay' in ev) {
         sim.setTimeOfDay(ev.timeOfDay)
       }

@@ -92,6 +92,26 @@
       "license": "CC0-1.0",
       "outDir": "assets/sources/textures/palm_tree_bark",
       "purpose": "Ringed coastal coconut palm trunk bark PBR set"
+    },
+    {
+      "id": "seaside_rock",
+      "source": "polyhaven",
+      "resolution": "1k",
+      "maps": ["Diffuse", "nor_gl", "arm"],
+      "format": "jpg",
+      "license": "CC0-1.0",
+      "outDir": "assets/sources/textures/seaside_rock",
+      "purpose": "Weathered coastal coquina limestone PBR detail maps for sculpted beach boulders"
+    },
+    {
+      "id": "forest_ground_04",
+      "source": "polyhaven",
+      "resolution": "1k",
+      "maps": ["Diffuse", "nor_gl", "arm"],
+      "format": "jpg",
+      "license": "CC0-1.0",
+      "outDir": "web/public/assets/textures/forest_ground_04",
+      "purpose": "Seamless natural soil, bark debris & fine gravel mulch PBR maps for coastal garden beds"
     }
   ],
   "models": [
@@ -177,6 +197,41 @@
       "license": "CC0-1.0",
       "outDir": "assets/sources/fire_hydrant",
       "purpose": "CC0 cast-iron fire hydrant normalized into fire_hydrant.glb"
+    },
+    {
+      "id": "shrub_04",
+      "source": "polyhaven",
+      "resolution": "1k",
+      "fetchAlpha": true,
+      "license": "CC0-1.0",
+      "outDir": "assets/sources/shrub_04",
+      "purpose": "CC0 sculpted 3D leafy coastal shrub normalized into coastal_shrub.glb and coastal_hedgerow.glb (with cupped hibiscus blooms)"
+    },
+    {
+      "id": "fern_02",
+      "source": "polyhaven",
+      "resolution": "1k",
+      "fetchAlpha": true,
+      "license": "CC0-1.0",
+      "outDir": "assets/sources/fern_02",
+      "purpose": "CC0 sculpted 3D tropical sword fern normalized into coastal_fern.glb"
+    },
+    {
+      "id": "shrub_01",
+      "source": "polyhaven",
+      "resolution": "1k",
+      "fetchAlpha": true,
+      "license": "CC0-1.0",
+      "outDir": "assets/sources/shrub_01",
+      "purpose": "Scouted CC0 flowering shrub reference (coastal_hedgerow.glb builds from shrub_04 + hibiscus_bloom.py)"
+    },
+    {
+      "id": "boulder_01",
+      "source": "polyhaven",
+      "resolution": "1k",
+      "license": "CC0-1.0",
+      "outDir": "assets/sources/boulder_01",
+      "purpose": "CC0 weathered natural boulder calibrated with seaside_rock limestone PBR into limestone_boulder.glb"
     }
   ]
 }

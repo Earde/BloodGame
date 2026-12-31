@@ -476,6 +476,74 @@
           "vcpd_strobe_blue": { "color": "#1478ff", "intensity": 4.4, "base": "#2888ff" }
         }
       }
+    },
+    {
+      "file": "coastal_shrub.glb",
+      "archetype": "foliage",
+      "maxBytes": 8388608,
+      "maxTriangles": 3200,
+      "requiredMeshes": ["shrub_foliage"],
+      "vertexColorMeshes": ["shrub_foliage"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [1.1, 1.9],
+        "heightY": [0.75, 1.35],
+        "lengthZ": [1.1, 1.9]
+      },
+      "turntable": {
+        "closeup": "front"
+      }
+    },
+    {
+      "file": "coastal_fern.glb",
+      "archetype": "foliage",
+      "maxBytes": 8388608,
+      "maxTriangles": 2800,
+      "requiredMeshes": ["fern_fronds"],
+      "vertexColorMeshes": ["fern_fronds"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [1.0, 1.75],
+        "heightY": [0.5, 0.98],
+        "lengthZ": [1.0, 1.75]
+      },
+      "turntable": {
+        "closeup": "top"
+      }
+    },
+    {
+      "file": "coastal_hedgerow.glb",
+      "archetype": "foliage",
+      "maxBytes": 8388608,
+      "maxTriangles": 3800,
+      "requiredMeshes": ["hedge_foliage"],
+      "vertexColorMeshes": ["hedge_foliage"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [1.9, 2.8],
+        "heightY": [0.85, 1.45],
+        "lengthZ": [1.1, 1.75]
+      },
+      "turntable": {
+        "closeup": "front"
+      }
+    },
+    {
+      "file": "limestone_boulder.glb",
+      "archetype": "prop",
+      "maxBytes": 8388608,
+      "maxTriangles": 2200,
+      "requiredMeshes": ["limestone_rock"],
+      "vertexColorMeshes": ["limestone_rock"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [1.4, 2.4],
+        "heightY": [0.75, 1.35],
+        "lengthZ": [1.2, 2.1]
+      },
+      "turntable": {
+        "closeup": "front"
+      }
     }
   ]
 }

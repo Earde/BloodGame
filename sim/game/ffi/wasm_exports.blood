@@ -209,9 +209,9 @@ pub fn root(flag: u32) -> u32 {
             let _ = sim_instance_stride()
             let _ = sim_telemetry_floats()
             let inst: [f32; 14] = [0.0f32; 14]
-            let tel: [f32; 86] = [0.0f32; 86]
+            let tel: [f32; 94] = [0.0f32; 94]
             let ptel: [f32; 6] = [0.0f32; 6]
-            let snap: [f32; 456] = [0.0f32; 456]
+            let snap: [f32; 500] = [0.0f32; 500]
             let _ = sim_write_instances(h, mut inst)
             let _ = sim_write_telemetry(h, mut tel)
             let _ = sim_write_player_telemetry(h, 0u32, mut ptel)

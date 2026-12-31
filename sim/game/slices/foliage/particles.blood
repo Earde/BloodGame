@@ -1,0 +1,190 @@
+namespace sim.slices.foliage
+
+/// Fixed-capacity reactive particles for foliage bursts & limestone boulder impacts:
+/// leaves (flutter), coquina pebbles (9.8 m/s² bounce), warm mineral dust, and flint sparks.
+pub const LEAF_CAP: u64 = 48u64
+
+pub const PARTICLE_LEAF: u32 = 0u32
+pub const PARTICLE_CHIP: u32 = 1u32
+pub const PARTICLE_DUST: u32 = 2u32
+pub const PARTICLE_SPARK: u32 = 3u32
+
+pub fn settle_floor_y(x: f32, z: f32, offset: f32) -> f32 {
+    let in_bed = x >= 17.675f32 && x <= 22.025f32 && z >= 17.875f32 && z <= 25.225f32
+    if in_bed { 0.038f32 + offset } else if x > 25.0f32 { -0.14f32 + offset } else { offset }
+}
+
+@derive(Copy)
+pub struct LeafParticle {
+    pub active: bool = false, pub kind: u32 = 0u32,
+    pub x: f32 = 0.0f32, pub y: f32 = 0.0f32, pub z: f32 = 0.0f32,
+    pub vx: f32 = 0.0f32, pub vy: f32 = 0.0f32, pub vz: f32 = 0.0f32,
+    pub yaw: f32 = 0.0f32, pub life: f32 = 0.0f32, pub max_life: f32 = 1.15f32,
+    pub r: f32 = 0.34f32, pub g: f32 = 0.56f32, pub b: f32 = 0.24f32,
+}
+
+@budget(max_heap_allocs: 0)
+pub fn spawn_leaf_burst(mut s: FoliageState, mut rng: sim.core.Rng, x: f32, y: f32, z: f32, dir_x: f32, dir_z: f32, count: u64, bloom: bool) {
+    for k in 0u64..count {
+        let idx = s.leaf_cursor % LEAF_CAP; s.leaf_cursor += 1u64
+        let ang = rng.next_unit() * 6.28318f32; let spd = 1.0f32 + rng.next_unit() * 2.2f32; let tint = rng.next_unit()
+        let is_petal = bloom && (k % 3u64 == 0u64)
+        let pr = if is_petal { 0.86f32 + tint * 0.10f32 } else { 0.46f32 + tint * 0.34f32 }
+        let pg = if is_petal { 0.22f32 + tint * 0.12f32 } else { 0.68f32 + tint * 0.24f32 }
+        let pb = if is_petal { 0.34f32 + tint * 0.10f32 } else { 0.20f32 + tint * 0.14f32 }
+        s.leaves[idx] = LeafParticle {
+            active: true, kind: PARTICLE_LEAF,
+            x: x + (rng.next_unit() - 0.5f32) * 0.50f32, y: y + 0.35f32 + rng.next_unit() * 0.42f32, z: z + (rng.next_unit() - 0.5f32) * 0.50f32,
+            vx: std.f32.cos(ang) * spd + dir_x * (1.2f32 + rng.next_unit() * 1.4f32),
+            vy: 0.95f32 + rng.next_unit() * 1.20f32,
+            vz: std.f32.sin(ang) * spd + dir_z * (1.2f32 + rng.next_unit() * 1.4f32),
+            yaw: ang, life: 0.0f32, max_life: 0.85f32 + rng.next_unit() * 0.55f32,
+            r: pr, g: pg, b: pb,
+        }
+    }
+    if count >= 10u64 {
+        for _ in 0u64..2u64 {
+            let idx = s.leaf_cursor % LEAF_CAP; s.leaf_cursor += 1u64; let ang = rng.next_unit() * 6.28318f32
+            s.leaves[idx] = LeafParticle {
+                active: true, kind: PARTICLE_DUST,
+                x: x + (rng.next_unit() - 0.5f32) * 0.45f32, y: y + 0.12f32, z: z + (rng.next_unit() - 0.5f32) * 0.45f32,
+                vx: std.f32.cos(ang) * 0.28f32, vy: 0.24f32 + rng.next_unit() * 0.18f32, vz: std.f32.sin(ang) * 0.28f32,
+                yaw: ang, life: 0.0f32, max_life: 0.48f32, r: 0.56f32, g: 0.43f32, b: 0.30f32,
+            }
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn spawn_rock_chip_burst(mut s: FoliageState, mut rng: sim.core.Rng, x: f32, y: f32, z: f32, nx: f32, nz: f32, count: u64) {
+    let tx = -nz; let tz = nx
+    for _ in 0u64..count {
+        let idx = s.leaf_cursor % LEAF_CAP; s.leaf_cursor += 1u64; let ang = rng.next_unit() * 6.28318f32; let tint = rng.next_unit()
+        s.leaves[idx] = LeafParticle {
+            active: true, kind: PARTICLE_CHIP,
+            x: x + nx * 0.04f32 + (rng.next_unit() - 0.5f32) * 0.14f32, y: y + (rng.next_unit() - 0.5f32) * 0.10f32, z: z + nz * 0.04f32 + (rng.next_unit() - 0.5f32) * 0.14f32,
+            vx: nx * (1.8f32 + rng.next_unit() * 2.0f32) + tx * (rng.next_unit() - 0.5f32) * 2.8f32,
+            vy: 1.6f32 + rng.next_unit() * 1.4f32,
+            vz: nz * (1.8f32 + rng.next_unit() * 2.0f32) + tz * (rng.next_unit() - 0.5f32) * 2.8f32,
+            yaw: ang, life: 0.0f32, max_life: 0.55f32 + rng.next_unit() * 0.25f32,
+            r: 0.76f32 + tint * 0.22f32, g: 0.68f32 + tint * 0.22f32, b: 0.54f32 + tint * 0.20f32,
+        }
+    }
+    for _ in 0u64..4u64 {
+        let idx = s.leaf_cursor % LEAF_CAP; s.leaf_cursor += 1u64; let ang = rng.next_unit() * 6.28318f32
+        s.leaves[idx] = LeafParticle {
+            active: true, kind: PARTICLE_DUST,
+            x: x + nx * 0.05f32 + (rng.next_unit() - 0.5f32) * 0.24f32, y: y + (rng.next_unit() - 0.5f32) * 0.14f32, z: z + nz * 0.05f32 + (rng.next_unit() - 0.5f32) * 0.24f32,
+            vx: nx * (0.20f32 + rng.next_unit() * 0.25f32) + std.f32.cos(ang) * 0.14f32,
+            vy: 0.25f32 + rng.next_unit() * 0.25f32,
+            vz: nz * (0.20f32 + rng.next_unit() * 0.25f32) + std.f32.sin(ang) * 0.14f32,
+            yaw: ang, life: 0.0f32, max_life: 0.45f32 + rng.next_unit() * 0.20f32,
+            r: 0.98f32, g: 0.93f32, b: 0.84f32,
+        }
+    }
+    for _ in 0u64..5u64 {
+        let idx = s.leaf_cursor % LEAF_CAP; s.leaf_cursor += 1u64
+        let spread = (rng.next_unit() - 0.5f32) * 3.0f32
+        s.leaves[idx] = LeafParticle {
+            active: true, kind: PARTICLE_SPARK,
+            x: x + nx * 0.04f32, y: y + (rng.next_unit() - 0.5f32) * 0.06f32, z: z + nz * 0.04f32,
+            vx: nx * (2.6f32 + rng.next_unit() * 2.2f32) + tx * spread,
+            vy: 0.4f32 + rng.next_unit() * 1.5f32,
+            vz: nz * (2.6f32 + rng.next_unit() * 2.2f32) + tz * spread,
+            yaw: 0.0f32, life: 0.0f32, max_life: 0.16f32 + rng.next_unit() * 0.08f32,
+            r: 1.0f32, g: 0.84f32, b: 0.52f32,
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn step_leaves_only(mut s: FoliageState, dt: f32) {
+    let active: u32 = 0u32; let safe_dt = sim.core.clamp_f32(dt, 0.0f32, 0.1f32)
+    for i in 0u64..LEAF_CAP {
+        let lf = s.leaves[i]
+        if !lf.active { continue }
+        lf.life += safe_dt
+        if lf.life >= lf.max_life { lf.active = false; s.leaves[i] = lf; continue }
+        if lf.kind == PARTICLE_DUST {
+            lf.vy -= 0.35f32 * safe_dt
+            let drag = sim.core.clamp_f32(1.0f32 - safe_dt * 3.0f32, 0.0f32, 1.0f32)
+            lf.vx *= drag; lf.vz *= drag
+            lf.x += lf.vx * safe_dt; lf.y += lf.vy * safe_dt; lf.z += lf.vz * safe_dt
+            lf.yaw += safe_dt * 1.2f32
+        } else if lf.kind == PARTICLE_SPARK {
+            lf.vy -= 6.5f32 * safe_dt
+            let drag = sim.core.clamp_f32(1.0f32 - safe_dt * 0.40f32, 0.0f32, 1.0f32)
+            lf.vx *= drag; lf.vz *= drag
+            lf.x += lf.vx * safe_dt; lf.y += lf.vy * safe_dt; lf.z += lf.vz * safe_dt
+            let spark_floor = settle_floor_y(lf.x, lf.z, 0.015f32)
+            if lf.y < spark_floor { lf.y = spark_floor; lf.vy = sim.core.abs_f32(lf.vy) * 0.25f32 }
+        } else if lf.kind == PARTICLE_CHIP {
+            let floor_y = settle_floor_y(lf.x, lf.z, 0.012f32)
+            let airborne = lf.y > floor_y + 0.006f32 || sim.core.abs_f32(lf.vy) > 0.05f32
+            if airborne {
+                lf.vy -= 9.8f32 * safe_dt
+                let drag = sim.core.clamp_f32(1.0f32 - safe_dt * 0.35f32, 0.0f32, 1.0f32)
+                lf.vx *= drag; lf.vz *= drag
+                lf.x += lf.vx * safe_dt; lf.y += lf.vy * safe_dt; lf.z += lf.vz * safe_dt
+                if lf.y <= floor_y {
+                    lf.y = floor_y
+                    if lf.vy < -1.1f32 { lf.vy = -lf.vy * 0.28f32; lf.vx *= 0.65f32; lf.vz *= 0.65f32 }
+                    else { lf.vy = 0.0f32; lf.vx = 0.0f32; lf.vz = 0.0f32 }
+                }
+                lf.yaw += safe_dt * 9.5f32
+            } else {
+                lf.y = floor_y; lf.vy = 0.0f32; lf.vx = 0.0f32; lf.vz = 0.0f32
+            }
+        } else {
+            let floor_y = settle_floor_y(lf.x, lf.z, 0.008f32)
+            let airborne = lf.y > floor_y + 0.006f32 || sim.core.abs_f32(lf.vy) > 0.05f32
+            if airborne {
+                lf.vy -= 4.2f32 * safe_dt
+                let drag = sim.core.clamp_f32(1.0f32 - safe_dt * 1.6f32, 0.0f32, 1.0f32)
+                lf.vx *= drag; lf.vz *= drag
+                lf.x += lf.vx * safe_dt + std.f32.sin(lf.life * 9.0f32 + i.to_f32()) * 0.55f32 * safe_dt
+                lf.y += lf.vy * safe_dt
+                lf.z += lf.vz * safe_dt + std.f32.cos(lf.life * 7.5f32 + i.to_f32()) * 0.45f32 * safe_dt
+                if lf.y <= floor_y { lf.y = floor_y; lf.vy = 0.0f32; lf.vx = 0.0f32; lf.vz = 0.0f32 }
+                lf.yaw += safe_dt * 5.2f32
+            } else {
+                lf.y = floor_y; lf.vy = 0.0f32; lf.vx = 0.0f32; lf.vz = 0.0f32
+            }
+        }
+        s.leaves[i] = lf
+        active += 1u32
+    }
+    s.active_leaf_count = active
+}
+
+/// Emits active foliage/boulder particles. Contract: PARTICLE_SPARK encodes velocity
+/// `(vx, vy, vz)` inside instance rotation slots `[4, 5, 6]` for velocity-aligned spark quads.
+@budget(max_heap_allocs: 0)
+pub fn emit_foliage_particles(
+    s: FoliageState, mut out: Vec<f32>, max_inst: u64,
+    mesh_leaf: f32, mesh_chip: f32, mesh_dust: f32, mesh_spark: f32,
+) {
+    for i in 0u64..LEAF_CAP {
+        let lf = s.leaves[i]
+        if !lf.active { continue }
+        let alpha = sim.core.clamp_f32(1.0f32 - lf.life / lf.max_life, 0.0f32, 1.0f32)
+        if lf.kind == PARTICLE_SPARK {
+            let _ = sim.core.push_instance(
+                mut out, max_inst, mesh_spark, lf.x, lf.y, lf.z, lf.vx, lf.vy, lf.vz,
+                0.18f32, 0.018f32, 1.0f32, lf.r, lf.g, lf.b, alpha,
+            )
+        } else {
+            let mesh = if lf.kind == PARTICLE_DUST { mesh_dust } else if lf.kind == PARTICLE_CHIP { mesh_chip } else { mesh_leaf }
+            let psc = if lf.kind == PARTICLE_DUST { 0.48f32 } else if lf.kind == PARTICLE_CHIP { 1.15f32 } else { 0.25f32 }
+            let off = if lf.kind == PARTICLE_CHIP { 0.012f32 } else { 0.008f32 }
+            let h_above = lf.y - settle_floor_y(lf.x, lf.z, off)
+            let air_blend = if lf.kind == PARTICLE_DUST { 0.0f32 } else { sim.core.clamp_f32(h_above / 0.08f32, 0.0f32, 1.0f32) }
+            let pitch = lf.yaw * 0.72f32 * air_blend
+            let roll = lf.yaw * 0.48f32 * air_blend
+            let _ = sim.core.push_instance(
+                mut out, max_inst, mesh, lf.x, lf.y, lf.z, lf.yaw, pitch, roll,
+                psc, psc, psc, lf.r, lf.g, lf.b, alpha,
+            )
+        }
+    }
+}

@@ -28,14 +28,17 @@ namespace sim.world
 ///   75 sfx_billboard_shatter_seq, 76 sfx_atm_hack_seq, 77 sfx_skyline_repair_seq,
 ///   78 active_traffic_count, 79 vcpd_pursuit_active, 80 disabled_traffic_count,
 ///   81 traffic_hijack_count, 82 sfx_traffic_horn_seq, 83 sfx_traffic_siren_seq,
-///   84 sfx_traffic_hijack_seq, 85 sfx_traffic_disable_seq]`
-pub const TELEMETRY_FLOATS: u64 = 86u64
+///   84 sfx_traffic_hijack_seq, 85 sfx_traffic_disable_seq,
+///   86 broken_foliage_count, 87 rustled_foliage_count, 88 active_leaf_count,
+///   89 sfx_foliage_rustle_seq, 90 sfx_foliage_break_seq, 91 sfx_rock_chip_seq,
+///   92 last_foliage_event_x, 93 last_foliage_event_z]`
+pub const TELEMETRY_FLOATS: u64 = 94u64
 
 /// Multiplayer snapshot wire format:
 /// 4 header + 8*10 vehicles + 2 clock + 6 fx/sfx + 8*10 characters + 8 char/pickup sfx
 /// + 8*6 inventory + 16 world interactions/sfx + 96 boulevard + 28 fuel + 16 skyline
-/// + 72 traffic = 456 floats.
-pub const SNAPSHOT_MAGIC: f32 = 1348.0f32
+/// + 72 traffic + 44 foliage = 500 floats.
+pub const SNAPSHOT_MAGIC: f32 = 1349.0f32
 pub const SNAPSHOT_CLOCK_OFFSET: u64 = 84u64
 pub const SNAPSHOT_FX_OFFSET: u64 = 86u64
 pub const SNAPSHOT_CHAR_OFFSET: u64 = 92u64
@@ -46,7 +49,8 @@ pub const SNAPSHOT_BOULEVARD_OFFSET: u64 = 244u64
 pub const SNAPSHOT_FUEL_OFFSET: u64 = 340u64
 pub const SNAPSHOT_SKYLINE_OFFSET: u64 = 368u64
 pub const SNAPSHOT_TRAFFIC_OFFSET: u64 = 384u64
-pub const SNAPSHOT_FLOATS: u64 = 456u64
+pub const SNAPSHOT_FOLIAGE_OFFSET: u64 = 456u64
+pub const SNAPSHOT_FLOATS: u64 = 500u64
 
 /// Pre-allocated upper bound on emitted render instances per frame.
 pub const MAX_INSTANCES: u64 = 2048u64
@@ -84,3 +88,11 @@ pub const MESH_NEON_BILLBOARD: f32 = 58.0f32
 pub const MESH_HOTEL_ATM: f32 = 60.0f32
 pub const MESH_VICE_CRUISER: f32 = 62.0f32
 pub const MESH_VCPD_CRUISER: f32 = 64.0f32
+pub const MESH_COASTAL_SHRUB: f32 = 66.0f32
+pub const MESH_COASTAL_FERN: f32 = 68.0f32
+pub const MESH_COASTAL_HEDGE: f32 = 70.0f32
+pub const MESH_LIMESTONE_BOULDER: f32 = 72.0f32
+pub const MESH_LEAF_BURST: f32 = 74.0f32
+pub const MESH_ROCK_CHIP: f32 = 76.0f32
+pub const MESH_ROCK_DUST: f32 = 78.0f32
+pub const MESH_ROCK_SPARK: f32 = 80.0f32

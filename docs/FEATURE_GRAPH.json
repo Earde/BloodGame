@@ -121,9 +121,9 @@
       "kind": "atomic-slice",
       "archetype": "world-prop-env",
       "priority": 1,
-      "status": "ready",
+      "status": "approved",
       "dependsOn": ["F06-vice-skyline-and-traffic"],
-      "specPath": null,
+      "specPath": "docs/features/07-organic-foliage-and-terrain-props.md",
       "acceptanceCriteria": [
         "Replace 4-quad Canvas-2D buildDuneShrubGeo() and dodecahedron buildLimestoneOutcropGeo() in web/src/slices/sandbox/backdrop.ts",
         "Ship >= 3 sculpted CC0/Blender 3D shrub/fern/rock variants with dome normals, COLOR_0 AO, hard ARM occlusion, and *_lod1.glb",
@@ -131,8 +131,14 @@
         "All 5 Loop v6.0 Critics >= 8.0 with zero Canvas-card or low-poly rock defects",
         "Sustains medium/high draw, tri, and VRAM budgets with distance LOD1"
       ],
-      "scores": null,
-      "retrospectiveApplied": false
+      "scores": {
+        "visualRealism": 8.17,
+        "animationVfxFeel": 8.0,
+        "gameplayP2pPerf": 8.3,
+        "livingWorldCompleteness": 8.33,
+        "architectureReuse": 8.5
+      },
+      "retrospectiveApplied": true
     },
     {
       "id": "F08-modular-architectural-variety",

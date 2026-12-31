@@ -203,14 +203,17 @@ export interface StylizedFoliageOptions {
   domeBlend?: number
   swayAmp?: number
   swayFreq?: number
+  swayHeightScale?: number
   translucency?: number
   sssTint?: THREE.ColorRepresentation
+  useImpulse?: boolean
   cacheKey?: string
 }
 
 export interface StylizedFoliageHandle {
   timeUniform: { value: number }
   swayAmpUniform: { value: number }
+  translucencyUniform: { value: number }
 }
 
 export function applyStylizedFoliagePatch(mat: PbrMaterial, opts: StylizedFoliageOptions = {}): StylizedFoliageHandle {
@@ -219,8 +222,21 @@ export function applyStylizedFoliagePatch(mat: PbrMaterial, opts: StylizedFoliag
   const uDomeBlend = { value: opts.domeBlend ?? 0.0 }
   const uCanopyCenter = { value: (opts.canopyCenter ?? new THREE.Vector3(0, 3.0, 0)).clone() }
   const uSwayFreq = { value: opts.swayFreq ?? 1.45 }
+  const uSwayHeightScale = { value: opts.swayHeightScale ?? 0.25 }
   const uTranslucency = { value: opts.translucency ?? 0.48 }
   const uSssTint = { value: new THREE.Color(opts.sssTint ?? 0xb8e65a) }
+  const useImpulse = opts.useImpulse === true
+  const impulseDecl = useImpulse ? '#ifdef USE_INSTANCING\nattribute vec3 aFoliageImpulse;\n#endif\n' : ''
+  const impulseBody = useImpulse
+    ? `#ifdef USE_INSTANCING
+          float spImpMask = clamp(position.y * 0.95, 0.0, 1.4);
+          transformed.x += aFoliageImpulse.x * spImpMask;
+          transformed.z += aFoliageImpulse.y * spImpMask;
+          float spFlutter = sin(uFoliageTime * 19.0 + spPhase * 3.1) * aFoliageImpulse.z * spImpMask;
+          transformed.x += spFlutter;
+          transformed.z += cos(uFoliageTime * 15.0 + spPhase * 2.7) * aFoliageImpulse.z * 0.7 * spImpMask;
+          #endif\n`
+    : ''
 
   chainOnBeforeCompile(mat, opts.cacheKey ?? 'stylized-foliage', (shader) => {
     shader.uniforms.uFoliageTime = timeUniform
@@ -228,17 +244,25 @@ export function applyStylizedFoliagePatch(mat: PbrMaterial, opts: StylizedFoliag
     shader.uniforms.uDomeBlend = uDomeBlend
     shader.uniforms.uCanopyCenter = uCanopyCenter
     shader.uniforms.uSwayFreq = uSwayFreq
+    shader.uniforms.uSwayHeightScale = uSwayHeightScale
     shader.uniforms.uTranslucency = uTranslucency
     shader.uniforms.uSssTint = uSssTint
     shader.vertexShader =
-      'uniform float uFoliageTime;\nuniform float uDomeBlend;\nuniform vec3 uCanopyCenter;\nuniform float uSwayAmp;\nuniform float uSwayFreq;\nvarying float vFolTip;\nvarying float vFolUp;\n' +
+      impulseDecl +
+      'uniform float uFoliageTime;\nuniform float uDomeBlend;\nuniform vec3 uCanopyCenter;\nuniform float uSwayAmp;\nuniform float uSwayFreq;\nuniform float uSwayHeightScale;\nvarying float vFolTip;\nvarying float vFolUp;\nvarying vec3 vFolDomeViewN;\n' +
       shader.vertexShader
         .replace(
           '#include <beginnormal_vertex>',
           `#include <beginnormal_vertex>
           objectNormal = normalize(mix(objectNormal, normalize(position - uCanopyCenter + vec3(0.0, 0.001, 0.0)), clamp(uDomeBlend, 0.0, 1.0)) + vec3(1e-5));
-          vFolTip = clamp(length(position - uCanopyCenter) * 0.30, 0.0, 1.0);
-          vFolUp = clamp(normalize(mat3(modelMatrix) * objectNormal + vec3(1e-5)).y * 0.5 + 0.5, 0.0, 1.0);`,
+          vec3 spFolWn = objectNormal;
+          #ifdef USE_INSTANCING
+            spFolWn = mat3(instanceMatrix) * spFolWn;
+          #endif
+          spFolWn = normalize(mat3(modelMatrix) * spFolWn + vec3(1e-5));
+          vFolTip = clamp(length(position - uCanopyCenter) * (uSwayHeightScale * 1.2), 0.0, 1.0);
+          vFolUp = clamp(spFolWn.y * 0.5 + 0.5, 0.0, 1.0);
+          vFolDomeViewN = normalize((viewMatrix * vec4(spFolWn, 0.0)).xyz + vec3(1e-5));`,
         )
         .replace(
           '#include <begin_vertex>',
@@ -248,31 +272,46 @@ export function applyStylizedFoliagePatch(mat: PbrMaterial, opts: StylizedFoliag
             spInstOrigin = instanceMatrix[3].xyz;
           #endif
           float spPhase = spInstOrigin.x * 0.37 + spInstOrigin.z * 0.43 + position.x * 0.65 + position.z * 0.55;
-          float spMask = clamp(position.y * 0.25, 0.0, 1.0);
+          float spMask = clamp(position.y * uSwayHeightScale, 0.0, 1.0);
           float spMaskSq = spMask * spMask;
           float spGust = sin(uFoliageTime * uSwayFreq + spPhase) * 0.72 + sin(uFoliageTime * (uSwayFreq * 2.13) + spPhase * 1.9) * 0.28;
           transformed.x += spGust * uSwayAmp * spMaskSq;
-          transformed.z += cos(uFoliageTime * (uSwayFreq * 0.81) + spPhase * 1.15) * uSwayAmp * 0.6 * spMaskSq;`,
+          transformed.z += cos(uFoliageTime * (uSwayFreq * 0.81) + spPhase * 1.15) * uSwayAmp * 0.6 * spMaskSq;
+          ${impulseBody}`,
         )
     shader.fragmentShader =
-      'uniform float uTranslucency;\nuniform vec3 uSssTint;\nvarying float vFolTip;\nvarying float vFolUp;\n' +
-      shader.fragmentShader.replace(
-        '#include <lights_fragment_end>',
-        `#include <lights_fragment_end>
+      'uniform float uTranslucency;\nuniform vec3 uSssTint;\nvarying float vFolTip;\nvarying float vFolUp;\nvarying vec3 vFolDomeViewN;\n' +
+      shader.fragmentShader
+        .replace(
+          '#include <normal_fragment_maps>',
+          `#include <normal_fragment_maps>
+          #ifdef DOUBLE_SIDED
+            if (!gl_FrontFacing) normal = normalize(mix(normal, normalize(vFolDomeViewN + vec3(1e-5)), 0.85) + vec3(1e-5));
+          #endif`,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+          roughnessFactor = clamp(max(roughnessFactor, 0.76), 0.76, 1.0);`,
+        )
+        .replace(
+          '#include <lights_fragment_end>',
+          `#include <lights_fragment_end>
+        reflectedLight.directSpecular *= 0.35;
         float spFolLift = clamp(vFolTip * 0.68 + vFolUp * 0.38, 0.0, 1.0);
-        reflectedLight.indirectDiffuse *= mix(vec3(0.62, 0.78, 0.58), vec3(1.12, 1.18, 0.96), spFolLift);
+        reflectedLight.indirectDiffuse *= mix(vec3(0.74, 0.84, 0.72), vec3(1.10, 1.15, 0.96), spFolLift);
         #if NUM_DIR_LIGHTS > 0
           float spFolWrap = max(dot(geometryNormal, directionalLights[0].direction) * 0.5 + 0.5, 0.0);
           reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * spFolWrap * 0.28;
           vec3 spBackDir = normalize(-directionalLights[0].direction + geometryNormal * 0.35 + vec3(1e-5));
-          vec3 spTipTint = mix(uSssTint, vec3(0.96, 0.94, 0.34), spFolLift * 0.65);
-          reflectedLight.indirectDiffuse += diffuseColor.rgb * spTipTint * directionalLights[0].color * pow(max(dot(geometryViewDir, spBackDir), 0.0001), 2.4) * uTranslucency * (0.55 + 0.85 * vFolTip);
+          vec3 spTipTint = mix(uSssTint, vec3(0.78, 0.86, 0.30), spFolLift * 0.45);
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * spTipTint * directionalLights[0].color * pow(max(dot(geometryViewDir, spBackDir), 0.0001), 2.4) * uTranslucency * (0.45 + 0.65 * vFolTip);
         #else
           reflectedLight.indirectDiffuse += diffuseColor.rgb * uSssTint * 0.0 * uTranslucency;
         #endif`,
       )
   })
-  return { timeUniform, swayAmpUniform }
+  return { timeUniform, swayAmpUniform, translucencyUniform: uTranslucency }
 }
 
 export interface ParallaxWindowOptions {

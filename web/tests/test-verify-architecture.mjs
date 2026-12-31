@@ -357,4 +357,48 @@ runCase('lod1-texture-share-fail-preserve-maps-on-lod1', (root) => {
   assert.equal(hits[0].file, 'web/src/slices/a/mod.ts')
 })
 
+runCase('no-procedural-slop-pass', (root) => {
+  writeFixtureFile(root, 'web/src/slices/a/mod.ts', [
+    "import { TELEMETRY_FLOATS } from '../world-abi'",
+    'export const A_VAL = TELEMETRY_FLOATS',
+    '',
+  ].join('\n'))
+  writeFixtureFile(root, 'docs/CODEBASE_MAP.json', canonicalJson(buildCodebaseMap(root, null)))
+}, (status, report) => {
+  assert.equal(status, 0)
+  assert.equal(report.ok, true)
+  assert.equal(report.noProceduralSlop.violations, 0)
+})
+
+runCase('no-procedural-slop-fail-dodecahedron', (root) => {
+  writeFixtureFile(root, 'web/src/slices/a/mod.ts', [
+    "import { TELEMETRY_FLOATS } from '../world-abi'",
+    'declare class DodecahedronGeometry { constructor(r: number, d: number) }',
+    'export function makeRock() { return new DodecahedronGeometry(1, 1) }',
+    'export const A_VAL = TELEMETRY_FLOATS',
+    '',
+  ].join('\n'))
+  writeFixtureFile(root, 'docs/CODEBASE_MAP.json', canonicalJson(buildCodebaseMap(root, null)))
+}, (status, report) => {
+  assert.equal(status, 1)
+  const hits = report.issues.filter((i) => i.kind === 'procedural-slop-geometry')
+  assert.equal(hits.length, 1)
+  assert.equal(hits[0].geometry, 'DodecahedronGeometry')
+})
+
+runCase('no-procedural-slop-fail-bush-card', (root) => {
+  writeFixtureFile(root, 'web/src/slices/a/mod.ts', [
+    "import { TELEMETRY_FLOATS } from '../world-abi'",
+    'export function buildDuneShrubGeo() { return 1 }',
+    'export const A_VAL = TELEMETRY_FLOATS',
+    '',
+  ].join('\n'))
+  writeFixtureFile(root, 'docs/CODEBASE_MAP.json', canonicalJson(buildCodebaseMap(root, null)))
+}, (status, report) => {
+  assert.equal(status, 1)
+  const hits = report.issues.filter((i) => i.kind === 'procedural-slop-bush-card')
+  assert.equal(hits.length, 1)
+  assert.equal(hits[0].fn, 'buildDuneShrubGeo')
+})
+
 console.log(JSON.stringify({ ok: true, passed: results.length, cases: results }, null, 2))

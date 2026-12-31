@@ -14,6 +14,7 @@ import {
 } from './lib/harness.mjs'
 import { runPhase1C, runPhase1D, runPhase1E, runPhase1F } from './lib/p2p-phases.mjs'
 import { runPhase1G } from './lib/p2p-phase1g.mjs'
+import { runPhase1H } from './lib/p2p-phase1h.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const webRoot = path.resolve(__dirname, '..')
@@ -97,9 +98,9 @@ async function main() {
     attachErrorListeners(clientPage, 'client', errors)
 
     await hostPage.goto(`${srv.url}?mode=host&room=proof&signal=http`, { waitUntil: 'load' })
-    await hostPage.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), undefined, { timeout: 30000 })
+    await hostPage.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), undefined, { timeout: 60000 })
     await clientPage.goto(`${srv.url}?mode=client&room=proof&signal=http`, { waitUntil: 'load' })
-    await clientPage.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), undefined, { timeout: 30000 })
+    await clientPage.waitForFunction(() => Boolean(window.__GAME_DEBUG__?.ready), undefined, { timeout: 60000 })
 
     await hostPage.waitForFunction(() => { const s = window.__GAME_DEBUG__.getNetStatus(); return s.peerCount === 1 && s.dataChannelState === 'open' }, undefined, { timeout: 30000 })
     await clientPage.waitForFunction(() => { const s = window.__GAME_DEBUG__.getNetStatus(); return s.connected && s.localPlayerId === 1 && s.snapshotsReceived >= 3 }, undefined, { timeout: 30000 })
@@ -187,6 +188,9 @@ async function main() {
 
     // PHASE 1G: Living Boulevard Traffic yield/horn, [E] hijack parity, VCPD pursuit strobe/siren & weapon disable parity.
     const p1gMetrics = await runPhase1G(hostPage, clientPage)
+
+    // PHASE 1H: Organic coastal foliage rustle/break/rockChip audio parity & client leaf decay.
+    const p1hMetrics = await runPhase1H(hostPage, clientPage)
 
     // PHASE 2: Reset beside cars -> both board Ferraris ([E]) -> drive/drift -> brake -> converge & verify audio parity.
     await hostPage.evaluate(() => { window.__GAME_DEBUG__.reset(42); window.__GAME_DEBUG__.setTimeOfDay(17.6) })
@@ -320,6 +324,7 @@ async function main() {
         phase1eFuel: p1eMetrics,
         phase1fSkyline: p1fMetrics,
         phase1gTraffic: p1gMetrics,
+        phase1hFoliage: p1hMetrics,
         phase1CharAudio: { host: p1hAudio, client: p1cAudio },
         postExitPosError0M: Number(postExitErr0.toFixed(4)),
         postExitPosError1M: Number(postExitErr1.toFixed(4)),

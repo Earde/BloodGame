@@ -1,0 +1,221 @@
+namespace sim.slices.foliage
+
+test "foot walk rustles foliage vehicle ram crushes and foliage regrows after 24s" {
+    let s = FoliageState.new()
+    let rng = sim.core.Rng.new(11u32)
+    let (fx, _, fz, _, _, _) = foliage_slot(0u64)
+
+    // Gentle on-foot brush rustles once; cooldown suppresses immediate double-firing within 0.1s.
+    let (_, _, hit_rock, crushed) = step_foliage_actor_contact(mut s, mut rng, fx + 0.2f32, fz, 2.2f32, 0.45f32, false)
+    assert !hit_rock && !crushed
+    assert s.sfx_rustle_seq == 1u32
+    let (_, _, _, _) = step_foliage_actor_contact(mut s, mut rng, fx + 0.2f32, fz, 2.2f32, 0.45f32, false)
+    assert s.sfx_rustle_seq == 1u32
+    assert s.items[0].rustle >= 0.30f32 && s.items[0].rustle < 0.90f32
+    step_foliage(mut s, 0.05f32)
+    assert s.items[0].rustle > 0.85f32
+    assert s.items[0].d.state == sim.core.DESTRUCT_INTACT
+
+    // Fast vehicle crushes shrub into DESTRUCT_FALLING (smooth collapse), then BROKEN, then regrows.
+    let (_, _, _, crushed2) = step_foliage_actor_contact(mut s, mut rng, fx, fz, 12.0f32, 1.0f32, true)
+    assert crushed2
+    assert s.sfx_break_seq == 1u32
+    assert s.items[0].d.state == sim.core.DESTRUCT_FALLING
+    step_foliage(mut s, 0.12f32)
+    assert s.items[0].d.state == sim.core.DESTRUCT_FALLING
+    assert s.items[0].regrow_t > 0.25f32 && s.items[0].regrow_t < 0.95f32
+    assert s.broken_count == 1u32
+    assert s.active_leaf_count >= 1u32
+    step_foliage(mut s, 0.10f32)
+    step_foliage(mut s, 0.10f32)
+    assert s.items[0].d.state == sim.core.DESTRUCT_BROKEN
+
+    // Advance past 24s broken_hold + 1.8s repair_duration -> full regrowth.
+    for _ in 0u64..280u64 {
+        step_foliage(mut s, 0.1f32)
+    }
+    assert s.items[0].d.state == sim.core.DESTRUCT_INTACT
+    assert s.broken_count == 0u32
+    assert s.items[0].regrow_t > 0.99f32
+}
+
+test "solid limestone boulder blocks actor and weapon hits chip rock or break foliage" {
+    let s = FoliageState.new()
+    let rng = sim.core.Rng.new(7u32)
+    let (bx, _, bz, _, _) = boulder_slot(0u64)
+    let (ox, _, hit_rock, _) = step_foliage_actor_contact(mut s, mut rng, bx + 0.2f32, bz, 1.0f32, 0.5f32, false)
+    assert hit_rock
+    assert ox > bx + 0.5f32
+
+    let (rhit, _, _, _, is_rock) = apply_foliage_weapon_hit(mut s, mut rng, bx + 4.0f32, bz, 1.5707963f32, 10.0f32, 25.0f32)
+    assert rhit && is_rock
+    assert s.sfx_rock_chip_seq == 1u32
+
+    let (fx, _, fz, _, _, _) = foliage_slot(1u64)
+    let (fhit1, _, _, _, is_r1) = apply_foliage_weapon_hit(mut s, mut rng, fx - 4.0f32, fz, -1.5707963f32, 10.0f32, 25.0f32)
+    assert fhit1 && !is_r1 && s.sfx_rustle_seq >= 1u32
+    let (fhit2, _, _, _, _) = apply_foliage_weapon_hit(mut s, mut rng, fx - 4.0f32, fz, -1.5707963f32, 10.0f32, 25.0f32)
+    assert fhit2 && s.sfx_break_seq == 1u32
+    assert s.items[1].d.state == sim.core.DESTRUCT_FALLING
+    // Fern (slot 16), hedge (slot 28) break and vehicle-vs-boulder cooldown throttling check.
+    let (vx, _, hit_rock_car, _) = step_foliage_actor_contact(mut s, mut rng, bx + 0.1f32, bz, 8.0f32, 1.0f32, true)
+    assert hit_rock_car && vx > bx + 0.5f32 && s.sfx_rock_chip_seq == 2u32
+    let (_, _, hit_rock_spam, _) = step_foliage_actor_contact(mut s, mut rng, bx + 0.1f32, bz, 8.0f32, 1.0f32, true)
+    assert hit_rock_spam && s.sfx_rock_chip_seq == 2u32
+    step_foliage(mut s, 0.1f32); step_foliage(mut s, 0.1f32); step_foliage(mut s, 0.1f32)
+    let (_, _, _, _) = step_foliage_actor_contact(mut s, mut rng, bx + 0.1f32, bz, 8.0f32, 1.0f32, true)
+    assert s.sfx_rock_chip_seq == 3u32
+    let (fnx, _, fnz, _, _, _) = foliage_slot(16u64)
+    let (fnhit, _, _, _, _) = apply_foliage_weapon_hit(mut s, mut rng, fnx - 4.0f32, fnz, -1.5707963f32, 10.0f32, 50.0f32)
+    assert fnhit && s.items[16].d.state == sim.core.DESTRUCT_FALLING
+    let (hx, _, hz, _, _, _) = foliage_slot(28u64)
+    let (hhit, _, _, _, _) = apply_foliage_weapon_hit(mut s, mut rng, hx - 4.0f32, hz, -1.5707963f32, 10.0f32, 70.0f32)
+    assert hhit && s.items[28].d.state == sim.core.DESTRUCT_FALLING
+}
+
+test "foliage snapshot round-trip preserves broken state rustle and client leaf decay" {
+    let host = FoliageState.new()
+    let client = FoliageState.new()
+    let rng = sim.core.Rng.new(33u32)
+    let (fx, _, fz, _, _, _) = foliage_slot(2u64)
+    let _ = step_foliage_actor_contact(mut host, mut rng, fx, fz, 14.0f32, 1.0f32, true)
+    for _ in 0u64..4u64 { step_foliage(mut host, 0.10f32) }
+
+    let buf: [f32; 44] = [0.0f32; 44]
+    let wc = sim.core.FloatCursor.new(0u64)
+    assert write_foliage_snapshot(host, mut wc, mut buf)
+    assert validate_foliage_snapshot(buf, 0u64)
+    // Reject truncated and NaN buffers.
+    let short_buf: [f32; 10] = [0.0f32; 10]
+    assert !validate_foliage_snapshot(short_buf, 0u64)
+    let bad_buf: [f32; 44] = [0.0f32; 44]
+    bad_buf[3] = 0.0f32 / 0.0f32
+    assert !validate_foliage_snapshot(bad_buf, 0u64)
+    let range_buf: [f32; 44] = [0.0f32; 44]
+    range_buf[0] = 99.0f32
+    assert !validate_foliage_snapshot(range_buf, 0u64)
+    let gap1_buf: [f32; 44] = [0.0f32; 44]
+    gap1_buf[0] = 1.5f32
+    assert !validate_foliage_snapshot(gap1_buf, 0u64)
+    let gap2_buf: [f32; 44] = [0.0f32; 44]
+    gap2_buf[0] = 8.5f32
+    assert !validate_foliage_snapshot(gap2_buf, 0u64)
+    let neg_buf: [f32; 44] = [0.0f32; 44]
+    neg_buf[36] = -1.0f32
+    assert !validate_foliage_snapshot(neg_buf, 0u64)
+    let cnt_buf: [f32; 44] = [0.0f32; 44]
+    cnt_buf[39] = 99.0f32
+    assert !validate_foliage_snapshot(cnt_buf, 0u64)
+    let prev = capture_intact_mask(client)
+    let prev_rs = client.sfx_rustle_seq
+    let prev_rk = client.sfx_rock_chip_seq
+    let rc = sim.core.FloatCursor.new(0u64)
+    assert read_foliage_snapshot(mut client, mut rc, buf)
+    spawn_client_foliage_fx(mut client, mut rng, prev, prev_rs, prev_rk, fx, fz)
+    assert client.items[2].d.state == sim.core.DESTRUCT_BROKEN
+    assert client.sfx_break_seq == 1u32
+    step_leaves_only(mut client, 0.05f32)
+    assert client.active_leaf_count >= 1u32
+    for _ in 0u64..20u64 { step_leaves_only(mut client, 0.1f32) }
+    assert client.active_leaf_count == 0u32
+}
+
+test "snapshot preserves falling rustle repairing state blast impulse and explicit particle meshes" {
+    let host = FoliageState.new()
+    let client = FoliageState.new()
+    let rng = sim.core.Rng.new(99u32)
+    let (fx, _, fz, _, _, _) = foliage_slot(0u64)
+    // Put slot 0 into DESTRUCT_FALLING and slot 1 into DESTRUCT_REPAIRING.
+    let _ = step_foliage_actor_contact(mut host, mut rng, fx, fz, 14.0f32, 1.0f32, true)
+    step_foliage(mut host, 0.10f32)
+    assert host.items[0].d.state == sim.core.DESTRUCT_FALLING
+    let it1 = host.items[1]; it1.d.state = sim.core.DESTRUCT_REPAIRING; it1.d.timer = 0.45f32; host.items[1] = it1
+    let buf: [f32; 44] = [0.0f32; 44]
+    let wc = sim.core.FloatCursor.new(0u64)
+    assert write_foliage_snapshot(host, mut wc, mut buf)
+    let rc = sim.core.FloatCursor.new(0u64)
+    assert read_foliage_snapshot(mut client, mut rc, buf)
+    assert client.items[0].d.state == sim.core.DESTRUCT_FALLING
+    assert client.items[0].rustle > 0.1f32
+    assert client.items[1].d.state == sim.core.DESTRUCT_REPAIRING
+    assert client.items[1].regrow_t > 0.35f32 && client.items[1].regrow_t < 0.92f32
+
+    // Blast impulse breaks near shrub and rustles mid-range foliage.
+    let bstate = FoliageState.new()
+    apply_foliage_blast_impulse(mut bstate, mut rng, fx, fz, 6.0f32)
+    assert bstate.items[0].d.state == sim.core.DESTRUCT_FALLING
+    assert bstate.sfx_break_seq >= 1u32
+
+    // Verify explicit MESH_LEAF_BURST / MESH_ROCK_CHIP / MESH_ROCK_DUST tags and ballistic chip gravity.
+    let pstate = FoliageState.new()
+    spawn_leaf_burst(mut pstate, mut rng, 10.0f32, 1.0f32, 10.0f32, 1.0f32, 0.0f32, 1u64, false)
+    spawn_rock_chip_burst(mut pstate, mut rng, 10.0f32, 1.0f32, 10.0f32, 1.0f32, 0.0f32, 1u64)
+    let p_leaf_y0 = pstate.leaves[0].y; let p_leaf_vy0 = pstate.leaves[0].vy
+    let p_chip_vy0 = pstate.leaves[1].vy
+    step_leaves_only(mut pstate, 0.10f32)
+    assert (p_chip_vy0 - pstate.leaves[1].vy) > (p_leaf_vy0 - pstate.leaves[0].vy) * 1.8f32
+    assert p_leaf_y0 >= 0.0f32
+    let out: Vec<f32> = Vec.with_capacity<f32>(128u64 * sim.core.INSTANCE_STRIDE)
+    emit_foliage(pstate, mut out, 128u64, 66.0f32, 68.0f32, 70.0f32, 72.0f32, 74.0f32, 76.0f32, 78.0f32, 80.0f32)
+    let seen_leaf = false; let seen_chip = false; let seen_dust = false; let seen_spark = false
+    let n = out.len() / sim.core.INSTANCE_STRIDE
+    for i in 0u64..n {
+        let mk = out[i * sim.core.INSTANCE_STRIDE]
+        if mk == 74.0f32 { seen_leaf = true }
+        if mk == 76.0f32 { seen_chip = true }
+        if mk == 78.0f32 { seen_dust = true }
+        if mk == 80.0f32 { seen_spark = true }
+    }
+    assert seen_leaf && seen_chip && seen_dust && seen_spark
+
+    // Landed leaves and chips stop advancing yaw and position once settled at resting height.
+    let sstate = FoliageState.new()
+    sstate.leaves[0] = LeafParticle { active: true, kind: PARTICLE_LEAF, x: 5.0f32, y: 0.008f32, z: 6.0f32, vx: 1.0f32, vy: 0.0f32, vz: 1.0f32, yaw: 1.25f32, life: 0.2f32, max_life: 1.0f32, r: 0.3f32, g: 0.6f32, b: 0.2f32 }
+    sstate.leaves[1] = LeafParticle { active: true, kind: PARTICLE_CHIP, x: 7.0f32, y: 0.012f32, z: 8.0f32, vx: 1.0f32, vy: 0.0f32, vz: 1.0f32, yaw: 2.0f32, life: 0.2f32, max_life: 1.0f32, r: 0.8f32, g: 0.7f32, b: 0.5f32 }
+    sstate.leaves[2] = LeafParticle { active: true, kind: PARTICLE_LEAF, x: 19.0f32, y: 0.046f32, z: 21.0f32, vx: 1.0f32, vy: 0.0f32, vz: 1.0f32, yaw: 0.5f32, life: 0.2f32, max_life: 1.0f32, r: 0.3f32, g: 0.6f32, b: 0.2f32 }
+    step_leaves_only(mut sstate, 0.05f32)
+    assert sstate.leaves[0].yaw == 1.25f32 && sstate.leaves[0].x == 5.0f32 && sstate.leaves[0].z == 6.0f32
+    assert sstate.leaves[1].yaw == 2.0f32 && sstate.leaves[1].x == 7.0f32 && sstate.leaves[1].z == 8.0f32
+    assert sstate.leaves[2].yaw == 0.5f32 && sstate.leaves[2].y == 0.046f32
+    assert settle_floor_y(30.0f32, 0.0f32, 0.008f32) < -0.12f32
+
+    // Snapshot replicates exact last_rock_hit_idx (boulder 2) & impact normal even when client focus is at boulder 0.
+    let rhost = FoliageState.new(); let rclient = FoliageState.new()
+    let (b2x, _, b2z, _, _) = boulder_slot(2u64)
+    let (b0x, _, b0z, _, _) = boulder_slot(0u64)
+    let _ = apply_foliage_weapon_hit(mut rhost, mut rng, b2x - 3.0f32, b2z, -1.5707963f32, 8.0f32, 20.0f32)
+    assert rhost.last_rock_hit_idx == 2u32
+    assert rhost.last_lean_x < -0.5f32
+    let rbuf: [f32; 44] = [0.0f32; 44]
+    let rwc = sim.core.FloatCursor.new(0u64)
+    assert write_foliage_snapshot(rhost, mut rwc, mut rbuf)
+    let rrc = sim.core.FloatCursor.new(0u64)
+    assert read_foliage_snapshot(mut rclient, mut rrc, rbuf)
+    assert rclient.last_rock_hit_idx == 2u32
+    spawn_client_foliage_fx(mut rclient, mut rng, capture_intact_mask(rclient), rclient.sfx_rustle_seq, 0u32, b0x, b0z)
+    assert sim.core.abs_f32(rclient.leaves[0].z - b2z) < 2.0f32
+    let c_chips: u32 = 0u32
+    for i in 0u64..LEAF_CAP {
+        if rclient.leaves[i].active && rclient.leaves[i].kind == PARTICLE_CHIP { c_chips += 1u32 }
+    }
+    assert c_chips == 7u32
+    assert rclient.leaves[0].vx < -0.2f32
+
+    // Westward ray from east of boulder 0 is occluded by solid boulder cover before promenade props.
+    let occ_t = ray_boulder_max_range(23.0f32, 23.0f32, 1.5707963f32, 40.0f32)
+    assert occ_t > 0.5f32 && occ_t < 3.0f32
+
+    // Shooting hibiscus hedgerow (slot 28, KIND_HEDGE) emits coral-red petal particles alongside green leaves.
+    let hstate = FoliageState.new()
+    let (hx, _, hz, _, _, hkind) = foliage_slot(28u64)
+    assert hkind == KIND_HEDGE
+    let (h_hit, _, _, _, h_rock) = apply_foliage_weapon_hit(mut hstate, mut rng, hx + 1.8f32, hz, 1.5707963f32, 4.0f32, 20.0f32)
+    assert h_hit && !h_rock
+    let seen_petal = false
+    for i in 0u64..LEAF_CAP {
+        if hstate.leaves[i].active && hstate.leaves[i].kind == PARTICLE_LEAF && hstate.leaves[i].r > hstate.leaves[i].g + 0.3f32 {
+            seen_petal = true
+        }
+    }
+    assert seen_petal
+}

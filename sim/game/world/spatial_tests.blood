@@ -248,3 +248,84 @@ test "traffic spawns clear player cars protagonist lockup fuel boulevard and sky
         }
     }
 }
+
+test "all foliage and limestone boulder slots clear road buildings and boulevard props" {
+    let road = sim.core.Aabb2 { min_x: -9.0f32, min_z: -100.0f32, max_x: 9.0f32, max_z: 100.0f32 }
+    let fuel_apron = sim.core.Aabb2 { min_x: -16.80f32, min_z: -36.80f32, max_x: -8.85f32, max_z: -23.20f32 }
+    let fuel_store = sim.core.Aabb2 { min_x: -22.76f32, min_z: -33.875f32, max_x: -17.14f32, max_z: -26.195f32 }
+    let lockup = sim.core.Aabb2 { min_x: -17.92f32, min_z: 15.38f32, max_x: -13.08f32, max_z: 20.62f32 }
+    for i in 0u64..sim.slices.foliage.FOLIAGE_COUNT {
+        let (x, _, z, _, _, kind) = sim.slices.foliage.foliage_slot(i)
+        let r = sim.slices.foliage.foliage_radius(kind)
+        assert circle_clears_zone(x, z, r, road)
+        assert circle_clears_zone(x, z, r, fuel_apron)
+        assert circle_clears_zone(x, z, r, fuel_store)
+        assert circle_clears_zone(x, z, r, lockup)
+        assert prop_clears_skyline(x, z, r, r)
+        for p in 0u64..sim.slices.boulevard.LAMP_COUNT {
+            let (lx, lz) = sim.slices.boulevard.lamp_pos(p)
+            assert std.f32.sqrt((x - lx) * (x - lx) + (z - lz) * (z - lz)) >= r + 0.35f32
+        }
+        for p in 0u64..sim.slices.boulevard.HYDRANT_COUNT {
+            let (hx, hz) = sim.slices.boulevard.hydrant_pos(p)
+            assert std.f32.sqrt((x - hx) * (x - hx) + (z - hz) * (z - hz)) >= r + 0.35f32
+        }
+        for p in 0u64..sim.slices.boulevard.PALM_COUNT {
+            let (px, pz) = sim.slices.boulevard.palm_pos(p)
+            assert std.f32.sqrt((x - px) * (x - px) + (z - pz) * (z - pz)) >= r + 0.45f32
+        }
+        for p in 0u64..sim.slices.boulevard.BOLLARD_COUNT {
+            let (bx, bz) = sim.slices.boulevard.bollard_pos(p)
+            assert std.f32.sqrt((x - bx) * (x - bx) + (z - bz) * (z - bz)) >= r + 0.25f32
+        }
+        for p in 0u64..sim.slices.boulevard.PAVILION_COUNT {
+            let (px, pz, _) = sim.slices.boulevard.pavilion_pos(p)
+            assert box_clears_zone(x, z, r, r, sim.core.Aabb2 { min_x: px - 2.95f32, min_z: pz - 2.15f32, max_x: px + 2.95f32, max_z: pz + 2.15f32 })
+        }
+        for p in 0u64..sim.slices.boulevard.BENCH_COUNT {
+            let (bx, bz, _) = sim.slices.boulevard.bench_pos(p)
+            assert box_clears_zone(x, z, r, r, sim.core.Aabb2 { min_x: bx - 0.34f32, min_z: bz - 0.92f32, max_x: bx + 0.34f32, max_z: bz + 0.92f32 })
+        }
+    }
+    for i in 0u64..sim.slices.foliage.BOULDER_COUNT {
+        let (x, _, z, _, sc) = sim.slices.foliage.boulder_slot(i)
+        let r = sim.slices.foliage.BOULDER_RADIUS * sc
+        assert circle_clears_zone(x, z, r, road)
+        assert circle_clears_zone(x, z, r, fuel_apron)
+        assert circle_clears_zone(x, z, r, fuel_store)
+        assert circle_clears_zone(x, z, r, lockup)
+        assert prop_clears_skyline(x, z, r, r)
+        for p in 0u64..sim.slices.boulevard.PAVILION_COUNT {
+            let (px, pz, _) = sim.slices.boulevard.pavilion_pos(p)
+            assert box_clears_zone(x, z, r, r, sim.core.Aabb2 { min_x: px - 2.95f32, min_z: pz - 2.15f32, max_x: px + 2.95f32, max_z: pz + 2.15f32 })
+        }
+        for p in 0u64..sim.slices.boulevard.BENCH_COUNT {
+            let (bx, bz, _) = sim.slices.boulevard.bench_pos(p)
+            assert box_clears_zone(x, z, r, r, sim.core.Aabb2 { min_x: bx - 0.34f32, min_z: bz - 0.92f32, max_x: bx + 0.34f32, max_z: bz + 0.92f32 })
+        }
+        for p in 0u64..sim.slices.boulevard.LAMP_COUNT {
+            let (lx, lz) = sim.slices.boulevard.lamp_pos(p)
+            assert std.f32.sqrt((x - lx) * (x - lx) + (z - lz) * (z - lz)) >= r + 0.35f32
+        }
+        for p in 0u64..sim.slices.boulevard.HYDRANT_COUNT {
+            let (hx, hz) = sim.slices.boulevard.hydrant_pos(p)
+            assert std.f32.sqrt((x - hx) * (x - hx) + (z - hz) * (z - hz)) >= r + 0.35f32
+        }
+        for p in 0u64..sim.slices.boulevard.PALM_COUNT {
+            let (px, pz) = sim.slices.boulevard.palm_pos(p)
+            assert std.f32.sqrt((x - px) * (x - px) + (z - pz) * (z - pz)) >= r + 0.45f32
+        }
+        for p in 0u64..sim.slices.boulevard.BOLLARD_COUNT {
+            let (bx, bz) = sim.slices.boulevard.bollard_pos(p)
+            assert std.f32.sqrt((x - bx) * (x - bx) + (z - bz) * (z - bz)) >= r + 0.25f32
+        }
+        for j in 0u64..sim.slices.foliage.FOLIAGE_COUNT {
+            let (fx, _, fz, _, _, kind) = sim.slices.foliage.foliage_slot(j)
+            assert std.f32.sqrt((x - fx) * (x - fx) + (z - fz) * (z - fz)) >= r + sim.slices.foliage.foliage_radius(kind) * 0.5f32
+        }
+        for j in (i + 1u64)..sim.slices.foliage.BOULDER_COUNT {
+            let (ox, _, oz, _, osc) = sim.slices.foliage.boulder_slot(j)
+            assert std.f32.sqrt((x - ox) * (x - ox) + (z - oz) * (z - oz)) >= r + sim.slices.foliage.BOULDER_RADIUS * osc
+        }
+    }
+}

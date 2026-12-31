@@ -8,7 +8,7 @@ import {
 } from './generate-codebase-map.mjs'
 import {
   checkAbiPair, checkLocalLightCaps, checkLod1TextureShare,
-  checkPromptParity, checkPyBoundariesAndReachability,
+  checkNoProceduralFoliageOrRockSlop, checkPromptParity, checkPyBoundariesAndReachability,
 } from './lib/arch-checks.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -276,6 +276,7 @@ function main() {
   const localLights = checkLocalLightCaps(rootDir, issues)
   const promptParity = checkPromptParity(rootDir, issues)
   const lod1TextureShare = checkLod1TextureShare(rootDir, issues)
+  const noProceduralSlop = checkNoProceduralFoliageOrRockSlop(rootDir, issues)
   const abiChecks = [
     checkAbiPair(rootDir, 'protocol', 'sim/core/abi.blood', 'web/src/engine/abi.ts', issues),
     checkAbiPair(rootDir, 'world', 'sim/game/world/abi.blood', 'web/src/slices/world-abi.ts', issues),
@@ -310,6 +311,7 @@ function main() {
     localLights,
     promptParity,
     lod1TextureShare,
+    noProceduralSlop,
     deadFiles: [...tsSummary.deadTs, ...pySummary.deadPy],
     mapFresh,
     issues,

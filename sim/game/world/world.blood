@@ -55,6 +55,7 @@ pub struct World {
     }
     pub skyline: sim.slices.skyline.SkylineState = sim.slices.skyline.SkylineState { billboard_lights: [], atm_it: sim.core.Interactable { state: 0u32, timer: 0.0f32, radius: 2.1f32, uses: 0u32 }, atm_hack_count: 0u32, broken_billboard_light_count: 0u32, sfx_billboard_shatter_seq: 0u32, sfx_atm_hack_seq: 0u32, sfx_skyline_repair_seq: 0u32 }
     pub traffic: sim.slices.traffic.TrafficState = sim.slices.traffic.TrafficState { cars: [], active_traffic_count: 0u32, vcpd_pursuit_active: 0u32, disabled_traffic_count: 0u32, traffic_hijack_count: 0u32, sfx_traffic_horn_seq: 0u32, sfx_traffic_siren_seq: 0u32, sfx_traffic_hijack_seq: 0u32, sfx_traffic_disable_seq: 0u32 }
+    pub foliage: sim.slices.foliage.FoliageState = sim.slices.foliage.FoliageState { items: [], leaves: [], leaf_cursor: 0u64, broken_count: 0u32, rustled_count: 0u32, active_leaf_count: 0u32, sfx_rustle_seq: 0u32, sfx_break_seq: 0u32, sfx_rock_chip_seq: 0u32, rock_chip_cd: 0.0f32, last_lean_x: 0.0f32, last_lean_z: 0.0f32, last_rock_hit_idx: 0u32, last_event_x: 0.0f32, last_event_z: 0.0f32 }
     pub instances: Vec<f32> = []
 }
 
@@ -99,6 +100,7 @@ pub fn World.new(seed: u32) -> World {
         fuel: sim.slices.fuel.FuelStationState.new(),
         skyline: sim.slices.skyline.SkylineState.new(),
         traffic: sim.slices.traffic.TrafficState.new(),
+        foliage: sim.slices.foliage.FoliageState.new(),
         instances: Vec.with_capacity<f32>(MAX_INSTANCES * sim.core.INSTANCE_STRIDE),
     }
     sync_local_car_mirror(mut w)
@@ -126,6 +128,7 @@ pub fn World.reset(mut w: World, seed: u32) {
     w.fuel.reset()
     w.skyline.reset()
     w.traffic.reset()
+    w.foliage.reset()
     w.trails.clear()
     sync_local_car_mirror(mut w)
     update_camera(mut w)
@@ -241,6 +244,7 @@ pub fn step_world(mut w: World, dt_s: f32) {
     sim.slices.interactions.step_lockup(mut w.lockup, dt, any_inside)
     sim.slices.boulevard.step_boulevard(mut w.boulevard, mut w.rng, dt)
     sim.slices.skyline.step_skyline(mut w.skyline, dt)
+    sim.slices.foliage.step_foliage(mut w.foliage, dt)
     step_world_traffic(mut w, dt)
     let near_fuel_door = false
     for i in 0u64..sim.core.MAX_PLAYERS {

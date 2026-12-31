@@ -43,19 +43,20 @@ pub fn spawn_billboard_shatter_burst(mut w: World, sx: f32, sz: f32) {
 }
 
 priv fn apply_weapon_hit_all(mut w: World, ox: f32, oz: f32, yaw: f32, range: f32, damage: f32) {
-    let hit_lock = sim.slices.interactions.apply_weapon_hit(mut w.lockup, mut w.rng, ox, oz, yaw, range, damage)
+    let eff_range = sim.slices.foliage.ray_boulder_max_range(ox, oz, yaw, range)
+    let hit_lock = sim.slices.interactions.apply_weapon_hit(mut w.lockup, mut w.rng, ox, oz, yaw, eff_range, damage)
     if hit_lock { return }
-    let (fhit, fx, fy, fz) = sim.slices.fuel.apply_fuel_weapon_hit(mut w.fuel, ox, oz, yaw, range, damage)
+    let (fhit, fx, fy, fz) = sim.slices.fuel.apply_fuel_weapon_hit(mut w.fuel, ox, oz, yaw, eff_range, damage)
     if fhit {
         sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, fx, fy, fz, 10u64)
         return
     }
-    let (bhit, bx, by, bz, is_hyd) = sim.slices.boulevard.apply_boulevard_weapon_hit(mut w.boulevard, mut w.rng, ox, oz, yaw, range, damage)
+    let (bhit, bx, by, bz, is_hyd) = sim.slices.boulevard.apply_boulevard_weapon_hit(mut w.boulevard, mut w.rng, ox, oz, yaw, eff_range, damage)
     if bhit {
         if !is_hyd { sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, bx, by, bz, 8u64) }
         return
     }
-    let (thit, tx, ty, tz, tbroke) = sim.slices.traffic.apply_traffic_weapon_hit(mut w.traffic, ox, oz, yaw, range, damage)
+    let (thit, tx, ty, tz, tbroke) = sim.slices.traffic.apply_traffic_weapon_hit(mut w.traffic, ox, oz, yaw, eff_range, damage)
     if thit {
         sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, tx, ty, tz, 10u64)
         if tbroke {
@@ -65,10 +66,12 @@ priv fn apply_weapon_hit_all(mut w: World, ox: f32, oz: f32, yaw: f32, range: f3
         }
         return
     }
-    let (shit, sx, _, sz) = sim.slices.skyline.apply_skyline_weapon_hit(mut w.skyline, ox, oz, yaw, range, damage)
+    let (shit, sx, _, sz) = sim.slices.skyline.apply_skyline_weapon_hit(mut w.skyline, ox, oz, yaw, eff_range, damage)
     if shit {
         spawn_billboard_shatter_burst(mut w, sx, sz)
+        return
     }
+    let _ = sim.slices.foliage.apply_foliage_weapon_hit(mut w.foliage, mut w.rng, ox, oz, yaw, range, damage)
 }
 
 priv fn apply_weapon_action(mut w: World, mut ch: sim.slices.character.Character, inv: sim.slices.interactions.PlayerInventory, wres: sim.slices.interactions.WeaponActionResult) {
@@ -100,6 +103,7 @@ pub fn apply_fuel_blast_knockback(mut w: World) {
     let bx = w.fuel.last_blast_x
     let bz = w.fuel.last_blast_z
     let r = sim.slices.fuel.PUMP_BLAST_RADIUS
+    sim.slices.foliage.apply_foliage_blast_impulse(mut w.foliage, mut w.rng, bx, bz, r)
     for i in 0u64..sim.core.MAX_PLAYERS {
         let ch = w.characters[i]
         if ch.active && ch.mode == sim.slices.character.MODE_ON_FOOT {
@@ -237,6 +241,28 @@ priv fn handle_on_foot_prompt(
     false
 }
 
+pub fn apply_foliage_vehicle_response(
+    mut w: World, x: f32, z: f32, speed: f32, prev_speed: f32,
+) -> (f32, f32, f32) {
+    let (gx, gz, g_rock, g_crush) = sim.slices.foliage.step_foliage_actor_contact(
+        mut w.foliage, mut w.rng, x, z, speed, sim.slices.character.VEHICLE_COLLIDE_RADIUS, true,
+    )
+    let next_spd = speed
+    if g_crush {
+        next_spd *= 0.94f32
+        if w.impact_shake < 0.08f32 { w.impact_shake = 0.08f32 }
+    }
+    if g_rock {
+        sim.slices.vehicle.spawn_foot_dust(mut w.trails, mut w.rng, gx, gz)
+        next_spd *= 0.55f32
+        if sim.core.abs_f32(prev_speed) > 4.0f32 {
+            w.sfx_wall_bump_seq += 1u32
+            if w.impact_shake < 0.32f32 { w.impact_shake = 0.32f32 }
+        }
+    }
+    (gx, gz, next_spd)
+}
+
 pub fn apply_vehicle_boulevard_collisions(
     mut w: World,
     mut car: sim.slices.vehicle.Player,
@@ -261,7 +287,8 @@ pub fn apply_vehicle_boulevard_collisions(
         mut w.boulevard, mut w.rng, car.x, car.z, car.speed, sim.slices.character.VEHICLE_COLLIDE_RADIUS, true,
     )
     let (sx, sz, s_bumped) = sim.slices.skyline.resolve_skyline_collisions(bx, bz, sim.slices.character.VEHICLE_COLLIDE_RADIUS)
-    car.x = sx; car.z = sz
+    let (gx, gz, g_spd) = apply_foliage_vehicle_response(mut w, sx, sz, car.speed, prev_speed)
+    car.x = gx; car.z = gz; car.speed = g_spd
     let pav_y = sim.slices.boulevard.pavilion_floor_height(car.x, car.z)
     let fuel_y = sim.slices.fuel.fuel_island_floor_height(car.x, car.z)
     car.y = if fuel_y > pav_y { fuel_y } else { pav_y }
@@ -371,7 +398,8 @@ pub fn step_one_actor(mut w: World, i: u64, dt: f32, actor_flags: u32, night: f3
             mut w.boulevard, mut w.rng, fx, fz, ch.speed, sim.slices.character.CHAR_RADIUS, false,
         )
         let (sx, sz, _) = sim.slices.skyline.resolve_skyline_collisions(bx, bz, sim.slices.character.CHAR_RADIUS)
-        ch.x = sx; ch.z = sz
+        let (gx, gz, _, _) = sim.slices.foliage.step_foliage_actor_contact(mut w.foliage, mut w.rng, sx, sz, ch.speed, sim.slices.character.CHAR_RADIUS, false)
+        ch.x = gx; ch.z = gz
         let pav_y = sim.slices.boulevard.pavilion_floor_height(ch.x, ch.z)
         let fuel_y = sim.slices.fuel.fuel_island_floor_height(ch.x, ch.z)
         let floor_y = if fuel_y > pav_y { fuel_y } else { pav_y }

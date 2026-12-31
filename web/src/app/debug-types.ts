@@ -84,6 +84,14 @@ export interface TrafficAudioCounts {
   disable: number
 }
 
+export interface FoliageAudioCounts {
+  rustle: number
+  break: number
+  rockChip: number
+  lastPan?: number
+  lastDistGain?: number
+}
+
 export interface DebugAudioTelemetry extends AudioTelemetry {
   character?: CharacterAudioTelemetry
   interactions?: InteractionAudioTelemetry
@@ -91,6 +99,7 @@ export interface DebugAudioTelemetry extends AudioTelemetry {
   fuel?: FuelAudioCounts
   skyline?: SkylineAudioCounts
   traffic?: TrafficAudioCounts
+  foliage?: FoliageAudioCounts
 }
 
 export interface GameDebugApi {
@@ -158,6 +167,7 @@ export interface InstallDebugApiOptions {
   getFuelAudioTelemetry?: () => FuelAudioCounts
   getSkylineAudioTelemetry?: () => SkylineAudioCounts
   getTrafficAudioTelemetry?: () => TrafficAudioCounts
+  getFoliageAudioTelemetry?: () => FoliageAudioCounts
   onStepTelemetry?: (tel: SimTelemetry) => void
   applyQuality: (tier: QualityTier) => void
   setPaused: (paused: boolean) => void

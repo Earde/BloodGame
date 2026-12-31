@@ -1,7 +1,7 @@
 // Tier 2 World ABI — must match sim/game/world/abi.blood 1:1.
 
-export const TELEMETRY_FLOATS = 86
-export const SNAPSHOT_MAGIC = 1348.0
+export const TELEMETRY_FLOATS = 94
+export const SNAPSHOT_MAGIC = 1349.0
 export const SNAPSHOT_CLOCK_OFFSET = 84
 export const SNAPSHOT_FX_OFFSET = 86
 export const SNAPSHOT_CHAR_OFFSET = 92
@@ -12,7 +12,8 @@ export const SNAPSHOT_BOULEVARD_OFFSET = 244
 export const SNAPSHOT_FUEL_OFFSET = 340
 export const SNAPSHOT_SKYLINE_OFFSET = 368
 export const SNAPSHOT_TRAFFIC_OFFSET = 384
-export const SNAPSHOT_FLOATS = 456
+export const SNAPSHOT_FOLIAGE_OFFSET = 456
+export const SNAPSHOT_FLOATS = 500
 export const MAX_INSTANCES = 2048
 
 export const MESH_BOX = 0
@@ -47,3 +48,11 @@ export const MESH_NEON_BILLBOARD = 58
 export const MESH_HOTEL_ATM = 60
 export const MESH_VICE_CRUISER = 62
 export const MESH_VCPD_CRUISER = 64
+export const MESH_COASTAL_SHRUB = 66
+export const MESH_COASTAL_FERN = 68
+export const MESH_COASTAL_HEDGE = 70
+export const MESH_LIMESTONE_BOULDER = 72
+export const MESH_LEAF_BURST = 74
+export const MESH_ROCK_CHIP = 76
+export const MESH_ROCK_DUST = 78
+export const MESH_ROCK_SPARK = 80

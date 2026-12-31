@@ -71,6 +71,7 @@ pub fn rebuild_instances(mut w: World) {
     sim.slices.vehicle.emit_trails(w.trails, mut w.instances, MAX_INSTANCES, MESH_SMOKE, MESH_SKID)
     sim.slices.vehicle.emit_vehicles(w.players, mut w.instances, MAX_INSTANCES, MESH_CAR)
     sim.slices.traffic.emit_traffic(w.traffic, mut w.instances, MAX_INSTANCES, MESH_VICE_CRUISER, MESH_VCPD_CRUISER, night)
+    sim.slices.foliage.emit_foliage(w.foliage, mut w.instances, MAX_INSTANCES, MESH_COASTAL_SHRUB, MESH_COASTAL_FERN, MESH_COASTAL_HEDGE, MESH_LIMESTONE_BOULDER, MESH_LEAF_BURST, MESH_ROCK_CHIP, MESH_ROCK_DUST, MESH_ROCK_SPARK)
     sim.slices.character.emit_characters(w.characters, mut w.instances, MAX_INSTANCES, MESH_CHARACTER, night)
 }
 

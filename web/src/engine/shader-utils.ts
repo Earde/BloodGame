@@ -72,6 +72,11 @@ export function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v
 }
 
+export function seededUnit(seed: number): number {
+  const s = Math.sin(seed * 12.9898 + 78.233) * 43758.5453
+  return s - Math.floor(s)
+}
+
 export function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = clamp01((x - edge0) / (edge1 - edge0))
   return t * t * (3 - 2 * t)

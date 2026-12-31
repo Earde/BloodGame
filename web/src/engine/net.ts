@@ -32,7 +32,7 @@ interface HostPeerSlot {
 }
 
 export type WorldEvent =
-  | { type: string; seq: number }
+  | { type: string; seq: number; x?: number; z?: number }
   | { type: 'time_changed'; timeOfDay: number }
 
 export interface P2PNetOptions {
@@ -315,7 +315,10 @@ export class P2PNet {
               if (data.type === 'reset') this.lastEventSeq.clear()
               this.lastEventSeq.set(data.type, data.seq)
               this.worldEventsReceived++
-              this.callbacks.onWorldEvent?.(data as WorldEvent)
+              const ev = data as { type: string; seq: number; x?: unknown; z?: unknown }
+              if (ev.x !== undefined && (typeof ev.x !== 'number' || !Number.isFinite(ev.x))) delete ev.x
+              if (ev.z !== undefined && (typeof ev.z !== 'number' || !Number.isFinite(ev.z))) delete ev.z
+              this.callbacks.onWorldEvent?.(ev as WorldEvent)
             } else if (data.type === 'time_changed' && typeof data.timeOfDay === 'number' && Number.isFinite(data.timeOfDay)) {
               this.worldEventsReceived++
               this.callbacks.onWorldEvent?.(data as WorldEvent)

@@ -1,0 +1,71 @@
+namespace sim.slices.foliage
+
+/// Static placement slots, species kinds, and collision radii for interactive coastal foliage & boulders.
+pub const SHRUB_COUNT: u64 = 16u64
+pub const FERN_COUNT: u64 = 12u64
+pub const FOLIAGE_COUNT: u64 = 36u64
+pub const BOULDER_COUNT: u64 = 12u64
+
+pub const KIND_SHRUB: u32 = 0u32
+pub const KIND_FERN: u32 = 1u32
+pub const KIND_HEDGE: u32 = 2u32
+
+pub const SHRUB_RADIUS: f32 = 0.85f32
+pub const FERN_RADIUS: f32 = 0.65f32
+pub const HEDGE_RADIUS: f32 = 1.15f32
+pub const BOULDER_RADIUS: f32 = 1.05f32
+
+pub fn foliage_radius(kind: u32) -> f32 {
+    if kind == KIND_FERN { FERN_RADIUS } else if kind == KIND_HEDGE { HEDGE_RADIUS } else { SHRUB_RADIUS }
+}
+
+/// Returns `(x, y, z, yaw, scale, kind)` for each of the 36 interactive foliage slots.
+pub fn foliage_slot(idx: u64) -> (f32, f32, f32, f32, f32, u32) {
+    let xs: [f32; 36] = [
+        // 0..15: Coastal shrubs (promenade edge, hero zone, east dunes, west pockets)
+        18.6f32, 18.8f32, 19.0f32, 19.2f32, 19.4f32, 19.6f32, 19.2f32, 20.8f32,
+        28.2f32, 29.4f32, 27.6f32, 30.8f32, 28.6f32, 29.8f32, -23.2f32, -16.0f32,
+        // 16..27: Coastal ferns (promenade skirt, hero zone, east dunes, west margin)
+        18.30f32, 18.55f32, 18.1f32, 18.2f32, 18.0f32, 18.4f32,
+        26.8f32, 27.2f32, 26.6f32, 20.95f32, -23.0f32, -23.0f32,
+        // 28..35: Coastal hedgerows (seawall framing + west margin)
+        20.6f32, 21.4f32, 21.4f32, 21.4f32, 21.4f32, -23.4f32, -23.4f32, -23.4f32,
+    ]
+    let ys: [f32; 36] = [
+        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, -0.12f32, -0.14f32, -0.10f32, -0.16f32,
+        -0.12f32, -0.14f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, -0.08f32, -0.10f32,
+        -0.08f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
+    ]
+    let zs: [f32; 36] = [
+        20.5f32, 27.5f32, 14.0f32, -20.0f32, -48.0f32, 42.0f32, 18.2f32, 21.4f32,
+        -52.0f32, -22.0f32, 8.0f32, 28.0f32, 52.0f32, 70.0f32, 26.5f32, -37.8f32,
+        18.62f32, 23.85f32, 22.8f32, -16.5f32, -34.0f32, 36.0f32,
+        -38.0f32, -4.0f32, 18.0f32, 24.25f32, 39.0f32, -4.0f32,
+        19.2f32, 31.2f32, -26.0f32, -52.0f32, 48.0f32, 58.0f32, -64.0f32, 69.0f32,
+    ]
+    let i = if idx < FOLIAGE_COUNT { idx } else { 0u64 }
+    let kind = if i < SHRUB_COUNT { KIND_SHRUB } else if i < SHRUB_COUNT + FERN_COUNT { KIND_FERN } else { KIND_HEDGE }
+    let yaw = (i.to_f32() * 2.39996f32) % 6.28318f32
+    let sc = 0.98f32 + ((i % 5u64).to_f32() * 0.07f32)
+    (xs[i], ys[i], zs[i], yaw, sc, kind)
+}
+
+/// Returns `(x, y, z, yaw, scale)` for each of the 12 solid limestone boulders.
+pub fn boulder_slot(idx: u64) -> (f32, f32, f32, f32, f32) {
+    let xs: [f32; 12] = [
+        20.2f32, 20.4f32, 20.8f32, 20.8f32,
+        29.8f32, 32.5f32, 30.2f32, 34.0f32, 29.0f32, 33.2f32, 31.0f32, 28.8f32,
+    ]
+    let ys: [f32; 12] = [
+        0.0f32, 0.0f32, 0.0f32, 0.0f32,
+        -0.16f32, -0.22f32, -0.14f32, -0.24f32, -0.14f32, -0.22f32, -0.16f32, -0.14f32,
+    ]
+    let zs: [f32; 12] = [
+        23.0f32, -28.0f32, 38.0f32, -56.0f32,
+        -66.0f32, -40.0f32, -16.0f32, 12.0f32, 26.0f32, 42.0f32, 58.0f32, 72.0f32,
+    ]
+    let i = if idx < BOULDER_COUNT { idx } else { 0u64 }
+    let yaw = (i.to_f32() * 1.745f32) % 6.28318f32
+    let sc = 0.88f32 + ((i % 4u64).to_f32() * 0.12f32)
+    (xs[i], ys[i], zs[i], yaw, sc)
+}

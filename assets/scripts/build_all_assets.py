@@ -24,6 +24,10 @@ from slices.boulevard.palm_tree import build_palm_tree
 from slices.boulevard.seawall_segment import build_seawall_segment
 from slices.boulevard.streetlamp import build_streetlamp
 from slices.character.protagonist import build_protagonist
+from slices.foliage.coastal_fern import build_coastal_fern
+from slices.foliage.coastal_hedgerow import build_coastal_hedgerow
+from slices.foliage.coastal_shrub import build_coastal_shrub
+from slices.foliage.limestone_boulder import build_limestone_boulder
 from slices.fuel.fuel_canopy import build_fuel_canopy
 from slices.fuel.fuel_door import build_fuel_door
 from slices.fuel.fuel_pump import build_fuel_pump
@@ -71,6 +75,10 @@ BUILDERS: dict[str, Callable[[str], None]] = {
     "hotel_atm.glb": build_hotel_atm,
     "vice_cruiser.glb": build_vice_cruiser,
     "vcpd_cruiser.glb": build_vcpd_cruiser,
+    "coastal_shrub.glb": build_coastal_shrub,
+    "coastal_fern.glb": build_coastal_fern,
+    "coastal_hedgerow.glb": build_coastal_hedgerow,
+    "limestone_boulder.glb": build_limestone_boulder,
 }
 
 

@@ -92,7 +92,7 @@ export async function createBoulevardSlice(
   chainOnBeforeCompile(sidewalkMat, 'boulevard-sidewalk-lift-v4', (shader) => {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <map_fragment>', `#include <map_fragment>
-      diffuseColor.rgb = clamp(diffuseColor.rgb * 2.15 + vec3(0.06, 0.055, 0.042), vec3(0.0), vec3(0.86));`)
+      diffuseColor.rgb = clamp(diffuseColor.rgb * vec3(2.22, 2.12, 1.94) + vec3(0.072, 0.058, 0.036), vec3(0.0), vec3(0.86));`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       float swVar = sin(vMapUv.x * 11.0 + vMapUv.y * 7.0) * 0.5 + 0.5;
       roughnessFactor = clamp(roughnessFactor * mix(0.76, 1.04, swVar), 0.58, 0.94);`)
@@ -254,6 +254,7 @@ export async function createBoulevardSlice(
   const handleSeawall: InstanceHandler = (buf, o) => {
     if (seawallCount >= CAP_SEAWALL) return
     composeInstanceMatrix(buf, o, tmpPos, tmpEuler, tmpQuat, tmpScale, tmpMat)
+    tmpMat.elements[13] -= 0.014
     for (let i = 0; i < seawallPools.length; i++) seawallPools[i].setMatrixAt(seawallCount, tmpMat)
     seawallCount++
   }
@@ -388,7 +389,7 @@ export async function createBoulevardSlice(
       setPoolsShadow(lampShadowPools, tier === 'high', true)
       setPoolsShadow(hydrantPools, false, true)
       sidewalkPool.receiveShadow = true
-      const bgCount = tier === 'medium' ? 14 : BG_PALM_SLOTS.length
+      const bgCount = tier === 'medium' ? 6 : 8
       for (let i = 0; i < bgPalmPools.length; i++) {
         const bm = bgPalmPools[i].material, mat = Array.isArray(bm) ? bm[0] : bm
         const skipMed = tier === 'medium' && (mat.name === 'palm_crown_pbr' || mat.name === 'palm_planter_pbr')

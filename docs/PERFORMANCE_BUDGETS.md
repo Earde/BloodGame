@@ -21,7 +21,7 @@
 | **Local Lights (`setMaxActive`)** | **`4`** total (`2` boulevard + `1` fuel + `1` lockup) | **`6`** total (`3` boulevard + `2` fuel + `1` lockup) |
 | **N8AO (`halfRes: true`)** | `6` AO / `3` denoise, `transparencyAware: false` | `10` AO / `4` denoise, `transparencyAware: false` |
 | **Post-Processing** | Cobalt `N8AO` + `Bloom` (`2.10`) + `AgX` + `LUT3D` (32³) + sRGB `SMAA` | Cobalt `N8AO` + `Bloom` (`2.10`) + `Vignette` + `AgX` + `LUT3D` (32³) + sRGB `SMAA` |
-| **Distance LOD1** | `160–185m` (bg towers/planters/hillside palms always LOD1) | `200–220m` switch thresholds |
+| **Distance LOD1** | `75m` hotels, `185m` other buildings/vehicles; `13.0m` (exit `11.2m`) organic foliage/boulders; bg skyline/scatter always LOD1 | `110m` hotels, `220m` other buildings/vehicles; `14.5m` (exit `12.5m`) organic foliage/boulders; bg skyline towers/planters always LOD1 |
 | **`maxDrawCalls`** | **`<= 195`** | **`<= 240`** |
 | **`maxTriangles`** | **`<= 650,000`** | **`<= 900,000`** |
 | **`maxTextureVramMB`** | **`< 360 MB`** | **`< 448 MB`** |

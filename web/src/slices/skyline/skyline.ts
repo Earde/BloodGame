@@ -224,7 +224,7 @@ export async function createSkylineSlice(
   const tmpScale = new THREE.Vector3(), tmpMat = new THREE.Matrix4(), tmpColor = new THREE.Color(), tmpTint = new THREE.Color()
   const tmpNeutral = new THREE.Color(1, 1, 1)
 
-  let lodDistSq = 110 * 110, bgLodDistSq = 80 * 80, useBgLod1 = true
+  let lodDistSq = 110 * 110, hotelLodDistSq = 75 * 75, bgLodDistSq = 80 * 80, useBgLod1 = true
   let curNight = 0
   let hotelHi = 0, hotelLo = 0, towerHi = 0, towerLo = 0, planterHi = 0, planterLo = 0
   let bbHi = 0, bbLo = 0, bbLitHi = 0, bbLitLo = 0, bbDarkHi = 0, bbDarkLo = 0, atmHi = 0, atmLo = 0
@@ -237,7 +237,7 @@ export async function createSkylineSlice(
   }
 
   const handleHotel: InstanceHandler = (buf, o) => {
-    const far = isFar(buf[o + 1], buf[o + 3], lodDistSq), idx = far ? hotelLo : hotelHi
+    const far = isFar(buf[o + 1], buf[o + 3], hotelLodDistSq), idx = far ? hotelLo : hotelHi
     if (idx >= CAP_HOTEL) return
     composeInstanceMatrix(buf, o, tmpPos, tmpEuler, tmpQuat, tmpScale, tmpMat)
     tmpColor.setRGB(buf[o + 10], buf[o + 11], buf[o + 12], THREE.SRGBColorSpace)
@@ -371,8 +371,9 @@ export async function createSkylineSlice(
       }
     },
     applyQuality(tier: QualityTier) {
-      useBgLod1 = tier === 'medium'
+      useBgLod1 = true
       lodDistSq = tier === 'medium' ? 185 * 185 : 220 * 220
+      hotelLodDistSq = tier === 'medium' ? 75 * 75 : 110 * 110
       bgLodDistSq = tier === 'medium' ? 60 * 60 : 85 * 85
       const castHi = tier === 'high'
       for (let i = 0; i < fullPools.length; i++) {

@@ -27,7 +27,6 @@ if _SCRIPTS_ROOT not in sys.path:
 from lib.blender_utils import (
     REPO_ROOT,
     SOURCES_DIR,
-    apply_bevel_and_weighted_normals,
     apply_box_uv,
     bake_ao_cavity_height_vcol,
     clear_scene,
@@ -59,9 +58,9 @@ def _build_coral_material() -> bpy.types.Material:
     luma = 0.2126 * diff[:, :, 0] + 0.7152 * diff[:, :, 1] + 0.0722 * diff[:, :, 2]
     # Lift dark lichen troughs & narrow contrast so coral stone reads sun-baked and stylized.
     luma_mean = float(luma.mean())
-    rel = np.clip((luma - luma_mean) * 0.42, -0.065, 0.055)[:, :, None]
-    # Warm Vice Coast sandstone/coral (#d4b8a0) matching ref-hero/ref-overview coastal palette.
-    target = hex_rgb_srgb("#d4b8a0")[None, None, :]
+    rel = np.clip((luma - luma_mean) * 0.28, -0.045, 0.040)[:, :, None]
+    # Warm Vice Coast weathered coral limestone (#ccc2ae) matching Art Bible coastal palette.
+    target = hex_rgb_srgb("#ccc2ae")[None, None, :]
     neutral = 0.30 * diff + 0.70 * np.repeat(luma[:, :, None], 3, axis=2)
     base_tint = neutral * (target / np.maximum(neutral.mean(axis=(0, 1), keepdims=True), 1e-4))
     tinted = np.clip(0.72 * (target + rel) + 0.28 * base_tint, 0.24, 0.87)
@@ -150,6 +149,8 @@ def _add_box_tier(
     mat_idx: int = 0,
     cap_bot: bool = False,
     cap_top: bool = False,
+    skip_x0: bool = False,
+    skip_x1: bool = False,
 ) -> None:
     """Create a crisp 4-sided tapered or straight stepped Art Deco pier tier."""
     vb = [
@@ -165,14 +166,20 @@ def _add_box_tier(
         bm.verts.new((x0, hy1, z1)),
     ]
     for i in range(4):
+        if (i == 1 and skip_x1) or (i == 3 and skip_x0):
+            continue
         j = (i + 1) % 4
         f = bm.faces.new((vb[i], vb[j], vt[j], vt[i]))
         f.material_index = mat_idx
         f.smooth = False
     if cap_bot:
-        bm.faces.new(list(reversed(vb))).material_index = mat_idx
+        f_bot = bm.faces.new(list(reversed(vb)))
+        f_bot.material_index = mat_idx
+        f_bot.smooth = False
     if cap_top:
-        bm.faces.new(vt).material_index = mat_idx
+        f_top = bm.faces.new(vt)
+        f_top.material_index = mat_idx
+        f_top.smooth = False
 
 
 def _add_hex_baluster(
@@ -222,7 +229,7 @@ def _finalize_mesh(
     bpy.context.scene.collection.objects.link(obj)
     for m in mats:
         obj.data.materials.append(m)
-    apply_bevel_and_weighted_normals(obj, width=0.0, weight=85)
+    obj.data.update()
     bake_ao_cavity_height_vcol(obj, samples=16, attr_name="Col", distance=0.45)
     soften_vcol(obj, ao_floor=ao_floor, ao_blend=0.40, curv_blend=0.30, height_floor=0.42)
     return obj
@@ -249,11 +256,12 @@ def _build_body(coral_mat: bpy.types.Material) -> bpy.types.Object:
         (END_PIER_IN, HALF_LEN, True, False),  # Right half-pier (flush outer seam at +4.00)
     )
     for x0, x1, inset_l, inset_r in pier_spans:
+        sx0, sx1 = (x0 == -HALF_LEN), (x1 == HALF_LEN)
         # Stepped plinth base (z = 0.00..0.37, y = +/-0.295 -> beveled shoulder +/-0.268).
-        _add_box_tier(bm, x0, x1, 0.295, 0.000, 0.295, 0.285, mat_idx=0)
-        _add_box_tier(bm, x0, x1, 0.295, 0.285, 0.268, 0.370, mat_idx=0, cap_top=True)
+        _add_box_tier(bm, x0, x1, 0.295, 0.000, 0.295, 0.285, mat_idx=0, skip_x0=sx0, skip_x1=sx1)
+        _add_box_tier(bm, x0, x1, 0.295, 0.285, 0.268, 0.370, mat_idx=0, cap_top=True, skip_x0=sx0, skip_x1=sx1)
         # Main pier shaft (z = 0.37..1.03, y = +/-0.260).
-        _add_box_tier(bm, x0, x1, 0.260, 0.370, 0.260, 1.030, mat_idx=0)
+        _add_box_tier(bm, x0, x1, 0.260, 0.370, 0.260, 1.030, mat_idx=0, skip_x0=sx0, skip_x1=sx1)
 
         # Raised Art Deco vertical pilaster relief panel on front & back faces (zero hidden inner face).
         px0 = x0 + (0.060 if inset_l else 0.0)
@@ -277,17 +285,25 @@ def _build_body(coral_mat: bpy.types.Material) -> bpy.types.Object:
             if sy > 0.0:
                 f_front = bm.faces.new(v_out)
                 f_front.material_index = 0
+                f_front.smooth = False
                 for k in range(4):
+                    if (k == 1 and not inset_r) or (k == 3 and not inset_l):
+                        continue
                     kn = (k + 1) % 4
                     fs = bm.faces.new((v_in[k], v_in[kn], v_out[kn], v_out[k]))
                     fs.material_index = 0
+                    fs.smooth = False
             else:
                 f_front = bm.faces.new(list(reversed(v_out)))
                 f_front.material_index = 0
+                f_front.smooth = False
                 for k in range(4):
+                    if (k == 1 and not inset_r) or (k == 3 and not inset_l):
+                        continue
                     kn = (k + 1) % 4
                     fs = bm.faces.new((v_out[k], v_out[kn], v_in[kn], v_in[k]))
                     fs.material_index = 0
+                    fs.smooth = False
 
     # 3. Rhythmic sculpted hexagonal balusters across both 3.36 m bays (real see-through gaps!).
     for bay_x0, bay_x1 in ((-END_PIER_IN, -CTR_PIER_HX), (CTR_PIER_HX, END_PIER_IN)):
@@ -339,14 +355,15 @@ def _build_trim(stucco_mat: bpy.types.Material, teal_mat: bpy.types.Material) ->
     )
     for x0, x1 in teal_spans:
         # Subtle coastal teal Art Deco collar band (z = 1.028..1.082, flush under cream cap neck).
-        _add_box_tier(bm, x0, x1, 0.270, 1.028, 0.270, 1.082, mat_idx=1, cap_bot=True)
+        _add_box_tier(bm, x0, x1, 0.270, 1.028, 0.270, 1.082, mat_idx=1, cap_bot=True, skip_x0=(x0 == -HALF_LEN), skip_x1=(x1 == HALF_LEN))
 
     for x0, x1 in cap_spans:
+        sx0, sx1 = (x0 == -HALF_LEN), (x1 == HALF_LEN)
         # Cream stucco lower necking ledge (z = 1.082..1.140).
-        _add_box_tier(bm, x0, x1, 0.292, 1.082, 0.292, 1.140, mat_idx=0, cap_bot=True)
+        _add_box_tier(bm, x0, x1, 0.292, 1.082, 0.292, 1.140, mat_idx=0, cap_bot=True, skip_x0=sx0, skip_x1=sx1)
         # Wide overhanging chamfered Art Deco crown cap (z = 1.140..1.240, max y = +/-0.310 -> 0.62 m).
-        _add_box_tier(bm, x0, x1, 0.310, 1.140, 0.310, 1.202, mat_idx=0, cap_bot=True)
-        _add_box_tier(bm, x0, x1, 0.310, 1.202, 0.258, 1.240, mat_idx=0, cap_top=True)
+        _add_box_tier(bm, x0, x1, 0.310, 1.140, 0.310, 1.202, mat_idx=0, cap_bot=True, skip_x0=sx0, skip_x1=sx1)
+        _add_box_tier(bm, x0, x1, 0.310, 1.202, 0.258, 1.240, mat_idx=0, cap_top=True, skip_x0=sx0, skip_x1=sx1)
 
     return _finalize_mesh("seawall_trim", bm, [stucco_mat, teal_mat], uv_scale=0.55, ao_floor=0.76)
 

@@ -27,7 +27,8 @@ pub fn step_actor_in_traffic(
     let (fx, fz, _, _) = sim.slices.fuel.resolve_fuel_collisions(mut w.fuel, car.x, car.z, car.speed, sim.slices.character.VEHICLE_COLLIDE_RADIUS, true)
     let (bx, bz, _, _, _) = sim.slices.boulevard.step_boulevard_collisions(mut w.boulevard, mut w.rng, fx, fz, car.speed, sim.slices.character.VEHICLE_COLLIDE_RADIUS, true)
     let (sx, sz, s_bump) = sim.slices.skyline.resolve_skyline_collisions(bx, bz, sim.slices.character.VEHICLE_COLLIDE_RADIUS)
-    car.x = sx; car.z = sz
+    let (gx, gz, g_spd) = apply_foliage_vehicle_response(mut w, sx, sz, car.speed, prev_speed)
+    car.x = gx; car.z = gz; car.speed = g_spd
     let pav_y = sim.slices.boulevard.pavilion_floor_height(car.x, car.z)
     let fuel_y = sim.slices.fuel.fuel_island_floor_height(car.x, car.z)
     car.y = if fuel_y > pav_y { fuel_y } else { pav_y }

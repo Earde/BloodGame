@@ -11,6 +11,8 @@ import { BoulevardAudio } from '../slices/boulevard/audio'
 import { createBoulevardSlice } from '../slices/boulevard/boulevard'
 import { CharacterAudio } from '../slices/character/audio'
 import { createCharacterSlice } from '../slices/character/character'
+import { FoliageAudio } from '../slices/foliage/audio'
+import { createFoliageSlice } from '../slices/foliage/foliage'
 import { FuelAudio, WT_FUEL_CASH, WT_FUEL_WANTED } from '../slices/fuel/audio'
 import { createFuelSlice } from '../slices/fuel/fuel'
 import { InteractionAudio } from '../slices/interactions/audio'
@@ -73,7 +75,7 @@ export async function bootstrap(): Promise<void> {
     discGeo.rotateX(-Math.PI / 2)
     loading.setProgress(0.10, 'STREAMING VICE COAST ASSETS...')
 
-    const [sim, envSlice, vehicleSlice, characterSlice, interactionsSlice, boulevardSlice, fuelSlice, skylineSlice, trafficSlice] = await Promise.all([
+    const [sim, envSlice, vehicleSlice, characterSlice, interactionsSlice, boulevardSlice, fuelSlice, skylineSlice, trafficSlice, foliageSlice] = await Promise.all([
       SimBridge.load('./sim.wasm', 42, { telemetryFloats: TELEMETRY_FLOATS, snapshotFloats: SNAPSHOT_FLOATS }),
       createEnvironmentSlice(sliceCtx, { renderer, updateSunDirection: pipeline.updateSunDirection, setNightMix: pipeline.setNightMix }, texLoader, loadManager),
       createVehicleSlice(sliceCtx, texLoader, gltfLoader, discGeo),
@@ -83,9 +85,10 @@ export async function bootstrap(): Promise<void> {
       createFuelSlice(sliceCtx, gltfLoader),
       createSkylineSlice(sliceCtx, gltfLoader),
       createTrafficSlice(sliceCtx, gltfLoader),
+      createFoliageSlice(sliceCtx, texLoader, gltfLoader),
     ])
   const vfxSlice = createVfxSlice(sliceCtx, discGeo)
-  const slices: RenderSlice[] = [envSlice, vehicleSlice, characterSlice, interactionsSlice, boulevardSlice, fuelSlice, skylineSlice, trafficSlice, vfxSlice]
+  const slices: RenderSlice[] = [envSlice, vehicleSlice, characterSlice, interactionsSlice, boulevardSlice, fuelSlice, skylineSlice, trafficSlice, foliageSlice, vfxSlice]
   const dispatchTable = buildDispatchTable(slices)
 
   const trackedTextures = new Set<THREE.Texture>()
@@ -99,7 +102,8 @@ export async function bootstrap(): Promise<void> {
   const fuelAudio = new FuelAudio()
   const skylineAudio = new SkylineAudio()
   const trafficAudio = new TrafficAudio()
-  const allAudios = [audio, charAudio, interactionAudio, boulevardAudio, fuelAudio, skylineAudio, trafficAudio]
+  const foliageAudio = new FoliageAudio()
+  const allAudios = [audio, charAudio, interactionAudio, boulevardAudio, fuelAudio, skylineAudio, trafficAudio, foliageAudio]
   const tmpTel: SimTelemetry = sim.readTelemetry()
   for (const a of allAudios) a.syncCounters(tmpTel)
 
@@ -168,7 +172,7 @@ export async function bootstrap(): Promise<void> {
     },
     onWorldEvent: (ev) => eventBridge.handleRemote(ev, sim),
   }, { allowedEvents: ALLOWED_WORLD_EVENTS })
-  const eventBridge = createWorldEventBridge(net, audio, charAudio, interactionAudio, boulevardAudio, fuelAudio, skylineAudio, trafficAudio)
+  const eventBridge = createWorldEventBridge(net, audio, charAudio, interactionAudio, boulevardAudio, fuelAudio, skylineAudio, trafficAudio, foliageAudio)
 
   const snapshotDebugTelemetry = (): DebugTelemetry => ({
     ...sim.readTelemetry(), quality, renderMode: pipeline.getRenderMode(),
@@ -188,6 +192,8 @@ export async function bootstrap(): Promise<void> {
     for (let i = 0; i < slices.length; i++) slices[i].beginFrame?.(tmpAtm, tmpTel)
     dispatchInstances(data, count, INSTANCE_STRIDE, dispatchTable, envSlice.boxFallbackHandler)
     for (let i = 0; i < slices.length; i++) slices[i].endFrame?.()
+    camera.updateMatrixWorld()
+    foliageAudio.setListener(camera.position.x, camera.position.z, camera.matrixWorld.elements[0], camera.matrixWorld.elements[2])
     for (const a of allAudios) a.updateFromTelemetry(tmpTel, mode === 'client')
     renderer.info.reset()
     pipeline.render()
@@ -244,7 +250,8 @@ export async function bootstrap(): Promise<void> {
     getFuelAudioTelemetry: () => fuelAudio.getTelemetry().firedCounts,
     getSkylineAudioTelemetry: () => skylineAudio.getTelemetry().firedCounts,
     getTrafficAudioTelemetry: () => trafficAudio.getTelemetry().firedCounts,
-    onStepTelemetry: (t) => { for (let i = 1; i < allAudios.length; i++) allAudios[i].updateFromTelemetry(t, mode === 'client') },
+    getFoliageAudioTelemetry: () => { const ft = foliageAudio.getTelemetry(); return { ...ft.firedCounts, lastPan: ft.lastPan, lastDistGain: ft.lastDistGain } },
+    onStepTelemetry: (t) => { camera.updateMatrixWorld(); foliageAudio.setListener(camera.position.x, camera.position.z, camera.matrixWorld.elements[0], camera.matrixWorld.elements[2]); for (let i = 1; i < allAudios.length; i++) allAudios[i].updateFromTelemetry(t, mode === 'client') },
     getQuality: () => quality, applyQuality: applyQualityTier,
     setPaused: (next) => { paused = next; if (!next) { lastFrameTime = performance.now(); simAccumMs = 0 } },
     setForcedInput: (bits) => { forcedInputBits = bits }, setManualCamera: (manual) => { manualCamera = manual },

@@ -76,6 +76,14 @@ pub fn write_telemetry(w: World, mut out: [f32]) -> u32 {
     out[83] = w.traffic.sfx_traffic_siren_seq.to_f32()
     out[84] = w.traffic.sfx_traffic_hijack_seq.to_f32()
     out[85] = w.traffic.sfx_traffic_disable_seq.to_f32()
+    out[86] = w.foliage.broken_count.to_f32()
+    out[87] = w.foliage.rustled_count.to_f32()
+    out[88] = w.foliage.active_leaf_count.to_f32()
+    out[89] = w.foliage.sfx_rustle_seq.to_f32()
+    out[90] = w.foliage.sfx_break_seq.to_f32()
+    out[91] = w.foliage.sfx_rock_chip_seq.to_f32()
+    out[92] = w.foliage.last_event_x
+    out[93] = w.foliage.last_event_z
     TELEMETRY_FLOATS.to_u32()
 }
 
@@ -135,6 +143,8 @@ pub fn write_snapshot(w: World, mut out: [f32]) -> u32 {
     let _ = sim.slices.skyline.write_skyline_snapshot(w.skyline, mut skc, mut out)
     let trc = sim.core.FloatCursor.new(SNAPSHOT_TRAFFIC_OFFSET)
     let _ = sim.slices.traffic.write_traffic_snapshot(w.traffic, mut trc, mut out)
+    let fgc = sim.core.FloatCursor.new(SNAPSHOT_FOLIAGE_OFFSET)
+    let _ = sim.slices.foliage.write_foliage_snapshot(w.foliage, mut fgc, mut out)
     SNAPSHOT_FLOATS.to_u32()
 }
 
@@ -158,6 +168,7 @@ priv fn validate_snapshot_tail(data: [f32]) -> bool {
     if !sim.slices.fuel.validate_fuel_snapshot(data, SNAPSHOT_FUEL_OFFSET) { return false }
     if !sim.slices.skyline.validate_skyline_snapshot(data, SNAPSHOT_SKYLINE_OFFSET) { return false }
     if !sim.slices.traffic.validate_traffic_snapshot(data, SNAPSHOT_TRAFFIC_OFFSET) { return false }
+    if !sim.slices.foliage.validate_foliage_snapshot(data, SNAPSHOT_FOLIAGE_OFFSET) { return false }
     true
 }
 
@@ -364,7 +375,7 @@ pub fn apply_snapshot(mut w: World, data: [f32]) -> u32 {
     let dt = if !is_new_epoch && snap_tick > w.tick {
         sim.core.clamp_f32((snap_tick - w.tick).to_f32() * 0.016f32, 0.016f32, 0.1f32)
     } else { 0.016f32 }
-    if is_new_epoch { w.reset_epoch = snap_epoch; w.trails.clear(); w.lockup.reset(); w.boulevard.reset(); w.fuel.reset(); w.skyline.reset(); w.traffic.reset() }
+    if is_new_epoch { w.reset_epoch = snap_epoch; w.trails.clear(); w.lockup.reset(); w.boulevard.reset(); w.fuel.reset(); w.skyline.reset(); w.traffic.reset(); w.foliage.reset() }
 
     let pc = sim.core.FloatCursor.new(sim.core.SNAPSHOT_HEADER_FLOATS)
     let _ = sim.slices.vehicle.read_players_snapshot(mut w.players, mut pc, data)
@@ -382,6 +393,9 @@ pub fn apply_snapshot(mut w: World, data: [f32]) -> u32 {
     w.sfx_tire_slip_frames = slip_frames; w.seed = seed
 
     let prev = capture_fx_baseline(w)
+    let prev_fg_mask = sim.slices.foliage.capture_intact_mask(w.foliage)
+    let prev_fg_rustle = w.foliage.sfx_rustle_seq
+    let prev_fg_rock = w.foliage.sfx_rock_chip_seq
     let lkc = sim.core.FloatCursor.new(SNAPSHOT_WORLD_INT_OFFSET)
     let _ = sim.slices.interactions.read_lockup_snapshot(mut w.lockup, mut lkc, data)
     let blc = sim.core.FloatCursor.new(SNAPSHOT_BOULEVARD_OFFSET)
@@ -392,14 +406,23 @@ pub fn apply_snapshot(mut w: World, data: [f32]) -> u32 {
     let _ = sim.slices.skyline.read_skyline_snapshot(mut w.skyline, mut skc, data)
     let trc = sim.core.FloatCursor.new(SNAPSHOT_TRAFFIC_OFFSET)
     let _ = sim.slices.traffic.read_traffic_snapshot(mut w.traffic, mut trc, data)
+    let fgc = sim.core.FloatCursor.new(SNAPSHOT_FOLIAGE_OFFSET)
+    let _ = sim.slices.foliage.read_foliage_snapshot(mut w.foliage, mut fgc, data)
     dispatch_client_snapshot_fx(mut w, is_new_epoch, prev)
     apply_snapshot_characters(mut w, data, snap_tick)
     sync_traffic_driver_links(mut w)
     apply_snapshot_sfx(mut w, data)
+    if !is_new_epoch && w.tick > 0u64 {
+        let li = w.local_player_id.to_u64()
+        let fx_x = if li < sim.core.MAX_PLAYERS && w.characters[li].active && w.characters[li].mode == sim.slices.character.MODE_ON_FOOT { w.characters[li].x } else { w.car_x }
+        let fx_z = if li < sim.core.MAX_PLAYERS && w.characters[li].active && w.characters[li].mode == sim.slices.character.MODE_ON_FOOT { w.characters[li].z } else { w.car_z }
+        sim.slices.foliage.spawn_client_foliage_fx(mut w.foliage, mut w.rng, prev_fg_mask, prev_fg_rustle, prev_fg_rock, fx_x, fx_z)
+    }
     sim.slices.interactions.step_sparks(mut w.lockup, dt)
     sim.slices.boulevard.emit_active_hydrant_spray(mut w.boulevard, mut w.rng)
     sim.slices.boulevard.step_spray(mut w.boulevard, dt)
     sim.slices.fuel.step_fireballs(mut w.fuel, dt)
+    sim.slices.foliage.step_leaves_only(mut w.foliage, dt)
     sim.slices.vehicle.step_trails(mut w.trails, dt)
     w.tick = snap_tick
     sync_local_car_mirror(mut w); update_camera(mut w); rebuild_instances(mut w)

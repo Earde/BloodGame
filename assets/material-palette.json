@@ -102,6 +102,13 @@
     "traffic_alloy_rim": { "hex": "#b8bec4", "roughness": 0.24, "metalness": 0.90 },
     "traffic_chrome_trim": { "hex": "#c8ced4", "roughness": 0.18, "metalness": 0.95 },
     "traffic_strobe_red": { "hex": "#ff141c", "roughness": 0.12, "metalness": 0.0, "emissive": true, "emissiveIntensity": 4.4 },
-    "traffic_strobe_blue": { "hex": "#1478ff", "roughness": 0.12, "metalness": 0.0, "emissive": true, "emissiveIntensity": 4.4 }
+    "traffic_strobe_blue": { "hex": "#1478ff", "roughness": 0.12, "metalness": 0.0, "emissive": true, "emissiveIntensity": 4.4 },
+    "foliage_shrub_leaf": { "hex": "#3f6f32", "roughness": 0.84, "metalness": 0.0 },
+    "foliage_fern_frond": { "hex": "#528c42", "roughness": 0.58, "metalness": 0.0 },
+    "foliage_hedge_leaf": { "hex": "#32682f", "roughness": 0.64, "metalness": 0.0 },
+    "foliage_hedge_bloom": { "hex": "#d83856", "roughness": 0.78, "metalness": 0.0 },
+    "foliage_stem_bark": { "hex": "#69533e", "roughness": 0.92, "metalness": 0.0 },
+    "foliage_limestone_coquina": { "hex": "#c6b89e", "roughness": 0.88, "metalness": 0.0 },
+    "foliage_limestone_crevice": { "hex": "#786f5f", "roughness": 0.92, "metalness": 0.0 }
   }
 }

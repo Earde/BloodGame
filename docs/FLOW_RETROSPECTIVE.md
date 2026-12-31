@@ -56,3 +56,35 @@
 2. **Programmatic Recursive Orchestrator (`scripts/workflows/bloodgame_recursive.py`):** `run_workflow` script executing `NEEDS_SPLIT` recursively into disjoint `parallel(...)` waves, zero-token subprocess gates, `with_budget` per layer, fresh **Domain Synthesizer** after child waves, and Stage 4/5/7 modes.
 3. **Gate & Test Integration:** Added `web/tests/test-context-bus.mjs` (`npm --prefix web run verify:context`), wired into Step 1/14 of `verify.ps1`, ignored `.bloodgame/` in `.gitignore` and `generate-codebase-map.mjs`.
 4. **Updated SSOT Docs & Skills:** `docs/RECURSIVE_AGENTS.md`, `docs/META_LOOP.md`, `.agents/skills/bloodgame-feature-loop/SKILL.md`, and `AGENTS.md` upgraded to Loop v6.1.
+
+---
+
+## Round 1 — F07-organic-foliage-and-terrain-props (Organic Foliage, Cover & Asset Compression)
+**Date:** 2026-12-31
+**Final 5-Critic Panel (R27, `0` critical defects, all 30 dims `>= 8`):**
+- Critic 1 (`visual-realism`): **PASS `8.17`** (`8, 8, 8, 8, 8, 9`)
+- Critic 2 (`animation-vfx-feel`): **PASS `8.00`** (`8, 8, 8, 8, 8, 8`)
+- Critic 3 (`gameplay-p2p-perf`): **PASS `8.30`** (`9, 8, 8, 9, 8, 8`)
+- Critic 4 (`living-world-completeness`): **PASS `8.33`** (`8, 8, 9, 8, 8, 9`)
+- Critic 5 (`architecture-reuse`): **PASS `8.50`** (`8, 8, 8, 9, 9, 9`)
+- **Overall Mean:** **`8.26 / 10.0`**
+
+### Findings (Root Causes Across R1–R27)
+1. **Uncompressed GLB payloads & LOD1 texture bloat:** `limestone_boulder.py` packed three 1024px lossless PNGs (`4.87 MB`), and `export_foliage_lod1` exported full 512px packed textures inside `*_lod1.glb` (`552–692 KB`) even though runtime `extractLod1PoolsSharingMaterials` discards LOD1 textures.
+2. **LOD1 split draw-call trap on elevated cameras:** Lowering LOD1 thresholds on 3 multi-material slices simultaneously (`boulevard`, `skyline`, `traffic`) caused `p2p-05 overview` to straddle all three cutoffs and jump from `188 -> 206` draws (`> 195`). Switching only `skyline` (`useBgLod1 = true` on both tiers + hotel LOD1 `75m/110m`) reclaimed **~40k tris** on `highTwoCar` (`99.1% -> 94.7%`) and **~22.3k tris** on `p2p overview` (`99.3% -> 95.9%`) at `192/195` draws.
+3. **Shader/material traps caught by visual critics:** `DoubleSide` flipped dome normals to `-Y` at night (jet-black fronds, fixed via `vFolDomeViewN` backface restoration); raw `roughness * roughnessMap.g` glossy leaves reflected white HDR sun patches (fixed via matte-satin `roughnessFactor >= 0.76` + `directSpecular *= 0.35` + clean `u < 0.77` leaf/bark split); green leaf sprite muddied coral-red hibiscus petals (fixed via neutral grayscale sprite).
+4. **Missing automated anti-slop AST guard:** Nothing mechanically prevented future slices from re-introducing `DodecahedronGeometry`/`IcosahedronGeometry` rocks or Canvas-2D cross-card bush builders inside `web/src/slices/`.
+
+### Concrete Flow & Gate Upgrades Applied
+1. **Added `checkNoProceduralFoliageOrRockSlop()` AST gate** in `web/tests/lib/arch-checks.mjs`, wired into `web/tests/verify-architecture.mjs` (`noProceduralSlop`), with 3 unit tests in `web/tests/test-verify-architecture.mjs` (`no-procedural-slop-pass`, `no-procedural-slop-fail-dodecahedron`, `no-procedural-slop-fail-bush-card`).
+2. **Asset compression pattern proven:** JPEG `diff`/`nor_gl` + 512px `ARM` (`limestone_boulder.glb` **4.87 MB → 1.03 MB**, **-4.00 MB VRAM**) and 64×64 LOD1 image stubs (`coastal_*_lod1.glb` **552–692 KB → 29–50 KB**, **-93% disk**).
+3. **Two-way cover & spatial audio hardening:** `ray_boulder_max_range` clamps upstream slice raycasts in `actors.blood`; `validate_foliage_snapshot` rejects unused encoding gaps; `p2p-phase1h.mjs` asserts finite bounded `clientSpatial` (`lastPan`, `lastDistGain`).
+
+### Carry-Forward Polish Notes for Next Slices (Non-Blocking Minors)
+- Extract `attachInstanceOpacityPatch()` into `web/src/engine/shader-utils.ts` to remove duplication across `foliage.ts`, `boulevard/dressing.ts`, and `fuel/fuel.ts`.
+- Split `foliage.ts` (`440/450` SLOC) and consolidate `shrub_04` atlas calibration + `stub_scene_images(64)` into `foliage_common.py` before next foliage extension.
+- Track per-event-type `(x, z)` coordinates (or a tiny event ring) for simultaneous foliage+rock spatial audio in `E04`.
+- Add `10–15` overview draw-call headroom on `medium` before landing heavy `F08` architecture variants.
+
+### Next Round Entry Point
+- `F08-modular-architectural-variety` (`unexpanded`, priority 2): Stage 0 recursive DAG expansion into `>= 3` distinct enterable coastal building archetypes.

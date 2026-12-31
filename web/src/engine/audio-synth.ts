@@ -37,6 +37,17 @@ export class AudioSynthBase {
     return (this.noiseSeed / 0x80000000) - 1.0
   }
 
+  private connectPannedOutput(node: AudioNode, pan: number): void {
+    if (!this.ctx) return
+    if (Math.abs(pan) > 0.01 && typeof this.ctx.createStereoPanner === 'function') {
+      const p = this.ctx.createStereoPanner()
+      p.pan.value = Math.max(-1, Math.min(1, pan))
+      node.connect(p); p.connect(this.ctx.destination)
+    } else {
+      node.connect(this.ctx.destination)
+    }
+  }
+
   protected scheduleNoise(
     delaySec: number,
     duration: number,
@@ -44,6 +55,7 @@ export class AudioSynthBase {
     filterFreq: number,
     gainPeak: number,
     q = 1.6,
+    pan = 0,
   ): void {
     if (!this.ctx || this.muted || this.ctx.state !== 'running') return
     const buf = getSharedNoiseBuffer(this.ctx)
@@ -59,7 +71,8 @@ export class AudioSynthBase {
     const start = this.ctx.currentTime + Math.max(0, delaySec)
     g.gain.setValueAtTime(gainPeak, start)
     g.gain.exponentialRampToValueAtTime(0.0001, start + duration)
-    src.connect(filter); filter.connect(g); g.connect(this.ctx.destination)
+    src.connect(filter); filter.connect(g)
+    this.connectPannedOutput(g, pan)
     src.start(start, offset, duration + 0.02); src.stop(start + duration + 0.02)
   }
 
@@ -70,6 +83,7 @@ export class AudioSynthBase {
     duration: number,
     type: OscillatorType,
     gainPeak: number,
+    pan = 0,
   ): void {
     if (!this.ctx || this.muted || this.ctx.state !== 'running') return
     const start = this.ctx.currentTime + Math.max(0, delaySec)
@@ -80,7 +94,8 @@ export class AudioSynthBase {
     osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), start + duration)
     g.gain.setValueAtTime(gainPeak, start)
     g.gain.exponentialRampToValueAtTime(0.0001, start + duration)
-    osc.connect(g); g.connect(this.ctx.destination)
+    osc.connect(g)
+    this.connectPannedOutput(g, pan)
     osc.start(start); osc.stop(start + duration + 0.02)
   }
 
@@ -206,19 +221,7 @@ export class AudioSynthBase {
     type: OscillatorType,
     gainPeak: number,
   ): void {
-    if (!this.ctx || this.muted || this.ctx.state !== 'running') return
-    const now = this.ctx.currentTime
-    const osc = this.ctx.createOscillator()
-    const g = this.ctx.createGain()
-    osc.type = type
-    osc.frequency.setValueAtTime(freqStart, now)
-    osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration)
-    g.gain.setValueAtTime(gainPeak, now)
-    g.gain.exponentialRampToValueAtTime(0.0001, now + duration)
-    osc.connect(g)
-    g.connect(this.ctx.destination)
-    osc.start(now)
-    osc.stop(now + duration + 0.02)
+    this.scheduleTone(0, freqStart, freqEnd, duration, type, gainPeak)
   }
 
   protected playNoiseBurst(

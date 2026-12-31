@@ -1,0 +1,416 @@
+namespace sim.slices.foliage
+
+/// Fixed-capacity reactive coastal foliage (shrubs, ferns, hedgerows) & solid limestone boulders.
+/// Supports wind sway (projector), directional rustle, weapon/vehicle crush, leaf/chip/dust/spark bursts & regrowth.
+/// 36 state/timer floats + 3 sfx seqs + 2 counts + last_rock_hit_idx + 2 lean = 44 floats.
+pub const FOLIAGE_SNAPSHOT_FLOATS: u64 = 44u64
+
+pub const RUSTLE_DECAY_RATE: f32 = 2.8f32
+pub const CRUSH_SPEED_THRESHOLD: f32 = 4.5f32
+pub const ROCK_CHIP_COOLDOWN_S: f32 = 0.25f32
+pub const FLAG_RUSTLING: f32 = 16.0f32
+
+pub const SHRUB_CFG: sim.core.DestructibleConfig = sim.core.DestructibleConfig { max_hp: 40.0f32, fall_duration: 0.25f32, broken_hold: 24.0f32, repair_duration: 1.8f32 }
+pub const HEDGE_CFG: sim.core.DestructibleConfig = sim.core.DestructibleConfig { max_hp: 65.0f32, fall_duration: 0.30f32, broken_hold: 24.0f32, repair_duration: 2.0f32 }
+
+@derive(Copy)
+pub struct FoliageItem {
+    pub d: sim.core.Destructible = sim.core.Destructible { state: 0u32, hp: 40.0f32, timer: 0.0f32 }
+    pub rustle: f32 = 0.0f32
+    pub rustle_target: f32 = 0.0f32
+    pub rustle_cd: f32 = 0.0f32
+    pub lean_x: f32 = 0.0f32
+    pub lean_z: f32 = 0.0f32
+    pub regrow_t: f32 = 1.0f32
+}
+
+pub struct FoliageState {
+    pub items: Vec<FoliageItem> = [],
+    pub leaves: Vec<LeafParticle> = [],
+    pub leaf_cursor: u64 = 0u64,
+    pub broken_count: u32 = 0u32, pub rustled_count: u32 = 0u32, pub active_leaf_count: u32 = 0u32,
+    pub sfx_rustle_seq: u32 = 0u32, pub sfx_break_seq: u32 = 0u32, pub sfx_rock_chip_seq: u32 = 0u32,
+    pub rock_chip_cd: f32 = 0.0f32,
+    pub last_lean_x: f32 = 0.0f32, pub last_lean_z: f32 = 0.0f32,
+    pub last_rock_hit_idx: u32 = 0u32,
+    pub last_event_x: f32 = 0.0f32, pub last_event_z: f32 = 0.0f32,
+}
+
+pub fn foliage_kind_cfg(kind: u32) -> sim.core.DestructibleConfig {
+    if kind == KIND_HEDGE { HEDGE_CFG } else { SHRUB_CFG }
+}
+
+pub fn FoliageState.new() -> FoliageState {
+    let items: Vec<FoliageItem> = Vec.with_capacity<FoliageItem>(FOLIAGE_COUNT)
+    for i in 0u64..FOLIAGE_COUNT {
+        let (_, _, _, _, _, kind) = foliage_slot(i)
+        items.push(FoliageItem { d: sim.core.Destructible.new(foliage_kind_cfg(kind)), rustle: 0.0f32, rustle_target: 0.0f32, rustle_cd: 0.0f32, lean_x: 0.0f32, lean_z: 0.0f32, regrow_t: 1.0f32 })
+    }
+    let empty_leaf = LeafParticle { active: false, kind: PARTICLE_LEAF, x: 0.0f32, y: 0.0f32, z: 0.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, yaw: 0.0f32, life: 0.0f32, max_life: 1.15f32, r: 0.34f32, g: 0.56f32, b: 0.24f32 }
+    FoliageState {
+        items: move items,
+        leaves: Vec.filled<LeafParticle>(LEAF_CAP, move empty_leaf),
+        leaf_cursor: 0u64, broken_count: 0u32, rustled_count: 0u32, active_leaf_count: 0u32,
+        sfx_rustle_seq: 0u32, sfx_break_seq: 0u32, sfx_rock_chip_seq: 0u32, rock_chip_cd: 0.0f32, last_lean_x: 0.0f32, last_lean_z: 0.0f32, last_rock_hit_idx: 0u32, last_event_x: 0.0f32, last_event_z: 0.0f32,
+    }
+}
+
+pub fn FoliageState.reset(mut s: FoliageState) {
+    for i in 0u64..FOLIAGE_COUNT {
+        let (_, _, _, _, _, kind) = foliage_slot(i)
+        s.items[i] = FoliageItem { d: sim.core.Destructible.new(foliage_kind_cfg(kind)), rustle: 0.0f32, rustle_target: 0.0f32, rustle_cd: 0.0f32, lean_x: 0.0f32, lean_z: 0.0f32, regrow_t: 1.0f32 }
+    }
+    for i in 0u64..LEAF_CAP { let lf = s.leaves[i]; lf.active = false; lf.life = 0.0f32; s.leaves[i] = lf }
+    s.leaf_cursor = 0u64; s.broken_count = 0u32; s.rustled_count = 0u32; s.active_leaf_count = 0u32
+    s.sfx_rustle_seq = 0u32; s.sfx_break_seq = 0u32; s.sfx_rock_chip_seq = 0u32; s.rock_chip_cd = 0.0f32; s.last_lean_x = 0.0f32; s.last_lean_z = 0.0f32; s.last_rock_hit_idx = 0u32; s.last_event_x = 0.0f32; s.last_event_z = 0.0f32
+}
+
+@budget(max_heap_allocs: 0)
+pub fn step_foliage(mut s: FoliageState, dt: f32) {
+    let broken: u32 = 0u32
+    let rustled: u32 = 0u32
+    let safe_dt = sim.core.clamp_f32(dt, 0.0f32, 0.1f32)
+    if s.rock_chip_cd > 0.0f32 { s.rock_chip_cd = sim.core.clamp_f32(s.rock_chip_cd - safe_dt, 0.0f32, 2.0f32) }
+    for i in 0u64..FOLIAGE_COUNT {
+        let (_, _, _, _, _, kind) = foliage_slot(i)
+        let cfg = foliage_kind_cfg(kind)
+        let it = s.items[i]
+        let _ = it.d.step(cfg, safe_dt)
+        if it.rustle_target > it.rustle {
+            it.rustle = sim.core.clamp_f32(it.rustle + safe_dt * 16.0f32, 0.0f32, it.rustle_target)
+            if it.rustle >= it.rustle_target - 0.01f32 { it.rustle_target = 0.0f32 }
+        } else if it.rustle > 0.0f32 {
+            it.rustle = sim.core.clamp_f32(it.rustle - safe_dt * RUSTLE_DECAY_RATE, 0.0f32, 1.0f32)
+        }
+        if it.rustle_cd > 0.0f32 { it.rustle_cd = sim.core.clamp_f32(it.rustle_cd - safe_dt, 0.0f32, 2.0f32) }
+        if it.d.state == sim.core.DESTRUCT_INTACT {
+            let decay = sim.core.clamp_f32(1.0f32 - safe_dt * 3.8f32, 0.0f32, 1.0f32)
+            it.lean_x *= decay; it.lean_z *= decay
+        }
+        it.regrow_t = if it.d.state == sim.core.DESTRUCT_INTACT { 1.0f32 }
+            else if it.d.state == sim.core.DESTRUCT_FALLING { 1.0f32 - 0.70f32 * it.d.fall_ease(cfg) }
+            else if it.d.state == sim.core.DESTRUCT_REPAIRING { 0.30f32 + 0.70f32 * it.d.repair_ease(cfg) }
+            else { 0.30f32 }
+        if it.d.state != sim.core.DESTRUCT_INTACT { broken += 1u32 }
+        if it.rustle > 0.05f32 { rustled += 1u32 }
+        s.items[i] = it
+    }
+    s.broken_count = broken; s.rustled_count = rustled
+    step_leaves_only(mut s, safe_dt)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn step_foliage_actor_contact(
+    mut s: FoliageState, mut rng: sim.core.Rng, ax: f32, az: f32, speed: f32, radius: f32, is_vehicle: bool,
+) -> (f32, f32, bool, bool) {
+    let ox = ax; let oz = az
+    let hit_rock = false; let crushed = false
+    let abs_spd = sim.core.abs_f32(speed)
+    for i in 0u64..BOULDER_COUNT {
+        let (bx, by, bz, _, bsc) = boulder_slot(i)
+        let po = sim.core.push_out_circle(sim.core.Circle2 { x: bx, z: bz, r: BOULDER_RADIUS * bsc }, sim.core.Circle2 { x: ox, z: oz, r: radius })
+        if po.hit {
+            ox += po.nx * po.depth; oz += po.nz * po.depth
+            hit_rock = true
+            if is_vehicle && abs_spd > 4.0f32 && s.rock_chip_cd <= 0.0f32 {
+                s.rock_chip_cd = ROCK_CHIP_COOLDOWN_S
+                s.sfx_rock_chip_seq += 1u32
+                s.last_rock_hit_idx = i.to_u32()
+                s.last_event_x = bx
+                s.last_event_z = bz
+                s.last_lean_x = po.nx
+                s.last_lean_z = po.nz
+                spawn_rock_chip_burst(mut s, mut rng, bx + po.nx * BOULDER_RADIUS * bsc * 0.72f32, by + 0.44f32 * bsc, bz + po.nz * BOULDER_RADIUS * bsc * 0.72f32, po.nx, po.nz, 7u64)
+            }
+        }
+    }
+    for i in 0u64..FOLIAGE_COUNT {
+        let it = s.items[i]
+        if it.d.state != sim.core.DESTRUCT_INTACT { continue }
+        let (fx, fy, fz, _, _, kind) = foliage_slot(i)
+        let po = sim.core.push_out_circle(sim.core.Circle2 { x: ox, z: oz, r: radius }, sim.core.Circle2 { x: fx, z: fz, r: foliage_radius(kind) })
+        if !po.hit { continue }
+        if is_vehicle && abs_spd > CRUSH_SPEED_THRESHOLD {
+            let _ = it.d.trigger_break()
+            it.rustle = 1.0f32; it.rustle_target = 0.0f32; it.lean_x = po.nx; it.lean_z = po.nz
+            s.last_lean_x = po.nx; s.last_lean_z = po.nz
+            s.last_event_x = fx; s.last_event_z = fz
+            s.sfx_break_seq += 1u32
+            spawn_leaf_burst(mut s, mut rng, fx, fy + 0.35f32, fz, po.nx, po.nz, 10u64, kind == KIND_HEDGE)
+            crushed = true
+        } else if abs_spd > 0.35f32 && it.rustle_cd <= 0.0f32 {
+            it.rustle_target = 1.0f32; it.rustle = sim.core.clamp_f32(it.rustle + 0.35f32, 0.35f32, 1.0f32); it.rustle_cd = 0.85f32; it.lean_x = po.nx; it.lean_z = po.nz
+            s.last_lean_x = po.nx; s.last_lean_z = po.nz
+            s.last_event_x = fx; s.last_event_z = fz
+            s.sfx_rustle_seq += 1u32
+            spawn_leaf_burst(mut s, mut rng, fx, fy + 0.30f32, fz, po.nx, po.nz, 4u64, kind == KIND_HEDGE)
+        } else if abs_spd > 0.35f32 {
+            it.lean_x += (po.nx - it.lean_x) * 0.30f32
+            it.lean_z += (po.nz - it.lean_z) * 0.30f32
+        }
+        s.items[i] = it
+    }
+    (ox, oz, hit_rock, crushed)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn apply_foliage_blast_impulse(mut s: FoliageState, mut rng: sim.core.Rng, bx: f32, bz: f32, radius: f32) {
+    let outer = radius * 1.45f32
+    let break_r = radius * 0.68f32
+    for i in 0u64..FOLIAGE_COUNT {
+        let it = s.items[i]
+        if it.d.state != sim.core.DESTRUCT_INTACT { continue }
+        let (fx, fy, fz, _, _, kind) = foliage_slot(i)
+        let dx = fx - bx; let dz = fz - bz
+        let d = std.f32.sqrt(dx * dx + dz * dz)
+        if d >= outer { continue }
+        let inv = if d > 0.05f32 { 1.0f32 / d } else { 1.0f32 }
+        let nx = dx * inv; let nz = dz * inv
+        it.rustle = 1.0f32; it.rustle_target = 0.0f32; it.lean_x = nx; it.lean_z = nz
+        s.last_lean_x = nx; s.last_lean_z = nz
+        s.last_event_x = fx; s.last_event_z = fz
+        if d < break_r {
+            let _ = it.d.trigger_break()
+            s.sfx_break_seq += 1u32
+            spawn_leaf_burst(mut s, mut rng, fx, fy + 0.40f32, fz, nx, nz, 8u64, kind == KIND_HEDGE)
+        } else {
+            s.sfx_rustle_seq += 1u32
+            spawn_leaf_burst(mut s, mut rng, fx, fy + 0.35f32, fz, nx, nz, 4u64, kind == KIND_HEDGE)
+        }
+        s.items[i] = it
+    }
+}
+
+/// Returns nearest solid limestone boulder intersection distance along weapon ray (or `range` if unobstructed).
+@budget(max_heap_allocs: 0)
+pub fn ray_boulder_max_range(ox: f32, oz: f32, yaw: f32, range: f32) -> f32 {
+    let dx = -std.f32.sin(yaw); let dz = -std.f32.cos(yaw)
+    let ray = sim.core.Ray2 { ox: ox, oz: oz, dx: dx, dz: dz }
+    let best_t = range
+    for i in 0u64..BOULDER_COUNT {
+        let (bx, _, bz, _, bsc) = boulder_slot(i)
+        let t = sim.core.ray_vs_circle(ray, sim.core.Circle2 { x: bx, z: bz, r: BOULDER_RADIUS * bsc }, best_t)
+        if t >= 0.0f32 && t < best_t { best_t = t }
+    }
+    best_t
+}
+
+/// Tests weapon ray against intact foliage & solid limestone boulders. Returns `(hit, hx, hy, hz, is_rock)`.
+@budget(max_heap_allocs: 0)
+pub fn apply_foliage_weapon_hit(
+    mut s: FoliageState, mut rng: sim.core.Rng, ox: f32, oz: f32, yaw: f32, range: f32, damage: f32,
+) -> (bool, f32, f32, f32, bool) {
+    let dx = -std.f32.sin(yaw); let dz = -std.f32.cos(yaw)
+    let ray = sim.core.Ray2 { ox: ox, oz: oz, dx: dx, dz: dz }
+    let best_t = range + 1.0f32; let best_idx: u64 = 0u64; let best_is_rock = false; let found = false
+    for i in 0u64..BOULDER_COUNT {
+        let (bx, _, bz, _, bsc) = boulder_slot(i)
+        let t = sim.core.ray_vs_circle(ray, sim.core.Circle2 { x: bx, z: bz, r: BOULDER_RADIUS * bsc }, range)
+        if t >= 0.0f32 && t < best_t { best_t = t; best_idx = i; best_is_rock = true; found = true }
+    }
+    for i in 0u64..FOLIAGE_COUNT {
+        if s.items[i].d.state != sim.core.DESTRUCT_INTACT { continue }
+        let (fx, _, fz, _, _, kind) = foliage_slot(i)
+        let t = sim.core.ray_vs_circle(ray, sim.core.Circle2 { x: fx, z: fz, r: foliage_radius(kind) }, range)
+        if t >= 0.0f32 && t < best_t { best_t = t; best_idx = i; best_is_rock = false; found = true }
+    }
+    if !found { return (false, 0.0f32, 0.0f32, 0.0f32, false) }
+    let hx = ox + dx * best_t; let hz = oz + dz * best_t
+    if best_is_rock {
+        let (bx, by, bz, _, bsc) = boulder_slot(best_idx)
+        let rdx = hx - bx; let rdz = hz - bz
+        let rlen = std.f32.sqrt(rdx * rdx + rdz * rdz)
+        let rnx = if rlen > 0.05f32 { rdx / rlen } else { -dx }
+        let rnz = if rlen > 0.05f32 { rdz / rlen } else { -dz }
+        let vx = hx + dx * (0.34f32 * bsc); let vz = hz + dz * (0.34f32 * bsc)
+        let vy = by + 0.44f32 * bsc
+        s.sfx_rock_chip_seq += 1u32
+        s.last_rock_hit_idx = best_idx.to_u32()
+        s.last_event_x = vx
+        s.last_event_z = vz
+        s.last_lean_x = rnx
+        s.last_lean_z = rnz
+        spawn_rock_chip_burst(mut s, mut rng, vx, vy, vz, rnx, rnz, 7u64)
+        return (true, vx, vy, vz, true)
+    }
+    let it = s.items[best_idx]
+    let (fx, fy, fz, _, _, kind) = foliage_slot(best_idx)
+    it.rustle = 1.0f32; it.rustle_target = 0.0f32; it.rustle_cd = 0.35f32; it.lean_x = dx; it.lean_z = dz
+    s.last_lean_x = dx; s.last_lean_z = dz
+    s.last_event_x = fx; s.last_event_z = fz
+    if it.d.damage(damage) {
+        s.sfx_break_seq += 1u32
+        spawn_leaf_burst(mut s, mut rng, fx, fy + 0.45f32, fz, dx, dz, 10u64, kind == KIND_HEDGE)
+    } else {
+        s.sfx_rustle_seq += 1u32
+        spawn_leaf_burst(mut s, mut rng, fx, fy + 0.45f32, fz, dx, dz, 7u64, kind == KIND_HEDGE)
+    }
+    s.items[best_idx] = it
+    (true, hx, fy + 0.55f32, hz, false)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn emit_foliage(
+    s: FoliageState, mut out: Vec<f32>, max_inst: u64,
+    mesh_shrub: f32, mesh_fern: f32, mesh_hedge: f32, mesh_boulder: f32,
+    mesh_leaf: f32, mesh_chip: f32, mesh_dust: f32, mesh_spark: f32,
+) {
+    for i in 0u64..FOLIAGE_COUNT {
+        let (fx, fy, fz, yaw, sc, kind) = foliage_slot(i)
+        let it = s.items[i]
+        let mesh = if kind == KIND_FERN { mesh_fern } else if kind == KIND_HEDGE { mesh_hedge } else { mesh_shrub }
+        let cy = std.f32.cos(yaw); let sy = std.f32.sin(yaw)
+        let lx = it.lean_x * cy - it.lean_z * sy; let lz = it.lean_x * sy + it.lean_z * cy
+        let crush_tilt = (1.0f32 - it.regrow_t) * 0.42f32
+        let has_lean = sim.core.abs_f32(lx) + sim.core.abs_f32(lz) > 0.05f32
+        let pitch = lz * it.rustle * 0.36f32 + crush_tilt * (if has_lean { lz } else { 0.65f32 })
+        let roll = -lx * it.rustle * 0.36f32 - crush_tilt * (if has_lean { lx } else { 0.45f32 })
+        let flags = if it.rustle > 0.005f32 { FLAG_RUSTLING } else { sim.core.FLAG_NONE }
+        let tint = 0.90f32 + ((i % 4u64).to_f32() * 0.05f32)
+        let squash_x = 1.0f32 + 0.30f32 * (1.0f32 - it.regrow_t)
+        let squash_z = 1.0f32 + 0.16f32 * (1.0f32 - it.regrow_t)
+        let _ = sim.core.push_instance(
+            mut out, max_inst, mesh, fx, fy, fz, yaw, pitch, roll,
+            sc * squash_x, sc * it.regrow_t, sc * squash_z, tint * 0.96f32, tint, tint * 0.92f32, flags,
+        )
+    }
+    for i in 0u64..BOULDER_COUNT {
+        let (bx, by, bz, yaw, sc) = boulder_slot(i)
+        let tint = 0.92f32 + ((i % 3u64).to_f32() * 0.05f32)
+        let _ = sim.core.push_instance(
+            mut out, max_inst, mesh_boulder, bx, by, bz, yaw, 0.0f32, 0.0f32,
+            sc, sc, sc, tint, tint * 0.98f32, tint * 0.94f32, sim.core.FLAG_NONE,
+        )
+    }
+    emit_foliage_particles(s, mut out, max_inst, mesh_leaf, mesh_chip, mesh_dust, mesh_spark)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn write_foliage_snapshot(s: FoliageState, mut c: sim.core.FloatCursor, mut out: [f32]) -> bool {
+    for i in 0u64..FOLIAGE_COUNT {
+        let it = s.items[i]
+        let enc = if it.d.state == sim.core.DESTRUCT_INTACT { sim.core.clamp_f32(it.rustle, 0.0f32, 1.0f32) }
+            else if it.d.state == sim.core.DESTRUCT_FALLING { 2.0f32 + sim.core.clamp_f32(it.d.timer, 0.0f32, 5.0f32) }
+            else if it.d.state == sim.core.DESTRUCT_REPAIRING { 40.0f32 + sim.core.clamp_f32(it.d.timer, 0.0f32, 5.0f32) }
+            else { 10.0f32 + sim.core.clamp_f32(it.d.timer, 0.0f32, 29.0f32) }
+        if !c.write_f32(mut out, enc) { return false }
+    }
+    let _ = c.write_f32(mut out, s.sfx_rustle_seq.to_f32())
+    let _ = c.write_f32(mut out, s.sfx_break_seq.to_f32())
+    let _ = c.write_f32(mut out, s.sfx_rock_chip_seq.to_f32())
+    let _ = c.write_f32(mut out, s.broken_count.to_f32())
+    let _ = c.write_f32(mut out, s.rustled_count.to_f32())
+    let _ = c.write_f32(mut out, s.last_rock_hit_idx.to_f32())
+    let _ = c.write_f32(mut out, s.last_lean_x)
+    c.write_f32(mut out, s.last_lean_z)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn validate_foliage_snapshot(data: [f32], offset: u64) -> bool {
+    if data.len() < offset + FOLIAGE_SNAPSHOT_FLOATS { return false }
+    for k in 0u64..FOLIAGE_COUNT {
+        let v = data[offset + k]
+        if !std.f32.is_finite(v) || v < 0.0f32 || v > 45.0f32 { return false }
+        if (v > 1.0f32 && v < 2.0f32) || (v > 7.0f32 && v < 10.0f32) || (v > 39.0f32 && v < 40.0f32) { return false }
+    }
+    for k in FOLIAGE_COUNT..42u64 {
+        let v = data[offset + k]
+        if !std.f32.is_finite(v) || v < 0.0f32 { return false }
+    }
+    if data[offset + 39u64] > FOLIAGE_COUNT.to_f32() || data[offset + 40u64] > FOLIAGE_COUNT.to_f32() { return false }
+    if data[offset + 41u64] >= BOULDER_COUNT.to_f32() { return false }
+    let lx = data[offset + 42u64]; let lz = data[offset + 43u64]
+    std.f32.is_finite(lx) && std.f32.is_finite(lz) && sim.core.abs_f32(lx) <= 1.05f32 && sim.core.abs_f32(lz) <= 1.05f32
+}
+
+@budget(max_heap_allocs: 0)
+pub fn read_foliage_snapshot(mut s: FoliageState, mut c: sim.core.FloatCursor, data: [f32]) -> bool {
+    if data.len() < c.pos + FOLIAGE_SNAPSHOT_FLOATS { return false }
+    for i in 0u64..FOLIAGE_COUNT {
+        let (_, enc) = c.read_f32(data)
+        let (_, _, _, _, _, kind) = foliage_slot(i)
+        let cfg = foliage_kind_cfg(kind)
+        let it = s.items[i]
+        if enc >= 40.0f32 {
+            it.d.state = sim.core.DESTRUCT_REPAIRING; it.d.timer = sim.core.clamp_f32(enc - 40.0f32, 0.0f32, 5.0f32); it.rustle = 0.0f32; it.regrow_t = 0.30f32 + 0.70f32 * it.d.repair_ease(cfg)
+        } else if enc >= 10.0f32 {
+            it.d.state = sim.core.DESTRUCT_BROKEN; it.d.timer = sim.core.clamp_f32(enc - 10.0f32, 0.0f32, 29.0f32); it.rustle = 0.0f32; it.regrow_t = 0.30f32
+        } else if enc >= 2.0f32 {
+            it.d.state = sim.core.DESTRUCT_FALLING; it.d.timer = sim.core.clamp_f32(enc - 2.0f32, 0.0f32, 5.0f32); it.rustle = sim.core.clamp_f32(1.0f32 - it.d.fall_ease(cfg), 0.0f32, 1.0f32); it.regrow_t = 1.0f32 - 0.70f32 * it.d.fall_ease(cfg)
+        } else {
+            it.d.state = sim.core.DESTRUCT_INTACT; it.d.hp = cfg.max_hp; it.d.timer = 0.0f32; it.rustle = sim.core.clamp_f32(enc, 0.0f32, 1.0f32); it.regrow_t = 1.0f32
+        }
+        s.items[i] = it
+    }
+    let (_, rs) = c.read_u32(data); let (_, bs) = c.read_u32(data); let (_, rk) = c.read_u32(data)
+    let (_, bc) = c.read_u32(data); let (_, rc) = c.read_u32(data); let (_, rhi) = c.read_u32(data)
+    let (_, lx) = c.read_f32(data); let (_, lz) = c.read_f32(data)
+    s.sfx_rustle_seq = rs; s.sfx_break_seq = bs; s.sfx_rock_chip_seq = rk
+    let clx = sim.core.clamp_f32(lx, -1.0f32, 1.0f32); let clz = sim.core.clamp_f32(lz, -1.0f32, 1.0f32)
+    s.broken_count = bc; s.rustled_count = rc; s.last_lean_x = clx; s.last_lean_z = clz
+    s.last_rock_hit_idx = if rhi < BOULDER_COUNT.to_u32() { rhi } else { 0u32 }
+    for i in 0u64..FOLIAGE_COUNT {
+        let st = s.items[i].d.state
+        if (st == sim.core.DESTRUCT_INTACT || st == sim.core.DESTRUCT_FALLING) && s.items[i].rustle > 0.05f32 {
+            let it = s.items[i]; it.lean_x = clx; it.lean_z = clz; s.items[i] = it
+        }
+    }
+    true
+}
+
+@budget(max_heap_allocs: 0)
+pub fn capture_intact_mask(s: FoliageState) -> u64 {
+    let m: u64 = 0u64
+    for i in 0u64..FOLIAGE_COUNT {
+        if s.items[i].d.state == sim.core.DESTRUCT_INTACT { m |= (1u64 << i) }
+    }
+    m
+}
+
+@budget(max_heap_allocs: 0)
+pub fn spawn_client_foliage_fx(
+    mut s: FoliageState, mut rng: sim.core.Rng,
+    prev_mask: u64, prev_rustle_seq: u32, prev_rock_seq: u32, focus_x: f32, focus_z: f32,
+) {
+    for i in 0u64..FOLIAGE_COUNT {
+        let was_intact = (prev_mask & (1u64 << i)) != 0u64
+        if was_intact && s.items[i].d.state != sim.core.DESTRUCT_INTACT {
+            let (fx, fy, fz, _, _, kind) = foliage_slot(i)
+            spawn_leaf_burst(mut s, mut rng, fx, fy + 0.35f32, fz, s.last_lean_x, s.last_lean_z, 10u64, kind == KIND_HEDGE)
+        }
+    }
+    if s.sfx_rustle_seq > prev_rustle_seq {
+        let bursts: u32 = 0u32
+        for i in 0u64..FOLIAGE_COUNT {
+            if bursts >= 2u32 { break }
+            let it = s.items[i]
+            if it.d.state == sim.core.DESTRUCT_INTACT && it.rustle > 0.72f32 {
+                let (fx, fy, fz, _, _, kind) = foliage_slot(i)
+                spawn_leaf_burst(mut s, mut rng, fx, fy + 0.30f32, fz, s.last_lean_x, s.last_lean_z, 4u64, kind == KIND_HEDGE)
+                bursts += 1u32
+            }
+        }
+        if bursts == 0u32 {
+            let best_r = 0.05f32; let best_i: u64 = 0u64; let found = false
+            for i in 0u64..FOLIAGE_COUNT {
+                let it = s.items[i]
+                if it.d.state == sim.core.DESTRUCT_INTACT && it.rustle > best_r { best_r = it.rustle; best_i = i; found = true }
+            }
+            if found {
+                let (fx, fy, fz, _, _, kind) = foliage_slot(best_i)
+                spawn_leaf_burst(mut s, mut rng, fx, fy + 0.30f32, fz, s.last_lean_x, s.last_lean_z, 4u64, kind == KIND_HEDGE)
+            }
+        }
+    }
+    if s.sfx_rock_chip_seq > prev_rock_seq {
+        let bi = if s.last_rock_hit_idx < BOULDER_COUNT.to_u32() { s.last_rock_hit_idx.to_u64() } else { 0u64 }
+        let (bx, by, bz, _, bsc) = boulder_slot(bi)
+        let l_len = std.f32.sqrt(s.last_lean_x * s.last_lean_x + s.last_lean_z * s.last_lean_z)
+        let dx = if l_len > 0.1f32 { s.last_lean_x } else { focus_x - bx }
+        let dz = if l_len > 0.1f32 { s.last_lean_z } else { focus_z - bz }
+        let len = if l_len > 0.1f32 { l_len } else { std.f32.sqrt(dx * dx + dz * dz) }
+        let inv = if len > 0.05f32 { 1.0f32 / len } else { 1.0f32 }
+        let nx = dx * inv; let nz = dz * inv
+        spawn_rock_chip_burst(mut s, mut rng, bx + nx * BOULDER_RADIUS * bsc * 0.65f32, by + 0.44f32 * bsc, bz + nz * BOULDER_RADIUS * bsc * 0.65f32, nx, nz, 7u64)
+    }
+}

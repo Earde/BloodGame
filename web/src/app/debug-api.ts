@@ -39,6 +39,7 @@ export type {
   LookDevSubject,
   SkylineAudioCounts,
   TrafficAudioCounts,
+  FoliageAudioCounts,
 } from './debug-types'
 
 export const TIME_PRESETS = [13.0, 17.6, 18.6, 21.5] as const
@@ -183,6 +184,7 @@ export function installDebugApi(opts: InstallDebugApiOptions): void {
       if (opts.getFuelAudioTelemetry) base.fuel = opts.getFuelAudioTelemetry()
       if (opts.getSkylineAudioTelemetry) base.skyline = opts.getSkylineAudioTelemetry()
       if (opts.getTrafficAudioTelemetry) base.traffic = opts.getTrafficAudioTelemetry()
+      if (opts.getFoliageAudioTelemetry) base.foliage = opts.getFoliageAudioTelemetry()
       return base
     },
     getPlayers: () => sim.readAllPlayers(),

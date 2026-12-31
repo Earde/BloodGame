@@ -184,6 +184,17 @@ async function processPolyHavenModel(item, cache, stats, attributions) {
 
   const mainFileName = path.basename(new URL(gltfEntry.url).pathname)
   const filesToFetch = [{ rel: `${outDirRel}/${mainFileName}`, url: gltfEntry.url, md5: gltfEntry.md5 || null }]
+  if (item.fetchAlpha) {
+    const alphaInfo = data?.Alpha?.[resKey]?.png || data?.Alpha?.[resKey]?.jpg
+    if (alphaInfo?.url) {
+      const aExt = data?.Alpha?.[resKey]?.png ? 'png' : 'jpg'
+      filesToFetch.push({
+        rel: resolveOutRel(`${outDirRel}/textures/${item.id}_alpha_${resKey}.${aExt}`),
+        url: alphaInfo.url,
+        md5: alphaInfo.md5 || null,
+      })
+    }
+  }
   if (gltfEntry.include && typeof gltfEntry.include === 'object') {
     for (const [incRel, incInfo] of Object.entries(gltfEntry.include)) {
       if (incInfo?.url) {

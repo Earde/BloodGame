@@ -285,3 +285,47 @@ export function checkLod1TextureShare(rootDir, issues) {
   }
   return { filesChecked: files.length, lod1Files, violations }
 }
+
+const SLOP_GEO_NAMES = new Set(['DodecahedronGeometry', 'IcosahedronGeometry'])
+const SLOP_BUSH_FN_RE = /(?:DuneShrub|CrossCardBush|BushCard|FoliageCard)/i
+
+export function checkNoProceduralFoliageOrRockSlop(rootDir, issues) {
+  const slicesDir = path.join(rootDir, 'web/src/slices')
+  if (!fs.existsSync(slicesDir)) return { filesChecked: 0, violations: 0 }
+  const files = walkFiles(slicesDir, ['.ts'])
+  let violations = 0
+  for (const abs of files) {
+    const rel = toPosix(path.relative(rootDir, abs))
+    const sf = ts.createSourceFile(abs, fs.readFileSync(abs, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+    const visit = (n) => {
+      if (ts.isNewExpression(n)) {
+        const expr = n.expression
+        const clsName = ts.isIdentifier(expr)
+          ? expr.text
+          : ts.isPropertyAccessExpression(expr)
+            ? expr.name.text
+            : null
+        if (clsName && SLOP_GEO_NAMES.has(clsName)) {
+          violations++
+          issues.push({
+            kind: 'procedural-slop-geometry',
+            file: rel,
+            geometry: clsName,
+            message: `${rel} uses forbidden ${clsName}; ship a sculpted CC0/Blender GLB asset instead`,
+          })
+        }
+      } else if (ts.isFunctionDeclaration(n) && n.name && SLOP_BUSH_FN_RE.test(n.name.text)) {
+        violations++
+        issues.push({
+          kind: 'procedural-slop-bush-card',
+          file: rel,
+          fn: n.name.text,
+          message: `${rel} defines forbidden procedural bush-card builder ${n.name.text}; ship a sculpted CC0/Blender GLB asset instead`,
+        })
+      }
+      ts.forEachChild(n, visit)
+    }
+    visit(sf)
+  }
+  return { filesChecked: files.length, violations }
+}
