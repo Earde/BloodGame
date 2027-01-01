@@ -112,6 +112,50 @@
       "license": "CC0-1.0",
       "outDir": "web/public/assets/textures/forest_ground_04",
       "purpose": "Seamless natural soil, bark debris & fine gravel mulch PBR maps for coastal garden beds"
+    },
+    {
+      "id": "terrazzo_tiles",
+      "source": "polyhaven",
+      "resolution": "1k",
+      "maps": ["Diffuse", "nor_gl", "arm"],
+      "format": "jpg",
+      "license": "CC0-1.0",
+      "outDir": "assets/sources/textures/terrazzo_tiles",
+      "purpose": "Authentic Miami speckled terrazzo interior floor PBR maps for coastal commercial storefront"
+    },
+    {
+      "id": "terracotta_floor_tiles",
+      "source": "polyhaven",
+      "resolution": "1k",
+      "maps": ["Diffuse", "nor_gl", "arm"],
+      "format": "jpg",
+      "license": "CC0-1.0",
+      "outDir": "assets/sources/textures/terracotta_floor_tiles",
+      "purpose": "Warm terracotta texture detail for storefront awning stripes and coastal plaza trim"
+    },
+    {
+      "id": "shop_plaza_diff",
+      "source": "generated",
+      "license": "CC0-1.0",
+      "sourceUrl": "https://polyhaven.com/a/terracotta_floor_tiles",
+      "outFile": "web/public/assets/textures/shop_plaza_diff.jpg",
+      "purpose": "Compact 512px sRGB sunlit courtyard paver albedo derived from terracotta_floor_tiles"
+    },
+    {
+      "id": "shop_plaza_arm",
+      "source": "generated",
+      "license": "CC0-1.0",
+      "sourceUrl": "https://polyhaven.com/a/terracotta_floor_tiles",
+      "outFile": "web/public/assets/textures/shop_plaza_arm.jpg",
+      "purpose": "Compact 512px ARM map derived from terracotta_floor_tiles"
+    },
+    {
+      "id": "shop_plaza_nor",
+      "source": "generated",
+      "license": "CC0-1.0",
+      "sourceUrl": "https://polyhaven.com/a/terracotta_floor_tiles",
+      "outFile": "web/public/assets/textures/shop_plaza_nor.jpg",
+      "purpose": "Compact 512px OpenGL normal map derived from terracotta_floor_tiles"
     }
   ],
   "models": [

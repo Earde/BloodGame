@@ -22,6 +22,9 @@ const PROMPT_LABELS: Record<number, string> = {
   10: 'TOGGLE STORE LIGHTS',
   11: 'HACK HOTEL ATM (+$250)',
   12: 'HIJACK CRUISER (+$100)',
+  13: 'OPEN / CLOSE SHOP DOOR',
+  14: 'ROB ESPRESSO REGISTER (+$180)',
+  15: 'TOGGLE SURF JUKEBOX',
 }
 
 // Owned mask bits match sim/game/slices/interactions/inventory.blood (fists always owned).

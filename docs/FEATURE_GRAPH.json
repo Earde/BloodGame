@@ -147,13 +147,75 @@
       "kind": "feature",
       "archetype": "architecture-interior",
       "priority": 2,
-      "status": "unexpanded",
+      "status": "expanded",
       "dependsOn": ["F07-organic-foliage-and-terrain-props"],
       "specPath": null,
       "acceptanceCriteria": [
         "Expand via Stage 0 into >= 3 distinct enterable Art Deco, coastal commercial, and residential variants (zero cloned boxy silhouettes)",
         "Chamfered rounded edges, balconies, awnings, rooftop HVAC/water towers, weathered trim, real storefronts, and destructible signage",
         "Separate tintable stucco from untinted trim with recessed parallax/reflective glazing",
+        "All 5 Loop v6.0 Critics >= 8.0"
+      ],
+      "scores": null,
+      "retrospectiveApplied": false
+    },
+    {
+      "id": "F08a-coastal-commercial-storefront",
+      "title": "2-Story Enterable Coastal Commercial Storefront (Palm Surf & Espresso)",
+      "parentId": "F08-modular-architectural-variety",
+      "kind": "atomic-slice",
+      "archetype": "architecture-interior",
+      "priority": 1,
+      "status": "approved",
+      "dependsOn": ["F07-organic-foliage-and-terrain-props"],
+      "specPath": "docs/features/08a-coastal-commercial-storefront.md",
+      "acceptanceCriteria": [
+        "Replace 3 cloned deco_hotel slots (z=-40.0, hero enterable z=10.5, z=62.5) with distinct 2-story coastal storefront GLB (6 meshes / 5 base PBR textures + spike-free exterior-only _lod1.glb <= 320 KB)",
+        "Open pedestrian planter plaza gap at z=12.0 connecting west sidewalk to hinged glass double doors",
+        "Walk-in terrazzo interior with espresso/surf counter, robbable register (+$180, wanted +1, 28s cooldown), interactive surf jukebox, and shootable/repairable neon marquee (25 HP, 22s)",
+        "Preserves medium/high draw, tri, VRAM, and PointLight caps (p2p-05 overview <= 190/195 draws)",
+        "All 5 Loop v6.0 Critics >= 8.0"
+      ],
+      "scores": {
+        "visualRealism": 8.0,
+        "animationVfxFeel": 8.0,
+        "gameplayP2pPerf": 8.2,
+        "livingWorldCompleteness": 8.0,
+        "architectureReuse": 8.17
+      },
+      "retrospectiveApplied": true
+    },
+    {
+      "id": "F08b-art-deco-residential-apartments",
+      "title": "4-Story Streamline Moderne Coastal Apartments (Balconies & Water Tower)",
+      "parentId": "F08-modular-architectural-variety",
+      "kind": "atomic-slice",
+      "archetype": "architecture-interior",
+      "priority": 2,
+      "status": "ready",
+      "dependsOn": ["F08a-coastal-commercial-storefront"],
+      "specPath": null,
+      "acceptanceCriteria": [
+        "Replace 3 cloned deco_hotel slots (z=-54.5, hero enterable z=-4.0, z=47.5) with 4-story Streamline Moderne apartment GLB + _lod1.glb",
+        "Cantilevered brass balconies, rooftop water tower, buzzer intercom lobby, lootable mailboxes, per-unit night lighting, and shootable balcony sconces",
+        "All 5 Loop v6.0 Critics >= 8.0"
+      ],
+      "scores": null,
+      "retrospectiveApplied": false
+    },
+    {
+      "id": "F08c-hero-hotel-interior-and-skyline-polish",
+      "title": "Grand Art Deco Hotel Lobby Interior & Architectural-Variety AST Gate",
+      "parentId": "F08-modular-architectural-variety",
+      "kind": "atomic-slice",
+      "archetype": "architecture-interior",
+      "priority": 3,
+      "status": "ready",
+      "dependsOn": ["F08b-art-deco-residential-apartments"],
+      "specPath": null,
+      "acceptanceCriteria": [
+        "Upgrade the 4 remaining deco_hotel slots (z=-69.0, -25.5, 32.5, 77.0) with enterable Grand Art Deco Hotel Lobby at z=32.5 (double brass doors, reception safe/keycard, chandelier lobby, destructible marquee)",
+        "Add Stage 7 automated architectural-variety gate enforcing >= 3 distinct building GLB archetypes",
         "All 5 Loop v6.0 Critics >= 8.0"
       ],
       "scores": null,

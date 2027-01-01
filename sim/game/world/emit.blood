@@ -58,7 +58,8 @@ pub fn rebuild_instances(mut w: World) {
     )
     sim.slices.skyline.emit_skyline(
         w.skyline, mut w.instances, MAX_INSTANCES,
-        MESH_DECO_HOTEL, MESH_DECO_TOWER, MESH_DECO_PLANTER, MESH_NEON_BILLBOARD, MESH_HOTEL_ATM, night,
+        MESH_DECO_HOTEL, MESH_DECO_TOWER, MESH_DECO_PLANTER, MESH_NEON_BILLBOARD, MESH_HOTEL_ATM,
+        MESH_COASTAL_SHOP, MESH_COASTAL_SHOP_DOOR, night,
     )
     sim.slices.fuel.emit_fuel_station(
         w.fuel, mut w.instances, MAX_INSTANCES,

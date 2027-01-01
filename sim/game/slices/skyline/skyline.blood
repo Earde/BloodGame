@@ -6,8 +6,9 @@ pub const HOTEL_COUNT: u64 = 10u64
 pub const TOWER_COUNT: u64 = 6u64
 pub const PLANTER_COUNT: u64 = 20u64
 pub const BILLBOARD_COUNT: u64 = 2u64
-/// 2*3 billboard Destructible + 3 ATM Interactable (state, timer, uses) + 1 hack count + 3 sfx + 3 spare = 16 floats.
-pub const SKYLINE_SNAPSHOT_FLOATS: u64 = 16u64
+/// 2*3 billboard Destructible + 3 ATM Interactable (state, timer, uses) + 1 hack count + 3 sfx
+/// + 14 shop floats (door_open, door_angle, reg 3, rob_cnt, jukebox, marquee 3, 4 sfx) + 1 spare = 28 floats.
+pub const SKYLINE_SNAPSHOT_FLOATS: u64 = 28u64
 
 pub const PROMPT_ATM: u32 = 11u32
 
@@ -47,6 +48,9 @@ pub struct SkylineState {
     pub sfx_billboard_shatter_seq: u32 = 0u32
     pub sfx_atm_hack_seq: u32 = 0u32
     pub sfx_skyline_repair_seq: u32 = 0u32
+    pub shop: ShopState = ShopState.new()
+    pub vista_marquee_0: sim.core.Destructible = sim.core.Destructible { state: 0u32, hp: 25.0f32, timer: 0.0f32 }
+    pub vista_marquee_1: sim.core.Destructible = sim.core.Destructible { state: 0u32, hp: 25.0f32, timer: 0.0f32 }
 }
 
 pub fn hotel_pos(idx: u64) -> (f32, f32) {
@@ -59,7 +63,8 @@ pub fn hotel_pos(idx: u64) -> (f32, f32) {
 }
 
 pub fn tower_pos(idx: u64) -> (f32, f32) {
-    let zs: [f32; 6] = [-62.0f32, -38.0f32, -14.0f32, 12.0f32, 36.0f32, 60.0f32]
+    // Stagger tower 3 clear of hero coastal shop parapet (z=10.5) so stepped crest reads against sunset sky.
+    let zs: [f32; 6] = [-62.0f32, -38.0f32, -14.0f32, 26.5f32, 45.0f32, 64.0f32]
     let i = if idx < TOWER_COUNT { idx } else { 0u64 }
     (TOWER_X, zs[i])
 }
@@ -92,6 +97,9 @@ pub fn SkylineState.new() -> SkylineState {
         sfx_billboard_shatter_seq: 0u32,
         sfx_atm_hack_seq: 0u32,
         sfx_skyline_repair_seq: 0u32,
+        shop: ShopState.new(),
+        vista_marquee_0: sim.core.Destructible.new(SHOP_MARQUEE_CFG),
+        vista_marquee_1: sim.core.Destructible.new(SHOP_MARQUEE_CFG),
     }
 }
 
@@ -105,6 +113,9 @@ pub fn SkylineState.reset(mut s: SkylineState) {
     s.sfx_billboard_shatter_seq = 0u32
     s.sfx_atm_hack_seq = 0u32
     s.sfx_skyline_repair_seq = 0u32
+    s.shop.reset()
+    s.vista_marquee_0 = sim.core.Destructible.new(SHOP_MARQUEE_CFG)
+    s.vista_marquee_1 = sim.core.Destructible.new(SHOP_MARQUEE_CFG)
 }
 
 @budget(max_heap_allocs: 0)
@@ -127,16 +138,19 @@ pub fn step_skyline(mut s: SkylineState, dt: f32) {
         if ev.repaired { s.sfx_skyline_repair_seq += 1u32 }
     }
     let _ = s.atm_it.step(safe_dt)
+    if step_shop(mut s.shop, safe_dt) { s.sfx_skyline_repair_seq += 1u32 }
+    let v0 = s.vista_marquee_0; if v0.step(SHOP_MARQUEE_CFG, safe_dt).repaired { s.sfx_skyline_repair_seq += 1u32 }; s.vista_marquee_0 = v0
+    let v1 = s.vista_marquee_1; if v1.step(SHOP_MARQUEE_CFG, safe_dt).repaired { s.sfx_skyline_repair_seq += 1u32 }; s.vista_marquee_1 = v1
     recount_broken(mut s)
 }
 
-/// Ray-casts weapon shots or crowbar swings against intact billboard floodlight banks.
-/// Returns `(hit, hx, hy, hz)`.
+/// Ray-casts weapon shots or crowbar swings against billboard floodlights, all 3 shop marquees & hero patio props.
+/// Returns `(hit, broke, kind, hx, hy, hz)`.
 @budget(max_heap_allocs: 0)
 pub fn apply_skyline_weapon_hit(
     mut s: SkylineState,
     ox: f32, oz: f32, yaw: f32, range: f32, damage: f32,
-) -> (bool, f32, f32, f32) {
+) -> (bool, bool, u32, f32, f32, f32) {
     let ray = sim.core.Ray2 { ox: ox, oz: oz, dx: -std.f32.sin(yaw), dz: -std.f32.cos(yaw) }
     let best_t = range + 1.0f32
     let best_idx: u64 = 0u64
@@ -149,7 +163,11 @@ pub fn apply_skyline_weapon_hit(
             best_t = t; best_idx = i; found = true
         }
     }
-    if !found { return (false, 0.0f32, 0.0f32, 0.0f32) }
+    let (sh_hit, sh_brk, sh_k, sh_x, sh_y, sh_z) = apply_shop_weapon_hit(mut s.shop, mut s.vista_marquee_0, mut s.vista_marquee_1, ox, oz, yaw, range, damage)
+    if sh_hit && (!found || ((sh_x - ox) * (sh_x - ox) + (sh_z - oz) * (sh_z - oz)) < best_t * best_t) {
+        return (true, sh_brk, sh_k, sh_x, sh_y, sh_z)
+    }
+    if !found { return (false, false, 0u32, 0.0f32, 0.0f32, 0.0f32) }
     let d = s.billboard_lights[best_idx]
     let broke = d.damage(damage)
     s.billboard_lights[best_idx] = d
@@ -158,12 +176,12 @@ pub fn apply_skyline_weapon_hit(
         recount_broken(mut s)
     }
     let (hx, hz) = billboard_pos(best_idx)
-    (true, hx + 0.65f32, 4.1f32, hz)
+    (true, broke, SKY_HIT_BILLBOARD, hx + 0.65f32, 4.1f32, hz)
 }
 
-/// Resolves solid collisions against Hotel ATM, continuous terraced planters, and billboard pedestals.
+/// Resolves solid collisions against Hotel ATM, split terraced planters (gap at idx 11), billboards & coastal shops.
 @budget(max_heap_allocs: 0)
-pub fn resolve_skyline_collisions(x: f32, z: f32, radius: f32) -> (f32, f32, bool) {
+pub fn resolve_skyline_collisions(s: SkylineState, x: f32, z: f32, radius: f32, is_vehicle: bool) -> (f32, f32, bool) {
     let px = x
     let pz = z
     let bumped = false
@@ -172,9 +190,13 @@ pub fn resolve_skyline_collisions(x: f32, z: f32, radius: f32) -> (f32, f32, boo
     if po_atm.hit { px += po_atm.nx * po_atm.depth; pz += po_atm.nz * po_atm.depth; bumped = true }
 
     let planter_hz_span = PLANTER_COUNT.to_f32() * PLANTER_HZ
-    let planter_box = sim.core.Aabb2 { min_x: PLANTER_X - PLANTER_HX, min_z: -planter_hz_span, max_x: PLANTER_X + PLANTER_HX, max_z: planter_hz_span }
-    let po_pl = sim.core.push_out_aabb(sim.core.Circle2 { x: px, z: pz, r: radius }, planter_box)
-    if po_pl.hit { px += po_pl.nx * po_pl.depth; pz += po_pl.nz * po_pl.depth; bumped = true }
+    let gap_z = -76.0f32 + PLANTER_GAP_IDX.to_f32() * 8.0f32
+    let p_north = sim.core.Aabb2 { min_x: PLANTER_X - PLANTER_HX, min_z: -planter_hz_span, max_x: PLANTER_X + PLANTER_HX, max_z: gap_z - PLANTER_HZ }
+    let po_pn = sim.core.push_out_aabb(sim.core.Circle2 { x: px, z: pz, r: radius }, p_north)
+    if po_pn.hit { px += po_pn.nx * po_pn.depth; pz += po_pn.nz * po_pn.depth; bumped = true }
+    let p_south = sim.core.Aabb2 { min_x: PLANTER_X - PLANTER_HX, min_z: gap_z + PLANTER_HZ, max_x: PLANTER_X + PLANTER_HX, max_z: planter_hz_span }
+    let po_ps = sim.core.push_out_aabb(sim.core.Circle2 { x: px, z: pz, r: radius }, p_south)
+    if po_ps.hit { px += po_ps.nx * po_ps.depth; pz += po_ps.nz * po_ps.depth; bumped = true }
 
     for i in 0u64..BILLBOARD_COUNT {
         let (bx, bz) = billboard_pos(i)
@@ -182,20 +204,24 @@ pub fn resolve_skyline_collisions(x: f32, z: f32, radius: f32) -> (f32, f32, boo
         let po_bb = sim.core.push_out_aabb(sim.core.Circle2 { x: px, z: pz, r: radius }, bb_box)
         if po_bb.hit { px += po_bb.nx * po_bb.depth; pz += po_bb.nz * po_bb.depth; bumped = true }
     }
-    (px, pz, bumped)
+    let (sx, sz, sb) = resolve_shop_collisions(s.shop, px, pz, radius, is_vehicle)
+    (sx, sz, bumped || sb)
 }
 
 @budget(max_heap_allocs: 0)
 pub fn nearest_skyline_prompt(s: SkylineState, x: f32, z: f32) -> (u32, f32) {
-    if is_atm_cooling_down(s) { return (0u32, 1.0e9f32) }
-    let dx = x - ATM_X
-    let dz = z - ATM_Z
-    let d_sq = dx * dx + dz * dz
-    if d_sq <= ATM_INTERACT_RADIUS * ATM_INTERACT_RADIUS {
-        (PROMPT_ATM, d_sq)
-    } else {
-        (0u32, 1.0e9f32)
+    let best_p = 0u32
+    let best_d = 1.0e9f32
+    if !is_atm_cooling_down(s) {
+        let dx = x - ATM_X
+        let dz = z - ATM_Z
+        let d_sq = dx * dx + dz * dz
+        if d_sq <= ATM_INTERACT_RADIUS * ATM_INTERACT_RADIUS {
+            best_p = PROMPT_ATM; best_d = d_sq
+        }
     }
+    let (sp, sd) = nearest_shop_prompt(s.shop, x, z)
+    if sp != 0u32 && sd < best_d { (sp, sd) } else { (best_p, best_d) }
 }
 
 @budget(max_heap_allocs: 0)
@@ -209,17 +235,20 @@ pub fn try_hack_atm(mut s: SkylineState) -> bool {
 @budget(max_heap_allocs: 0)
 pub fn emit_skyline(
     s: SkylineState, mut out: Vec<f32>, max_inst: u64,
-    m_hotel: f32, m_tower: f32, m_planter: f32, m_billboard: f32, m_atm: f32, night: f32,
+    m_hotel: f32, m_tower: f32, m_planter: f32, m_billboard: f32, m_atm: f32,
+    m_shop: f32, m_shop_door: f32, night: f32,
 ) {
     let night_em = if night > NIGHT_ON_THRESHOLD { sim.core.FLAG_EMISSIVE } else { sim.core.FLAG_NONE }
     let hotel_sy: [f32; 10] = [0.86f32, 1.06f32, 0.94f32, 1.14f32, 0.90f32, 1.16f32, 0.98f32, 1.12f32, 0.88f32, 1.08f32]
     let tower_sy: [f32; 6] = [0.88f32, 1.18f32, 0.94f32, 1.22f32, 0.84f32, 1.10f32]
     for i in 0u64..HOTEL_COUNT {
+        if is_shop_slot(i) { continue }
         let (hx, hz) = hotel_pos(i)
         let id = sim.core.EntityIdentity { archetype_id: 6u32, variant_id: i.to_u32(), seed: 600u32 + i.to_u32() * 13u32, flags: 0u32 }
         let (tr, tg, tb) = sim.core.variant_tint(id, 0.03f32)
         let _ = sim.core.push_instance(mut out, max_inst, m_hotel, hx, 0.0f32, hz, 0.0f32, 0.0f32, 0.0f32, 1.0f32, hotel_sy[i], 1.0f32, tr, tg, tb, night_em)
     }
+    emit_shops(s.shop, s.vista_marquee_0, s.vista_marquee_1, mut out, max_inst, m_shop, m_shop_door, night)
     for i in 0u64..TOWER_COUNT {
         let (tx, tz) = tower_pos(i)
         let id = sim.core.EntityIdentity { archetype_id: 7u32, variant_id: i.to_u32(), seed: 700u32 + i.to_u32() * 17u32, flags: 0u32 }
@@ -227,6 +256,7 @@ pub fn emit_skyline(
         let _ = sim.core.push_instance(mut out, max_inst, m_tower, tx, 0.0f32, tz, 0.0f32, 0.0f32, 0.0f32, 1.0f32, tower_sy[i], 1.0f32, tr, tg, tb, night_em)
     }
     for i in 0u64..PLANTER_COUNT {
+        if i == PLANTER_GAP_IDX { continue }
         let (px, pz) = planter_pos(i)
         let id = sim.core.EntityIdentity { archetype_id: 8u32, variant_id: i.to_u32(), seed: 800u32 + i.to_u32() * 7u32, flags: 0u32 }
         let (tr, tg, tb) = sim.core.variant_tint(id, 0.03f32)

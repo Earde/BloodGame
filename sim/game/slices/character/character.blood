@@ -153,7 +153,7 @@ priv fn step_toggles(mut c: Character, input_bits: u32, dt: f32) -> (bool, bool)
     (c.crouch_blend > 0.5f32, emote_started)
 }
 
-priv fn step_locomotion(mut c: Character, input_bits: u32, dt: f32) -> (bool, bool, bool) {
+priv fn step_locomotion(mut c: Character, input_bits: u32, dt: f32, min_x: f32) -> (bool, bool, bool) {
     let fwd = (input_bits & sim.core.INPUT_THROTTLE) != 0u32
     let back = (input_bits & sim.core.INPUT_BRAKE) != 0u32
     let left = (input_bits & sim.core.INPUT_LEFT) != 0u32
@@ -190,8 +190,9 @@ priv fn step_locomotion(mut c: Character, input_bits: u32, dt: f32) -> (bool, bo
 
     let fwd_x = -std.f32.sin(c.yaw)
     let fwd_z = -std.f32.cos(c.yaw)
-    c.x = sim.core.clamp_f32(c.x + fwd_x * c.speed * dt, -CHAR_HALF_X, CHAR_HALF_X)
-    c.z = sim.core.clamp_f32(c.z + fwd_z * c.speed * dt, -CHAR_HALF_Z, CHAR_HALF_Z)
+    let next_z = sim.core.clamp_f32(c.z + fwd_z * c.speed * dt, -CHAR_HALF_Z, CHAR_HALF_Z)
+    c.x = sim.core.clamp_f32(c.x + fwd_x * c.speed * dt, min_x, CHAR_HALF_X)
+    c.z = next_z
     (sprinting, crouching, emote_started)
 }
 
@@ -217,7 +218,7 @@ priv fn resolve_anim_state(c: Character, sprinting: bool, crouching: bool, abs_s
     }
 }
 
-pub fn step_character_on_foot(mut c: Character, input_bits: u32, dt: f32) -> CharStepResult {
+pub fn step_character_on_foot_bounded(mut c: Character, input_bits: u32, dt: f32, min_x: f32) -> CharStepResult {
     let interact_btn = (input_bits & sim.core.INPUT_INTERACT) != 0u32
     let interact_pressed = interact_btn && !c.prev_interact && c.interact_cooldown <= 0.0f32
     c.prev_interact = interact_btn
@@ -226,7 +227,7 @@ pub fn step_character_on_foot(mut c: Character, input_bits: u32, dt: f32) -> Cha
         c.interact_cooldown = sim.core.clamp_f32(c.interact_cooldown - dt, 0.0f32, 2.0f32)
     }
 
-    let (sprinting, crouching, emote_started) = step_locomotion(mut c, input_bits, dt)
+    let (sprinting, crouching, emote_started) = step_locomotion(mut c, input_bits, dt, min_x)
 
     let jump_btn = (input_bits & sim.core.INPUT_JUMP) != 0u32
     let jumped = false

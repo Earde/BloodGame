@@ -6,8 +6,10 @@ struct/zlib, writing to a temp file, loading via ``bpy.data.images.load``, and p
 
 from __future__ import annotations
 
+import json
 import math
 import os
+import re
 import struct
 import tempfile
 import zlib
@@ -208,3 +210,60 @@ def load_image_np(
         return rgba[:, :, : max(1, min(4, channels))].copy()
     finally:
         bpy.data.images.remove(img)
+
+
+SDF_GLYPHS: dict[str, list[tuple[float, float, float, float]]] = {
+    "A": [(0.12, 1.0, 0.50, 0.0), (0.88, 1.0, 0.50, 0.0), (0.26, 0.66, 0.74, 0.66)],
+    "E": [(0.18, 0.0, 0.18, 1.0), (0.18, 0.0, 0.86, 0.0), (0.18, 0.48, 0.74, 0.48), (0.18, 1.0, 0.86, 1.0)],
+    "F": [(0.18, 0.0, 0.18, 1.0), (0.18, 0.0, 0.86, 0.0), (0.18, 0.48, 0.72, 0.48)],
+    "L": [(0.18, 0.0, 0.18, 1.0), (0.18, 1.0, 0.86, 1.0)],
+    "M": [(0.12, 1.0, 0.12, 0.0), (0.12, 0.0, 0.50, 0.56), (0.88, 0.0, 0.50, 0.56), (0.88, 0.0, 0.88, 1.0)],
+    "O": [(0.30, 0.0, 0.70, 0.0), (0.70, 0.0, 0.86, 0.20), (0.86, 0.20, 0.86, 0.80), (0.86, 0.80, 0.70, 1.0),
+          (0.70, 1.0, 0.30, 1.0), (0.30, 1.0, 0.14, 0.80), (0.14, 0.80, 0.14, 0.20), (0.14, 0.20, 0.30, 0.0)],
+    "P": [(0.18, 0.0, 0.18, 1.0), (0.18, 0.0, 0.68, 0.0), (0.68, 0.0, 0.86, 0.16),
+          (0.86, 0.16, 0.86, 0.38), (0.86, 0.38, 0.68, 0.52), (0.68, 0.52, 0.18, 0.52)],
+    "R": [(0.18, 0.0, 0.18, 1.0), (0.18, 0.0, 0.68, 0.0), (0.68, 0.0, 0.86, 0.16),
+          (0.86, 0.16, 0.86, 0.38), (0.86, 0.38, 0.68, 0.52), (0.68, 0.52, 0.18, 0.52), (0.50, 0.52, 0.86, 1.0)],
+    "S": [(0.84, 0.14, 0.66, 0.0), (0.66, 0.0, 0.32, 0.0), (0.32, 0.0, 0.16, 0.16), (0.16, 0.16, 0.16, 0.34),
+          (0.16, 0.34, 0.34, 0.48), (0.34, 0.48, 0.68, 0.52), (0.68, 0.52, 0.84, 0.68), (0.84, 0.68, 0.84, 0.84),
+          (0.84, 0.84, 0.66, 1.0), (0.66, 1.0, 0.32, 1.0), (0.32, 1.0, 0.14, 0.84)],
+    "U": [(0.16, 0.0, 0.16, 0.82), (0.16, 0.82, 0.34, 1.0), (0.34, 1.0, 0.66, 1.0),
+          (0.66, 1.0, 0.84, 0.82), (0.84, 0.82, 0.84, 0.0)],
+    # Clean open calligraphic ampersand: crisp upper loop, clear diagonal sweep, open lower bowl & right tail.
+    "&": [(0.62, 0.30, 0.66, 0.16), (0.66, 0.16, 0.54, 0.02), (0.54, 0.02, 0.34, 0.02),
+          (0.34, 0.02, 0.24, 0.16), (0.24, 0.16, 0.28, 0.34), (0.28, 0.34, 0.86, 1.00),
+          (0.62, 0.30, 0.18, 0.66), (0.18, 0.66, 0.18, 0.86), (0.18, 0.86, 0.34, 1.00),
+          (0.34, 1.00, 0.58, 0.98), (0.58, 0.98, 0.86, 0.60)],
+}
+
+
+def text_dist(h: int, w: int, text: str, x0: float, y0: float, cw: float, ch: float, pitch: float):
+    """Compute pixelwise Euclidean distance field to vector SDF stroke glyphs."""
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    dist = np.full((h, w), 1e9, np.float32)
+    for i, ch_code in enumerate(text):
+        cx = x0 + i * pitch
+        for ax, ay, bx, by in SDF_GLYPHS.get(ch_code, ()):
+            px0, py0 = cx + ax * cw, y0 + ay * ch
+            dx, dy = (bx - ax) * cw, (by - ay) * ch
+            t = np.clip(((xx - px0) * dx + (yy - py0) * dy) / max(1e-6, dx * dx + dy * dy), 0.0, 1.0)
+            dist = np.minimum(dist, np.hypot(xx - (px0 + t * dx), yy - (py0 + t * dy)))
+    return dist
+
+
+def strip_glb_lod1_suffixes(glb_path: str) -> None:
+    """Remove Blender duplicate '.001' suffixes from LOD1 mesh and node names inside the GLB JSON."""
+    with open(glb_path, "rb") as fp:
+        raw = fp.read()
+    jlen, jtype = struct.unpack_from("<II", raw, 12)
+    doc = json.loads(raw[20 : 20 + jlen].decode("utf-8").rstrip(" \x00"))
+    for key in ("meshes", "nodes"):
+        for item in doc.get(key, ()):
+            if "name" in item:
+                item["name"] = re.sub(r"\.\d{3}$", "", item["name"])
+    jbytes = json.dumps(doc, separators=(",", ":")).encode("utf-8")
+    jbytes += b" " * ((4 - len(jbytes) % 4) % 4)
+    rest = raw[20 + jlen :]
+    header = struct.pack("<III", 0x46546C67, 2, 20 + len(jbytes) + len(rest))
+    with open(glb_path, "wb") as fp:
+        fp.write(header + struct.pack("<II", len(jbytes), jtype) + jbytes + rest)

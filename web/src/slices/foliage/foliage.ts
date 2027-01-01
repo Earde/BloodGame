@@ -402,7 +402,7 @@ export async function createFoliageSlice(ctx: SliceContext, texLoader: THREE.Tex
       shrub.impDirtyHi = shrub.impDirtyLo = fern.impDirtyHi = fern.impDirtyLo = hedge.impDirtyHi = hedge.impDirtyLo = false
       shSlot = 0; fnSlot = 0; hgSlot = 0; rkSlot = 0
       lfCnt = 0; dsCnt = 0; chCnt = 0; spCnt = 0; bedCnt = 0; rimCnt = 0; decCnt = 0
-      for (let i = 0; i < STATIC_BOULDERS.length; i++) { const sb = STATIC_BOULDERS[i]; addBoulderDecal(sb[0], sb[1] + 0.16, sb[2], sb[3] * 1.45, 0) }
+      if (bgRock.length > 0 && bgRock[0].visible) for (let i = 0; i < STATIC_BOULDERS.length; i++) { const sb = STATIC_BOULDERS[i]; addBoulderDecal(sb[0], sb[1] + 0.16, sb[2], sb[3] * 1.45, 0) }
       camera.updateMatrixWorld()
       tmpProjScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
       tmpFrustum.setFromProjectionMatrix(tmpProjScreen)
@@ -443,7 +443,7 @@ export async function createFoliageSlice(ctx: SliceContext, texLoader: THREE.Tex
     applyQuality(tier: QualityTier) {
       lodEnterSq = tier === 'medium' ? 13.0 * 13.0 : 14.5 * 14.5
       lodExitSq = tier === 'medium' ? 11.2 * 11.2 : 12.5 * 12.5
-      const sc = tier === 'medium' ? [6, 6, 1, 3] : [BG_SHRUB_CAP, BG_FERN_CAP, BG_HEDGE_CAP, BG_BOULDER_CAP]
+      const sc = tier === 'medium' ? [0, 0, 0, 0] : [BG_SHRUB_CAP, BG_FERN_CAP, BG_HEDGE_CAP, BG_BOULDER_CAP]
       for (const p of bgShrub) { p.count = sc[0]; p.visible = sc[0] > 0 }
       for (const p of bgFern) { p.count = sc[1]; p.visible = sc[1] > 0 }
       for (const p of bgHedge) { p.count = sc[2]; p.visible = sc[2] > 0 }

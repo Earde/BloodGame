@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { deflateSync } from 'node:zlib'
 import { Document, NodeIO } from '@gltf-transform/core'
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions'
-import { auditGlbBuffer } from './verify-assets.mjs'
+import { auditGlbBuffer, auditLod1Buffer } from './verify-assets.mjs'
 
 const CRC_TABLE = new Uint32Array(256)
 for (let i = 0; i < 256; i++) {
@@ -267,6 +267,75 @@ let passed = 0
   await assert.rejects(
     () => auditGlbBuffer(zeroDurGlb, { ...baseSpec, requiredAnimations: ['Idle'] }),
     /zero\/non-positive duration/,
+  )
+  passed++
+}
+
+// (i) lod1-clean-pass: valid reduced LOD1 passes with lod1MaxBytes and requireCleanLod1MeshNames
+{
+  const lod1Doc = new Document()
+  const buf = lod1Doc.createBuffer()
+  const scene = lod1Doc.createScene('scene')
+  const mesh = lod1Doc.createMesh('shop_walls')
+  const mat = lod1Doc.createMaterial('shop_walls_mat').setBaseColorFactor([0.5, 0.5, 0.5, 1])
+  const prim = lod1Doc.createPrimitive()
+    .setAttribute('POSITION', lod1Doc.createAccessor('pos').setBuffer(buf).setType('VEC3').setArray(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0])))
+    .setAttribute('NORMAL', lod1Doc.createAccessor('nrm').setBuffer(buf).setType('VEC3').setArray(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1])))
+    .setIndices(lod1Doc.createAccessor('idx').setBuffer(buf).setType('SCALAR').setArray(new Uint16Array([0, 1, 2])))
+    .setMaterial(mat)
+  mesh.addPrimitive(prim)
+  scene.addChild(lod1Doc.createNode('node_0').setMesh(mesh))
+  const lod1Glb = await io.writeBinary(lod1Doc)
+  const res = await auditLod1Buffer(lod1Glb, { triangles: 4 }, {
+    file: 'coastal_shop.glb',
+    lod1MaxBytes: lod1Glb.byteLength + 1024,
+    requireCleanLod1MeshNames: true,
+  })
+  assert.equal(res.triangles, 1)
+  assert.deepEqual(res.meshes, ['shop_walls'])
+  assert.deepEqual(res.materials, ['shop_walls_mat'])
+  passed++
+}
+
+// (j) lod1-exceeds-max-bytes-fail
+{
+  const lod1Glb = await buildGlb()
+  await assert.rejects(
+    () => auditLod1Buffer(lod1Glb, { triangles: 4 }, { file: 'coastal_shop.glb', lod1MaxBytes: lod1Glb.byteLength - 1 }),
+    /lod1MaxBytes/,
+  )
+  passed++
+}
+
+// (k) lod1-suffix-leak-fail: .001 material suffix always fails, .001 mesh suffix fails when opted in
+{
+  const makeSuffixedGlb = async (meshName, matName) => {
+    const doc = new Document()
+    const buf = doc.createBuffer()
+    const scene = doc.createScene('scene')
+    const mesh = doc.createMesh(meshName)
+    const mat = doc.createMaterial(matName).setBaseColorFactor([0.5, 0.5, 0.5, 1])
+    mesh.addPrimitive(
+      doc.createPrimitive()
+        .setAttribute('POSITION', doc.createAccessor('pos').setBuffer(buf).setType('VEC3').setArray(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0])))
+        .setAttribute('NORMAL', doc.createAccessor('nrm').setBuffer(buf).setType('VEC3').setArray(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1])))
+        .setIndices(doc.createAccessor('idx').setBuffer(buf).setType('SCALAR').setArray(new Uint16Array([0, 1, 2])))
+        .setMaterial(mat),
+    )
+    scene.addChild(doc.createNode('node_0').setMesh(mesh))
+    return io.writeBinary(doc)
+  }
+  const badMatGlb = await makeSuffixedGlb('clean_mesh', 'wall_mat.001')
+  await assert.rejects(
+    () => auditLod1Buffer(badMatGlb, { triangles: 4 }, { file: 'coastal_shop.glb' }),
+    /LOD1 material 'wall_mat\.001' leaks Blender numeric suffix/,
+  )
+  const badMeshGlb = await makeSuffixedGlb('wall_mesh.001', 'clean_mat')
+  const allowedRes = await auditLod1Buffer(badMeshGlb, { triangles: 4 }, { file: 'legacy.glb' })
+  assert.equal(allowedRes.triangles, 1)
+  await assert.rejects(
+    () => auditLod1Buffer(badMeshGlb, { triangles: 4 }, { file: 'coastal_shop.glb', requireCleanLod1MeshNames: true }),
+    /LOD1 mesh 'wall_mesh\.001' leaks Blender numeric suffix/,
   )
   passed++
 }

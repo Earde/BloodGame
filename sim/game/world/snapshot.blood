@@ -84,6 +84,7 @@ pub fn write_telemetry(w: World, mut out: [f32]) -> u32 {
     out[91] = w.foliage.sfx_rock_chip_seq.to_f32()
     out[92] = w.foliage.last_event_x
     out[93] = w.foliage.last_event_z
+    sim.slices.skyline.write_shop_telemetry(w.skyline.shop, mut out, 94u64)
     TELEMETRY_FLOATS.to_u32()
 }
 
@@ -263,6 +264,9 @@ priv fn spawn_client_skyline_sparks(mut w: World, prev_bb_mask: u32, prev_shatte
         let (bx, bz) = sim.slices.skyline.billboard_pos(0u64)
         spawn_billboard_shatter_burst(mut w, bx + 0.65f32, bz)
     }
+    if (prev_bb_mask & 4u32) != 0u32 && w.skyline.shop.marquee.state != sim.core.DESTRUCT_INTACT {
+        spawn_shop_marquee_shatter_burst(mut w, sim.slices.skyline.SHOP_MARQUEE_Z)
+    }
 }
 
 priv fn capture_skyline_intact_mask(s: sim.slices.skyline.SkylineState) -> u32 {
@@ -270,6 +274,7 @@ priv fn capture_skyline_intact_mask(s: sim.slices.skyline.SkylineState) -> u32 {
     for i in 0u64..sim.slices.skyline.BILLBOARD_COUNT {
         if s.billboard_lights[i].state == sim.core.DESTRUCT_INTACT { m |= (1u32 << i.to_u32()) }
     }
+    if s.shop.marquee.state == sim.core.DESTRUCT_INTACT { m |= 4u32 }
     m
 }
 

@@ -3,8 +3,8 @@ namespace sim.slices.skyline
 test "billboard floodlight shoot breaks emissive then auto-repairs after 20s" {
     let s = SkylineState.new()
     let (bx, bz) = billboard_pos(0u64)
-    let (hit, hx, hy, hz) = apply_skyline_weapon_hit(mut s, bx + 4.0f32, bz, 1.5707963f32, 12.0f32, 25.0f32)
-    assert hit
+    let (hit, broke, kind, hx, hy, hz) = apply_skyline_weapon_hit(mut s, bx + 4.0f32, bz, 1.5707963f32, 12.0f32, 25.0f32)
+    assert hit && broke && kind == SKY_HIT_BILLBOARD
     assert hy > 3.5f32
     assert sim.core.abs_f32(hx - (bx + 0.65f32)) < 0.01f32
     assert sim.core.abs_f32(hz - bz) < 0.01f32
@@ -13,7 +13,7 @@ test "billboard floodlight shoot breaks emissive then auto-repairs after 20s" {
 
     // At night, broken billboard drops FLAG_EMISSIVE while intact billboard stays lit.
     let out: Vec<f32> = Vec.with_capacity<f32>(64u64 * sim.core.INSTANCE_STRIDE)
-    emit_skyline(s, mut out, 64u64, 52.0f32, 54.0f32, 56.0f32, 58.0f32, 60.0f32, 0.9f32)
+    emit_skyline(s, mut out, 64u64, 52.0f32, 54.0f32, 56.0f32, 58.0f32, 60.0f32, 82.0f32, 84.0f32, 0.9f32)
     let em_billboards: u32 = 0u32
     let n = out.len() / sim.core.INSTANCE_STRIDE
     for i in 0u64..n {
@@ -35,12 +35,13 @@ test "billboard floodlight shoot breaks emissive then auto-repairs after 20s" {
 test "day clock emits zero FLAG_EMISSIVE across all skyline assets" {
     let s = SkylineState.new()
     let out: Vec<f32> = Vec.with_capacity<f32>(64u64 * sim.core.INSTANCE_STRIDE)
-    emit_skyline(s, mut out, 64u64, 52.0f32, 54.0f32, 56.0f32, 58.0f32, 60.0f32, 0.0f32)
+    emit_skyline(s, mut out, 64u64, 52.0f32, 54.0f32, 56.0f32, 58.0f32, 60.0f32, 82.0f32, 84.0f32, 0.0f32)
     let n = out.len() / sim.core.INSTANCE_STRIDE
-    assert n == HOTEL_COUNT + TOWER_COUNT + PLANTER_COUNT + BILLBOARD_COUNT + 1u64
+    assert n == (HOTEL_COUNT - 3u64) + 3u64 + 6u64 + TOWER_COUNT + (PLANTER_COUNT - 1u64) + BILLBOARD_COUNT + 1u64
     for i in 0u64..n {
         let base = i * sim.core.INSTANCE_STRIDE
-        assert out[base + 13u64] == sim.core.FLAG_NONE
+        let fl = out[base + 13u64].to_u32()
+        assert (fl & sim.core.FLAG_EMISSIVE.to_u32()) == 0u32
     }
 }
 
@@ -69,21 +70,118 @@ test "hotel atm prompt hack cooldown and restock work deterministically" {
 }
 
 test "skyline collisions block atm planters and billboard pedestals" {
-    let (ax, _, hit_a) = resolve_skyline_collisions(ATM_X + 0.6f32, ATM_Z, 0.34f32)
+    let s = SkylineState.new()
+    let (ax, _, hit_a) = resolve_skyline_collisions(s, ATM_X + 0.6f32, ATM_Z, 0.34f32, false)
     assert hit_a
     assert ax > ATM_X + 0.6f32
 
-    let (px, _, hit_p) = resolve_skyline_collisions(PLANTER_X + 0.7f32, 0.0f32, 0.34f32)
+    let (px, _, hit_p) = resolve_skyline_collisions(s, PLANTER_X + 0.7f32, 0.0f32, 0.34f32, false)
     assert hit_p
     assert px > PLANTER_X + 0.7f32
 
+    // Planter gap at idx 11 (z=12.0, z in [8..16]) opens a clean pedestrian plaza corridor!
+    let (_, _, hit_gap) = resolve_skyline_collisions(s, PLANTER_X, 12.0f32, 0.34f32, false)
+    assert !hit_gap
+
     let (bx, bz) = billboard_pos(1u64)
-    let (obx, _, hit_b) = resolve_skyline_collisions(bx + 0.7f32, bz, 0.34f32)
+    let (obx, _, hit_b) = resolve_skyline_collisions(s, bx + 0.7f32, bz, 0.34f32, false)
     assert hit_b
     assert obx > bx + 0.7f32
 
-    let (_, _, hit_open) = resolve_skyline_collisions(0.0f32, 0.0f32, 0.34f32)
+    let (_, _, hit_open) = resolve_skyline_collisions(s, 0.0f32, 0.0f32, 0.34f32, false)
     assert !hit_open
+}
+
+test "coastal shop doors interior walk-in register jukebox marquee and repair work deterministically" {
+    let s = SkylineState.new()
+    // Outdoor plaza cafe bistro & agave pots block foot, while center doorway z=10.5 stays clear.
+    let (_, _, hit_bistro_n) = resolve_skyline_collisions(s, -29.35f32, 7.25f32, 0.34f32, false)
+    assert hit_bistro_n
+    let (_, _, hit_agave_s) = resolve_skyline_collisions(s, -29.85f32, 12.02f32, 0.34f32, false)
+    assert hit_agave_s
+    let (_, _, hit_entry_plaza) = resolve_skyline_collisions(s, -29.5f32, 10.5f32, 0.34f32, false)
+    assert !hit_entry_plaza
+
+    // Closed doorway blocks walk-in on foot; opening swings leaves clear for entry.
+    let (_, _, blocked_closed) = resolve_skyline_collisions(s, SHOP_DOOR_X, SHOP_DOOR_Z, 0.34f32, false)
+    assert blocked_closed
+    let (pd, _) = nearest_skyline_prompt(s, SHOP_DOOR_X + 1.0f32, SHOP_DOOR_Z)
+    assert pd == PROMPT_SHOP_DOOR
+    // Door prompt clears deep inside shop.
+    let (pd_in, _) = nearest_skyline_prompt(s, -32.2f32, SHOP_DOOR_Z)
+    assert pd_in == 0u32
+    toggle_shop_door(mut s.shop)
+    for _ in 0u64..12u64 { step_skyline(mut s, 0.06f32) }
+    assert s.shop.door_angle > 1.3f32
+    let (_, _, blocked_open) = resolve_skyline_collisions(s, SHOP_DOOR_X, SHOP_DOOR_Z, 0.34f32, false)
+    assert !blocked_open
+    assert shop_floor_height(-32.0f32, 10.5f32) > 0.03f32
+    // Vehicles remain blocked from entering shop interior even when door is open.
+    let (_, _, car_blocked) = resolve_skyline_collisions(s, SHOP_DOOR_X, SHOP_DOOR_Z, 1.15f32, true)
+    assert car_blocked
+
+    // Rob espresso register (+28s cooldown expiry & re-rob), toggle surf jukebox ON->OFF.
+    let (pr, _) = nearest_skyline_prompt(s, -34.5f32, SHOP_REGISTER_Z)
+    assert pr == PROMPT_SHOP_REGISTER
+    assert try_rob_shop_register(mut s.shop)
+    assert is_shop_register_cooling_down(s.shop)
+    assert !try_rob_shop_register(mut s.shop)
+    let (pj, _) = nearest_skyline_prompt(s, -34.1f32, SHOP_JUKEBOX_Z)
+    assert pj == PROMPT_SHOP_JUKEBOX
+    toggle_shop_jukebox(mut s.shop)
+    assert s.shop.jukebox_on
+    assert s.shop.sfx_jukebox_seq == 1u32
+    toggle_shop_jukebox(mut s.shop)
+    assert !s.shop.jukebox_on
+    assert s.shop.sfx_jukebox_seq == 2u32
+
+    // Back/side interior walls & shop_walk_min_x helper.
+    let (_, _, hit_back) = resolve_skyline_collisions(s, -38.05f32, SHOP_HERO_Z, 0.34f32, false)
+    assert hit_back
+    let (_, _, hit_side) = resolve_skyline_collisions(s, -34.0f32, 4.95f32, 0.34f32, false)
+    assert hit_side
+    assert shop_walk_min_x(SHOP_HERO_Z, -24.0f32) < -37.0f32
+    assert shop_walk_min_x(-10.0f32, -24.0f32) == -24.0f32
+
+    // Outdoor patio agave & bistro weapon hits return explicit hit kinds.
+    let (ah, _, ak, _, _, _) = apply_skyline_weapon_hit(mut s, -28.0f32, 8.98f32, 1.5707963f32, 6.0f32, 10.0f32)
+    assert ah && ak == SKY_HIT_PATIO_AGAVE
+    let (bh, _, bk, _, _, _) = apply_skyline_weapon_hit(mut s, -27.5f32, 7.25f32, 1.5707963f32, 6.0f32, 10.0f32)
+    assert bh && bk == SKY_HIT_PATIO_BISTRO
+
+    // Shoot exterior neon marquee: outer-edge slab hit (clear of patio table/agave, non-lethal -> broke==false), then lethal shatter -> 22s repair.
+    let (mh0, mb0, mk0, _, _, _) = apply_skyline_weapon_hit(mut s, SHOP_MARQUEE_X + 5.0f32, SHOP_MARQUEE_Z + 2.3f32, 1.5707963f32, 12.0f32, 10.0f32)
+    assert mh0 && !mb0 && mk0 == SKY_HIT_SHOP_MARQUEE
+    assert s.shop.sfx_marquee_shatter_seq == 0u32
+    let (mh, mb, mk, _, my, _) = apply_skyline_weapon_hit(mut s, SHOP_MARQUEE_X + 5.0f32, SHOP_MARQUEE_Z, 1.5707963f32, 12.0f32, 25.0f32)
+    assert mh && mb && mk == SKY_HIT_SHOP_MARQUEE
+    assert sim.core.abs_f32(my - SHOP_MARQUEE_Y) < 0.05f32
+    assert s.shop.sfx_marquee_shatter_seq == 1u32
+    assert s.shop.marquee.state == sim.core.DESTRUCT_FALLING
+    // Vista shop marquee (slot 2, z=-40.0) is also destructible & auto-repaired!
+    let (_, z0) = hotel_pos(2u64)
+    let (vh, vb, vk, _, _, _) = apply_skyline_weapon_hit(mut s, SHOP_MARQUEE_X + 5.0f32, z0, 1.5707963f32, 12.0f32, 25.0f32)
+    assert vh && vb && vk == SKY_HIT_SHOP_MARQUEE
+    let mout: Vec<f32> = Vec.with_capacity<f32>(64u64 * sim.core.INSTANCE_STRIDE)
+    emit_shops(s.shop, s.vista_marquee_0, s.vista_marquee_1, mut mout, 64u64, 82.0f32, 84.0f32, 0.9f32)
+    let saw_trans = false
+    let saw_reg_cd = false
+    for i in 0u64..(mout.len() / sim.core.INSTANCE_STRIDE) {
+        let base = i * sim.core.INSTANCE_STRIDE
+        if mout[base] == 82.0f32 {
+            let fbits = mout[base + 13u64].to_u32()
+            if (fbits & FLAG_SHOP_MARQUEE_TRANSITION.to_u32()) != 0u32 { saw_trans = true }
+            if (fbits & FLAG_SHOP_REGISTER_CD.to_u32()) != 0u32 { saw_reg_cd = true }
+        }
+    }
+    assert saw_trans && saw_reg_cd
+    for _ in 0u64..290u64 { step_skyline(mut s, 0.1f32) }
+    assert s.shop.marquee.state == sim.core.DESTRUCT_INTACT
+    assert s.vista_marquee_0.state == sim.core.DESTRUCT_INTACT
+    assert s.sfx_skyline_repair_seq >= 2u32
+    assert !is_shop_register_cooling_down(s.shop)
+    assert try_rob_shop_register(mut s.shop)
+    assert s.shop.register_rob_count == 2u32
 }
 
 test "skyline snapshot round-trip and NaN rejection" {
@@ -91,9 +189,13 @@ test "skyline snapshot round-trip and NaN rejection" {
     let (bx, bz) = billboard_pos(1u64)
     let _ = apply_skyline_weapon_hit(mut src, bx + 4.0f32, bz, 1.5707963f32, 12.0f32, 25.0f32)
     assert try_hack_atm(mut src)
+    toggle_shop_door(mut src.shop)
+    assert try_rob_shop_register(mut src.shop)
+    toggle_shop_jukebox(mut src.shop)
+    let _ = apply_shop_weapon_hit(mut src.shop, mut src.vista_marquee_0, mut src.vista_marquee_1, SHOP_MARQUEE_X + 4.0f32, SHOP_MARQUEE_Z, 1.5707963f32, 12.0f32, 25.0f32)
     src.sfx_skyline_repair_seq = 2u32
 
-    let buf: [f32; 16] = [0.0f32; 16]
+    let buf: [f32; 28] = [0.0f32; 28]
     let wc = sim.core.FloatCursor.new(0u64)
     assert write_skyline_snapshot(src, mut wc, mut buf)
     assert wc.pos == SKYLINE_SNAPSHOT_FLOATS
@@ -108,8 +210,13 @@ test "skyline snapshot round-trip and NaN rejection" {
     assert dst.atm_hack_count == 1u32
     assert dst.sfx_atm_hack_seq == 1u32
     assert dst.sfx_skyline_repair_seq == 2u32
+    assert dst.shop.door_open
+    assert dst.shop.jukebox_on
+    assert is_shop_register_cooling_down(dst.shop)
+    assert dst.shop.marquee.state != sim.core.DESTRUCT_INTACT
+    assert dst.shop.sfx_marquee_shatter_seq == 1u32
 
-    let bad: [f32; 16] = [0.0f32; 16]
+    let bad: [f32; 28] = [0.0f32; 28]
     bad[4] = 0.0f32 / 0.0f32
     assert !validate_skyline_snapshot(bad, 0u64)
     let rc2 = sim.core.FloatCursor.new(0u64)
@@ -120,7 +227,7 @@ test "skyline snapshot round-trip and NaN rejection" {
 priv fn run_hot_skyline_tick(mut s: SkylineState, mut out: Vec<f32>) {
     step_skyline(mut s, 0.016f32)
     out.clear()
-    emit_skyline(s, mut out, 64u64, 52.0f32, 54.0f32, 56.0f32, 58.0f32, 60.0f32, 0.8f32)
+    emit_skyline(s, mut out, 64u64, 52.0f32, 54.0f32, 56.0f32, 58.0f32, 60.0f32, 82.0f32, 84.0f32, 0.8f32)
 }
 
 test "skyline hot step and emit allocate zero heap" {

@@ -10,7 +10,7 @@ test "character locomotion sprint stamina crouch jump and land behave accurately
     let z0 = c.z
     let saw_step = false
     for _ in 0u64..40u64 {
-        let r = step_character_on_foot(mut c, sim.core.INPUT_THROTTLE, 0.016f32)
+        let r = step_character_on_foot_bounded(mut c, sim.core.INPUT_THROTTLE, 0.016f32, -CHAR_HALF_X)
         if r.footstep { saw_step = true }
     }
     assert c.z < z0 - 2.0f32
@@ -20,29 +20,29 @@ test "character locomotion sprint stamina crouch jump and land behave accurately
     // Sprint drains stamina and increases speed.
     let stam0 = c.stamina
     for _ in 0u64..35u64 {
-        let _ = step_character_on_foot(mut c, sim.core.INPUT_THROTTLE | sim.core.INPUT_ACTION_ALT, 0.016f32)
+        let _ = step_character_on_foot_bounded(mut c, sim.core.INPUT_THROTTLE | sim.core.INPUT_ACTION_ALT, 0.016f32, -CHAR_HALF_X)
     }
     assert c.stamina < stam0 - 0.08f32
     assert c.speed > JOG_SPEED + 1.0f32
     assert c.anim_state == ANIM_RUN
 
     // Crouch toggle slows speed and sets ANIM_CROUCH.
-    let _ = step_character_on_foot(mut c, sim.core.INPUT_CROUCH, 0.016f32)
+    let _ = step_character_on_foot_bounded(mut c, sim.core.INPUT_CROUCH, 0.016f32, -CHAR_HALF_X)
     assert c.crouch_blend > 0.5f32
     assert c.anim_state == ANIM_CROUCH
-    let _ = step_character_on_foot(mut c, 0u32, 0.016f32)
-    let _ = step_character_on_foot(mut c, sim.core.INPUT_CROUCH, 0.016f32)
+    let _ = step_character_on_foot_bounded(mut c, 0u32, 0.016f32, -CHAR_HALF_X)
+    let _ = step_character_on_foot_bounded(mut c, sim.core.INPUT_CROUCH, 0.016f32, -CHAR_HALF_X)
     assert c.crouch_blend < 0.5f32
 
     // Jump arc goes airborne and lands cleanly at y = 0.0.
-    let jres = step_character_on_foot(mut c, sim.core.INPUT_JUMP, 0.016f32)
+    let jres = step_character_on_foot_bounded(mut c, sim.core.INPUT_JUMP, 0.016f32, -CHAR_HALF_X)
     assert jres.jumped
     assert !c.grounded
     assert c.anim_state == ANIM_JUMP
     let max_y = 0.0f32
     let saw_land = false
     for _ in 0u64..60u64 {
-        let lr = step_character_on_foot(mut c, 0u32, 0.016f32)
+        let lr = step_character_on_foot_bounded(mut c, 0u32, 0.016f32, -CHAR_HALF_X)
         if c.y > max_y { max_y = c.y }
         if lr.landed { saw_land = true }
     }
@@ -52,7 +52,7 @@ test "character locomotion sprint stamina crouch jump and land behave accurately
     assert c.y == 0.0f32
 
     // Emote triggers and counts down cleanly.
-    let er = step_character_on_foot(mut c, sim.core.INPUT_FIRE, 0.016f32)
+    let er = step_character_on_foot_bounded(mut c, sim.core.INPUT_FIRE, 0.016f32, -CHAR_HALF_X)
     assert er.emote_started
     assert c.anim_state == ANIM_EMOTE
 }
@@ -140,13 +140,13 @@ test "wall-pinned exit_vehicle falls back to passenger side and odd players spaw
 test "stamina exhaustion halts sprint and emote cancels on movement" {
     let c = make_character(0u32, 0.0f32, 0.0f32, true)
     c.stamina = 0.02f32
-    let r = step_character_on_foot(mut c, sim.core.INPUT_THROTTLE | sim.core.INPUT_ACTION_ALT, 0.016f32)
+    let r = step_character_on_foot_bounded(mut c, sim.core.INPUT_THROTTLE | sim.core.INPUT_ACTION_ALT, 0.016f32, -CHAR_HALF_X)
     assert !r.sprinting
     assert c.stamina > 0.02f32
 
-    let er = step_character_on_foot(mut c, sim.core.INPUT_FIRE, 0.016f32)
+    let er = step_character_on_foot_bounded(mut c, sim.core.INPUT_FIRE, 0.016f32, -CHAR_HALF_X)
     assert er.emote_started
     assert c.anim_state == ANIM_EMOTE
-    let _ = step_character_on_foot(mut c, sim.core.INPUT_THROTTLE, 0.016f32)
+    let _ = step_character_on_foot_bounded(mut c, sim.core.INPUT_THROTTLE, 0.016f32, -CHAR_HALF_X)
     assert c.emote_timer == 0.0f32
 }

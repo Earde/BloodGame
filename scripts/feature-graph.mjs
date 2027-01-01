@@ -211,14 +211,16 @@ export function pickNextAction(graph) {
     }
   }
 
-  // 4. Expand highest-priority unexpanded node whose parent is expanded (or null).
-  const expandable = nodes
+  // 4. Expand highest-priority unexpanded node whose parent is expanded (or null),
+  //    preferring nodes whose dependsOn are all approved first.
+  const expandableAll = nodes
     .filter((n) => {
       if (n.status !== 'unexpanded') return false
       if (!n.parentId) return true
       return byId.get(n.parentId)?.status === 'expanded'
     })
-    .sort(byPriorityThenId)
+  const expandableReady = expandableAll.filter(depsApproved)
+  const expandable = (expandableReady.length > 0 ? expandableReady : expandableAll).sort(byPriorityThenId)
   if (expandable.length > 0) {
     return {
       action: 'EXPAND',

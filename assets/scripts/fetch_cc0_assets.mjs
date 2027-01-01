@@ -376,6 +376,15 @@ async function main() {
       await processPolyHavenTexture(item, cache, stats, attributions)
     } else if (item.source === 'url') {
       await processDirectUrlAsset('PBR Texture', item, cache, stats, attributions)
+    } else if (item.source === 'generated') {
+      attributions.push({
+        kind: 'Generated Texture',
+        id: item.id,
+        source: item.sourceUrl || 'procedural (see manifest purpose)',
+        license: item.license || 'CC0-1.0',
+        purpose: item.purpose || '',
+        path: resolveOutRel(item.outFile || item.outDir || ''),
+      })
     } else {
       throw new Error(`Unsupported texture source '${item.source}' for '${item.id}'`)
     }

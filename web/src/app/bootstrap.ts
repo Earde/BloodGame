@@ -83,7 +83,7 @@ export async function bootstrap(): Promise<void> {
       createInteractionsSlice(sliceCtx, gltfLoader),
       createBoulevardSlice(sliceCtx, texLoader, gltfLoader),
       createFuelSlice(sliceCtx, gltfLoader),
-      createSkylineSlice(sliceCtx, gltfLoader),
+      createSkylineSlice(sliceCtx, texLoader, gltfLoader),
       createTrafficSlice(sliceCtx, gltfLoader),
       createFoliageSlice(sliceCtx, texLoader, gltfLoader),
     ])
@@ -194,6 +194,7 @@ export async function bootstrap(): Promise<void> {
     for (let i = 0; i < slices.length; i++) slices[i].endFrame?.()
     camera.updateMatrixWorld()
     foliageAudio.setListener(camera.position.x, camera.position.z, camera.matrixWorld.elements[0], camera.matrixWorld.elements[2])
+    skylineAudio.setListener(camera.position.x, camera.position.z, camera.matrixWorld.elements[0], camera.matrixWorld.elements[2])
     for (const a of allAudios) a.updateFromTelemetry(tmpTel, mode === 'client')
     renderer.info.reset()
     pipeline.render()
@@ -248,10 +249,10 @@ export async function bootstrap(): Promise<void> {
     getInteractionAudioTelemetry: () => interactionAudio.getTelemetry().firedCounts,
     getBoulevardAudioTelemetry: () => boulevardAudio.getTelemetry().firedCounts,
     getFuelAudioTelemetry: () => fuelAudio.getTelemetry().firedCounts,
-    getSkylineAudioTelemetry: () => skylineAudio.getTelemetry().firedCounts,
+    getSkylineAudioTelemetry: () => { const st = skylineAudio.getTelemetry(); return { ...st.firedCounts, lastPan: st.lastPan, lastDistGain: st.lastDistGain, jukeLoopActive: st.jukeLoopActive, jukeLoopSteps: st.jukeLoopSteps } },
     getTrafficAudioTelemetry: () => trafficAudio.getTelemetry().firedCounts,
     getFoliageAudioTelemetry: () => { const ft = foliageAudio.getTelemetry(); return { ...ft.firedCounts, lastPan: ft.lastPan, lastDistGain: ft.lastDistGain } },
-    onStepTelemetry: (t) => { camera.updateMatrixWorld(); foliageAudio.setListener(camera.position.x, camera.position.z, camera.matrixWorld.elements[0], camera.matrixWorld.elements[2]); for (let i = 1; i < allAudios.length; i++) allAudios[i].updateFromTelemetry(t, mode === 'client') },
+    onStepTelemetry: (t) => { camera.updateMatrixWorld(); foliageAudio.setListener(camera.position.x, camera.position.z, camera.matrixWorld.elements[0], camera.matrixWorld.elements[2]); skylineAudio.setListener(camera.position.x, camera.position.z, camera.matrixWorld.elements[0], camera.matrixWorld.elements[2]); for (let i = 1; i < allAudios.length; i++) allAudios[i].updateFromTelemetry(t, mode === 'client') },
     getQuality: () => quality, applyQuality: applyQualityTier,
     setPaused: (next) => { paused = next; if (!next) { lastFrameTime = performance.now(); simAccumMs = 0 } },
     setForcedInput: (bits) => { forcedInputBits = bits }, setManualCamera: (manual) => { manualCamera = manual },

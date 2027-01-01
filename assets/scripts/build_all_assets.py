@@ -38,6 +38,8 @@ from slices.interactions.stash_house import build_stash_house
 from slices.interactions.weapon_crowbar import build_weapon_crowbar
 from slices.interactions.weapon_pistol import build_weapon_pistol
 from slices.interactions.weapon_rifle import build_weapon_rifle
+from slices.skyline.coastal_shop import build_coastal_shop
+from slices.skyline.coastal_shop_door import build_coastal_shop_door
 from slices.skyline.deco_hotel import build_deco_hotel
 from slices.skyline.deco_planter_wall import build_deco_planter_wall
 from slices.skyline.deco_tower import build_deco_tower
@@ -69,6 +71,8 @@ BUILDERS: dict[str, Callable[[str], None]] = {
     "fuel_pump.glb": build_fuel_pump,
     "fuel_door.glb": build_fuel_door,
     "deco_hotel.glb": build_deco_hotel,
+    "coastal_shop.glb": build_coastal_shop,
+    "coastal_shop_door.glb": build_coastal_shop_door,
     "deco_tower.glb": build_deco_tower,
     "deco_planter_wall.glb": build_deco_planter_wall,
     "neon_billboard.glb": build_neon_billboard,

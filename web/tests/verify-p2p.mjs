@@ -15,6 +15,7 @@ import {
 import { runPhase1C, runPhase1D, runPhase1E, runPhase1F } from './lib/p2p-phases.mjs'
 import { runPhase1G } from './lib/p2p-phase1g.mjs'
 import { runPhase1H } from './lib/p2p-phase1h.mjs'
+import { runPhase1I } from './lib/p2p-phase1i.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const webRoot = path.resolve(__dirname, '..')
@@ -192,6 +193,9 @@ async function main() {
     // PHASE 1H: Organic coastal foliage rustle/break/rockChip audio parity & client leaf decay.
     const p1hMetrics = await runPhase1H(hostPage, clientPage)
 
+    // PHASE 1I: Coastal commercial storefront doors, register rob, jukebox toggle & marquee shatter sync.
+    const p1iMetrics = await runPhase1I(hostPage, clientPage)
+
     // PHASE 2: Reset beside cars -> both board Ferraris ([E]) -> drive/drift -> brake -> converge & verify audio parity.
     await hostPage.evaluate(() => { window.__GAME_DEBUG__.reset(42); window.__GAME_DEBUG__.setTimeOfDay(17.6) })
     await clientPage.waitForTimeout(250)
@@ -325,6 +329,7 @@ async function main() {
         phase1fSkyline: p1fMetrics,
         phase1gTraffic: p1gMetrics,
         phase1hFoliage: p1hMetrics,
+        phase1iCoastalShop: p1iMetrics,
         phase1CharAudio: { host: p1hAudio, client: p1cAudio },
         postExitPosError0M: Number(postExitErr0.toFixed(4)),
         postExitPosError1M: Number(postExitErr1.toFixed(4)),

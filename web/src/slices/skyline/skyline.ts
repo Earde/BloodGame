@@ -2,14 +2,16 @@ import * as THREE from 'three'
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { FLAG_BRAKING, FLAG_EMISSIVE } from '../../engine/abi'
 import {
-  composeInstanceMatrix, createMeshPool, disposeGltfGeometriesOnly, disposeGltfTexturesAndScene,
+  composeInstanceMatrix, createMeshPool, disposeGltfGeometriesOnly,
   extractGltfPoolsPreserveMaps, extractLod1PoolsSharingMaterials, flushMeshPools,
 } from '../../engine/pool'
 import type { QualityTier } from '../../engine/renderer-core'
 import type { AtmosphereState, InstanceHandler, RenderSlice, SliceContext } from '../../engine/slice'
 import {
-  MESH_DECO_HOTEL, MESH_DECO_PLANTER, MESH_DECO_TOWER, MESH_HOTEL_ATM, MESH_NEON_BILLBOARD,
+  MESH_COASTAL_SHOP, MESH_COASTAL_SHOP_DOOR, MESH_DECO_HOTEL, MESH_DECO_PLANTER,
+  MESH_DECO_TOWER, MESH_HOTEL_ATM, MESH_NEON_BILLBOARD,
 } from '../world-abi'
+import { buildSplitEmissiveLod1Pools, createCoastalShopSubSlice } from './shop'
 
 const CAP_HOTEL = 12
 const CAP_TOWER = 8
@@ -87,51 +89,21 @@ function buildBillboardTierPools(
   return { frame, emissiveLit, emissiveDark }
 }
 
-function buildBillboardLod1Pools(
-  gltfScene: THREE.Object3D,
-  scene: THREE.Scene,
-  sharedMats: Map<string, THREE.Material>,
-  darkMats: Map<string, THREE.Material>,
-): BillboardTierPools {
-  gltfScene.updateMatrixWorld(true)
-  const frame: THREE.InstancedMesh[] = []
-  const emissiveLit: THREE.InstancedMesh[] = []
-  const emissiveDark: THREE.InstancedMesh[] = []
-  gltfScene.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh)) return
-    const rawMat = Array.isArray(obj.material) ? obj.material[0] : obj.material
-    const shared = sharedMats.get(rawMat.name)
-    if (!shared) return
-    const geo = obj.geometry.clone()
-    geo.applyMatrix4(obj.matrixWorld)
-    const baseName = obj.name.replace(/\.\d+$/, '')
-    const pool = createMeshPool(geo, shared, CAP_BILLBOARD, { scene, castShadow: false, receiveShadow: true })
-    pool.name = `${baseName}_lod1`
-    const darkMat = darkMats.get(rawMat.name)
-    if (darkMat) {
-      emissiveLit.push(pool)
-      const darkPool = createMeshPool(geo, darkMat, CAP_BILLBOARD, { scene, castShadow: false, receiveShadow: true })
-      darkPool.name = `${baseName}_lod1_dark`
-      emissiveDark.push(darkPool)
-    } else {
-      frame.push(pool)
-    }
-  })
-  disposeGltfTexturesAndScene(gltfScene)
-  return { frame, emissiveLit, emissiveDark }
-}
-
 export async function createSkylineSlice(
   ctx: SliceContext,
+  texLoader: THREE.TextureLoader,
   gltfLoader: GLTFLoader,
 ): Promise<RenderSlice> {
   const { scene, camera } = ctx
+  const trackedTextures: THREE.Texture[] = []
+  const ownedMaterials: THREE.Material[] = []
   const [
     hotelFull, hotelLod1,
     towerFull, towerLod1,
     planterFull, planterLod1,
     bbFull, bbLod1,
     atmFull, atmLod1,
+    shopSub,
   ] = await Promise.all([
     gltfLoader.loadAsync('./assets/deco_hotel.glb'),
     gltfLoader.loadAsync('./assets/deco_hotel_lod1.glb'),
@@ -143,10 +115,9 @@ export async function createSkylineSlice(
     gltfLoader.loadAsync('./assets/neon_billboard_lod1.glb'),
     gltfLoader.loadAsync('./assets/hotel_atm.glb'),
     gltfLoader.loadAsync('./assets/hotel_atm_lod1.glb'),
+    createCoastalShopSubSlice(ctx, texLoader, gltfLoader, trackedTextures, ownedMaterials),
   ])
 
-  const trackedTextures: THREE.Texture[] = []
-  const ownedMaterials: THREE.Material[] = []
   const hotelSignMats: THREE.MeshStandardMaterial[] = []
   const hotelWindowMats: THREE.MeshStandardMaterial[] = []
   const towerCrownMats: THREE.MeshStandardMaterial[] = []
@@ -203,11 +174,12 @@ export async function createSkylineSlice(
     hotel: hotelFullPools, tower: towerFullPools, planter: planterFullPools, atm: atmFullPools,
     billboard: buildBillboardTierPools(bbFull.scene, ctx, trackedTextures, ownedMaterials, bbSignMats, bbFloodMats, bbSharedMats, bbDarkMats),
   }
+  const bbLod = buildSplitEmissiveLod1Pools(bbLod1.scene, scene, CAP_BILLBOARD, bbSharedMats, bbDarkMats)
   const lod1: TieredPools = {
     hotel: extractLod1PoolsSharingMaterials(hotelLod1.scene, CAP_HOTEL, scene, hotelFullPools),
     tower: extractLod1PoolsSharingMaterials(towerLod1.scene, CAP_TOWER, scene, towerFullPools),
     planter: extractLod1PoolsSharingMaterials(planterLod1.scene, CAP_PLANTER, scene, planterFullPools),
-    billboard: buildBillboardLod1Pools(bbLod1.scene, scene, bbSharedMats, bbDarkMats),
+    billboard: { frame: bbLod.body, emissiveLit: bbLod.lit, emissiveDark: bbLod.dark },
     atm: extractLod1PoolsSharingMaterials(atmLod1.scene, CAP_ATM, scene, atmFullPools),
   }
 
@@ -218,7 +190,7 @@ export async function createSkylineSlice(
   ]
   const fullPools = collectAll(full)
   const lod1Pools = collectAll(lod1)
-  const allPools = [...fullPools, ...lod1Pools]
+  const allPools = [...fullPools, ...lod1Pools, ...shopSub.allPools]
 
   const tmpPos = new THREE.Vector3(), tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ'), tmpQuat = new THREE.Quaternion()
   const tmpScale = new THREE.Vector3(), tmpMat = new THREE.Matrix4(), tmpColor = new THREE.Color(), tmpTint = new THREE.Color()
@@ -318,13 +290,16 @@ export async function createSkylineSlice(
       [MESH_DECO_PLANTER, handlePlanter],
       [MESH_NEON_BILLBOARD, handleBillboard],
       [MESH_HOTEL_ATM, handleAtm],
+      [MESH_COASTAL_SHOP, shopSub.handleShop],
+      [MESH_COASTAL_SHOP_DOOR, shopSub.handleDoor],
     ],
     trackedTextures,
-    beginFrame(atmosphere: AtmosphereState) {
+    beginFrame(atmosphere: AtmosphereState, telemetry) {
       curNight = Math.max(0, Math.min(1, atmosphere.headlightIntensity))
       hotelHi = 0; hotelLo = 0; towerHi = 0; towerLo = 0; planterHi = 0; planterLo = 0
       bbHi = 0; bbLo = 0; bbLitHi = 0; bbLitLo = 0; bbDarkHi = 0; bbDarkLo = 0; atmHi = 0; atmLo = 0
       hotelLit = false; towerLit = false; atmLit = false; atmCooldown = false
+      shopSub.beginFrame(curNight, (telemetry.tick * 0.016) % 86400)
     },
     endFrame() {
       for (let i = 0; i < full.hotel.length; i++) full.hotel[i].count = hotelHi
@@ -341,6 +316,9 @@ export async function createSkylineSlice(
       for (let i = 0; i < lod1.billboard.emissiveDark.length; i++) lod1.billboard.emissiveDark[i].count = bbDarkLo
       for (let i = 0; i < full.atm.length; i++) full.atm[i].count = atmHi
       for (let i = 0; i < lod1.atm.length; i++) lod1.atm[i].count = atmLo
+      for (let i = 0; i < fullPools.length; i++) fullPools[i].visible = fullPools[i].count > 0
+      for (let i = 0; i < lod1Pools.length; i++) lod1Pools[i].visible = lod1Pools[i].count > 0
+      shopSub.endFrame()
       flushMeshPools(allPools)
 
       // Strict WorldClock Day=OFF (0.0) emissive contract; ramp brightly into AgX bloom at Dusk/Night.
@@ -373,8 +351,9 @@ export async function createSkylineSlice(
     applyQuality(tier: QualityTier) {
       useBgLod1 = true
       lodDistSq = tier === 'medium' ? 185 * 185 : 220 * 220
-      hotelLodDistSq = tier === 'medium' ? 75 * 75 : 110 * 110
-      bgLodDistSq = tier === 'medium' ? 60 * 60 : 85 * 85
+      hotelLodDistSq = tier === 'medium' ? 22 * 22 : 65 * 65
+      bgLodDistSq = tier === 'medium' ? 45 * 45 : 85 * 85
+      shopSub.applyQuality(tier)
       const castHi = tier === 'high'
       for (let i = 0; i < fullPools.length; i++) {
         fullPools[i].castShadow = castHi && isShadowCaster(fullPools[i].name)

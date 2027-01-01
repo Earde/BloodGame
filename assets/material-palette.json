@@ -109,6 +109,14 @@
     "foliage_hedge_bloom": { "hex": "#d83856", "roughness": 0.78, "metalness": 0.0 },
     "foliage_stem_bark": { "hex": "#69533e", "roughness": 0.92, "metalness": 0.0 },
     "foliage_limestone_coquina": { "hex": "#c6b89e", "roughness": 0.88, "metalness": 0.0 },
-    "foliage_limestone_crevice": { "hex": "#786f5f", "roughness": 0.92, "metalness": 0.0 }
+    "foliage_limestone_crevice": { "hex": "#786f5f", "roughness": 0.92, "metalness": 0.0 },
+    "shop_stucco_cream": { "hex": "#e2d6c2", "roughness": 0.86, "metalness": 0.0 },
+    "shop_stucco_peach": { "hex": "#dca98d", "roughness": 0.86, "metalness": 0.0 },
+    "shop_awning_terracotta": { "hex": "#c85a3e", "roughness": 0.84, "metalness": 0.0 },
+    "shop_trim_teal": { "hex": "#2e8c84", "roughness": 0.56, "metalness": 0.12 },
+    "shop_terrazzo_floor": { "hex": "#c9b89c", "roughness": 0.48, "metalness": 0.0 },
+    "shop_brass_frame": { "hex": "#c49a4c", "roughness": 0.24, "metalness": 0.92 },
+    "shop_neon_coral": { "hex": "#ff5c8a", "roughness": 0.16, "metalness": 0.0, "emissive": true, "emissiveIntensity": 3.4 },
+    "shop_neon_cyan": { "hex": "#28e8e0", "roughness": 0.16, "metalness": 0.0, "emissive": true, "emissiveIntensity": 3.4 }
   }
 }

@@ -314,6 +314,54 @@ export async function auditGlbBuffer(bytes, spec, palette = null) {
   }
 }
 
+export async function auditLod1Buffer(bytes, lod0Result, spec = {}) {
+  const buf = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
+  const fileName = spec.lod1File || (spec.file ? spec.file.replace(/\.glb$/i, '_lod1.glb') : '(lod1-buffer)')
+  const maxBytes = spec.lod1MaxBytes ?? 2_097_152
+  assert(buf.byteLength <= maxBytes, `${fileName}: ${buf.byteLength}B > lod1MaxBytes ${maxBytes}B`)
+
+  const validation = await validateBytes(buf)
+  assert(
+    validation.issues.numErrors === 0,
+    `${fileName}: gltf-validator reported ${validation.issues.numErrors} error(s): ${JSON.stringify(
+      validation.issues.messages.filter((m) => m.severity === 0),
+    )}`,
+  )
+
+  const io = new NodeIO().registerExtensions(ALL_EXTENSIONS)
+  const doc = await io.readBinary(buf)
+  const root = doc.getRoot()
+  const meshes = root.listMeshes().map((m) => m.getName())
+  const materials = root.listMaterials().map((m) => m.getName())
+  const suffixRe = /\.\d{3}$/
+
+  for (const matName of materials) {
+    assert(!suffixRe.test(matName), `${fileName}: LOD1 material '${matName}' leaks Blender numeric suffix`)
+  }
+  if (spec.requireCleanLod1MeshNames === true) {
+    for (const meshName of meshes) {
+      assert(!suffixRe.test(meshName), `${fileName}: LOD1 mesh '${meshName}' leaks Blender numeric suffix`)
+    }
+  }
+
+  let lod1Triangles = 0
+  for (const mesh of root.listMeshes()) {
+    for (const prim of mesh.listPrimitives()) {
+      const indices = prim.getIndices()
+      const pos = prim.getAttribute('POSITION')
+      if (indices) lod1Triangles += indices.getCount() / 3
+      else if (pos) lod1Triangles += pos.getCount() / 3
+    }
+  }
+  lod1Triangles = Math.round(lod1Triangles)
+  assert(
+    lod1Triangles > 0 && lod1Triangles <= lod0Result.triangles,
+    `${fileName}: lod1Triangles=${lod1Triangles} must be in (0, ${lod0Result.triangles}]`,
+  )
+
+  return { file: fileName, bytes: buf.byteLength, triangles: lod1Triangles, meshes, materials }
+}
+
 async function main() {
   assert(fs.existsSync(budgetsPath), `Missing ${budgetsPath}`)
   const config = JSON.parse(fs.readFileSync(budgetsPath, 'utf8'))
@@ -329,7 +377,13 @@ async function main() {
     const filePath = path.join(assetsDir, spec.file)
     assert(fs.existsSync(filePath), `Missing asset file: ${filePath}`)
     const bytes = fs.readFileSync(filePath)
-    results.push(await auditGlbBuffer(bytes, spec, palette))
+    const res = await auditGlbBuffer(bytes, spec, palette)
+    const lod1File = spec.file.replace(/\.glb$/i, '_lod1.glb')
+    const lod1Path = path.join(assetsDir, lod1File)
+    if (fs.existsSync(lod1Path)) {
+      res.lod1 = await auditLod1Buffer(fs.readFileSync(lod1Path), res, { ...spec, lod1File })
+    }
+    results.push(res)
   }
 
   console.log(JSON.stringify({ ok: true, assets: results }, null, 2))

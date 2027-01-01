@@ -125,6 +125,18 @@ test('pickNextAction enforces RESUME > RETROSPECTIVE > BUILD > EXPAND > DISCOVER
     ],
   }).action, 'EXPAND')
 
+  // EXPAND prefers unexpanded node whose dependsOn are all approved over blocked-dep epic
+  const expandPref = pickNextAction({
+    nodes: [
+      baseNode({ id: 'F07', kind: 'atomic-slice', status: 'approved', retrospectiveApplied: true, scores: passingScores() }),
+      baseNode({ id: 'E01', kind: 'epic', status: 'expanded', priority: 1 }),
+      baseNode({ id: 'E02', kind: 'epic', status: 'unexpanded', priority: 2, dependsOn: ['E01'] }),
+      baseNode({ id: 'F08', kind: 'feature', parentId: 'E01', status: 'unexpanded', priority: 2, dependsOn: ['F07'] }),
+    ],
+  })
+  assert.equal(expandPref.action, 'EXPAND')
+  assert.equal(expandPref.node.id, 'F08')
+
   // DISCOVER when all approved
   assert.equal(pickNextAction({
     nodes: [

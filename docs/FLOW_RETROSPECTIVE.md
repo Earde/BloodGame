@@ -88,3 +88,38 @@
 
 ### Next Round Entry Point
 - `F08-modular-architectural-variety` (`unexpanded`, priority 2): Stage 0 recursive DAG expansion into `>= 3` distinct enterable coastal building archetypes.
+
+---
+
+## Round 2 — F08a-coastal-commercial-storefront ("PALM SURF & ESPRESSO")
+**Date:** 2027-01-01
+**Final 5-Critic Panel (R3, `0` critical defects, all dims `>= 7`):**
+- Critic 1 (`visual-realism`): **PASS `8.00`** (min `8`) *[R1 `6.50` -> R2 `8.00` -> R3 `8.00`]*
+- Critic 2 (`animation-vfx-feel`): **PASS `8.00`** (min `7`) *[R1 `5.83` -> R2 `7.50` -> R3 `8.00`]*
+- Critic 3 (`gameplay-p2p-perf`): **PASS `8.20`** (min `8`) *[R1 `7.33` -> R2 `8.33` -> R3 `8.20`]*
+- Critic 4 (`living-world-completeness`): **PASS `8.00`** (min `8`) *[R1 `6.50` -> R2 `7.33` -> R3 `8.00`]*
+- Critic 5 (`architecture-reuse`): **PASS `8.17`** (min `8`) *[R1 `7.33` -> R2 `8.33` -> R3 `8.17`]*
+- **Overall Mean:** **`8.07 / 10.0`** *(R1 `6.70` -> R2 `7.90` -> R3 `8.07`)*
+
+### Findings (Root Causes Across R1–R3)
+1. **Box-architecture decimation spikes (`coastal_shop_lod1.glb`):** `decimate_object(0.50)` produced jagged triangular spikes on flat roof parapets and awnings. Replacing decimation with an exterior-only 4-mesh shell + `16×16` stub textures yielded a razor-clean `294,740 B` mesh.
+2. **Blender export & material traps:** Raw `foreach_set` JPEG saves corrupted atlas handling (solved via `pack_jpeg_image` in `arm_materials.py`), and `vertexColors: false` silently discarded baked `COLOR_0` AO.
+3. **Ray proximity & mutation ordering:** Patio agaves/bistros (`x > -30.0`) were tested after facade marquees behind them (`x = -30.13`), and `skyline.blood:167-168` mutates shop/marquee state before verifying whether a billboard `best_t` was closer.
+4. **Remote P2P event & LOD1 pool straddling:** A single `'shop_door'` control event caused remote clients to always play `playShopDoor(true)` (missing close latch thud); elevated `p2p-05 overview` initially spiked to `203/195` draws across `full + lod1` double pools until `shopLodDistSq`/`doorCullDistSq = 36m` and vista `lod1` pinning reduced it to `189–191/195`.
+5. **Tight shared root headroom:** `sim/game/world/actors.blood` reached `442/450` SLOC (`dispatch_prompt_action` `26/30` CC), `lookdev night` hit `193/195` draws, and `verify-assets.mjs` only audited LOD0 (missing sibling `*_lod1.glb` schema, size, triangle, and `.001` suffix checks).
+
+### Concrete Flow & Gate Upgrades Applied
+1. **Added `auditLod1Buffer()` sibling LOD1 validator** in `web/tests/verify-assets.mjs` (enforces `lod1MaxBytes`, Khronos `gltf-validator` `0` errors, `0 < lod1Triangles <= lod0Triangles`, clean material names without `.001` suffixes, and opt-in `requireCleanLod1MeshNames: true`), plus **3 unit tests** in `web/tests/test-verify-assets.mjs` (`lod1-clean-pass`, `lod1-exceeds-max-bytes-fail`, `lod1-suffix-leak-fail`).
+2. **Opted `coastal_shop.glb` into strict LOD1 budgets** (`"lod1MaxBytes": 327680`, `"requireCleanLod1MeshNames": true`) in `assets/asset-budgets.json`.
+3. **Upgraded `.agents/skills/bloodgame-art-asset/SKILL.md`** with Loop v6.1 architectural LOD1 guardrails (no `decimate_object()` on box architecture, reuse `SDF_GLYPHS`/`text_dist()`/`strip_glb_lod1_suffixes()`, `pack_jpeg_image()`, preserve `COLOR_0`, align `lodDistSq`/`doorCullDistSq`).
+4. **Synced spec doc parity** in `docs/features/08a-coastal-commercial-storefront.md` (`coastal_shop_interior.py`, `[x] 1:1` collider checks, `<= 320 KB` LOD1 budget).
+
+### Carry-Forward Items Scheduled for Pre-F08b / F08b
+1. Split `sim/game/world/actors.blood` (`442/450` SLOC, `dispatch_prompt_action` `26/30` CC) before adding `F08b` Blood logic.
+2. Fix `skyline.blood` `apply_skyline_weapon_hit` so billboard `best_t` is compared before mutating shop/marquee state.
+3. Split `'shop_door'` into `'shop_door_open'` / `'shop_door_close'` in `web/src/app/world-events.ts` & `web/src/slices/skyline/audio.ts`.
+4. Reclaim `night` (`193/195`) and `p2p-05 overview` (`191/195`) draw headroom during `F08b` LOD1 pooling (plus check distant night skyline diagonal window cutouts).
+5. Track vista marquee shatter bits in `capture_skyline_intact_mask` for remote client sparks.
+
+### Next Round Entry Point
+- `F08b-art-deco-residential-apartments` (`ready`, priority 2): 4-Story Streamline Moderne Coastal Apartments (Balconies & Water Tower).

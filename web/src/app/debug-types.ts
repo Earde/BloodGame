@@ -75,6 +75,14 @@ export interface SkylineAudioCounts {
   billboardShatter: number
   atmHack: number
   skylineRepair: number
+  shopDoor: number
+  shopRegister: number
+  shopJukebox: number
+  shopMarquee: number
+  lastPan?: number
+  lastDistGain?: number
+  jukeLoopActive?: boolean
+  jukeLoopSteps?: number
 }
 
 export interface TrafficAudioCounts {

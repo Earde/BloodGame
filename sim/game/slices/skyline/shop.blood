@@ -1,0 +1,348 @@
+namespace sim.slices.skyline
+
+/// Enterable 2-story Coastal Commercial Storefront ("PALM SURF & ESPRESSO") slice module.
+/// Replaces hotel slots [2, 5, 8] (z = -40.0, 10.5 hero, 62.5) and skips planter index 11 (z = 12.0).
+pub const SHOP_HERO_IDX: u64 = 5u64
+pub const PLANTER_GAP_IDX: u64 = 11u64
+
+pub const SHOP_HERO_Z: f32 = 10.5f32
+pub const SHOP_MIN_X: f32 = -38.23f32
+pub const SHOP_MAX_X: f32 = -30.31f32
+pub const SHOP_MIN_Z: f32 = 4.80f32
+pub const SHOP_MAX_Z: f32 = 16.20f32
+pub const SHOP_HALF_Z: f32 = 5.70f32
+
+pub const SHOP_DOOR_X: f32 = -30.31f32
+pub const SHOP_DOOR_Z: f32 = SHOP_HERO_Z
+pub const SHOP_DOOR_RADIUS: f32 = 1.55f32
+pub const SHOP_DOOR_MAX_ANGLE: f32 = 1.48f32
+
+pub const SHOP_REGISTER_X: f32 = -35.63f32
+pub const SHOP_REGISTER_Z: f32 = 11.85f32
+pub const SHOP_REGISTER_RADIUS: f32 = 2.15f32
+pub const SHOP_REGISTER_CASH: u32 = 180u32
+pub const SHOP_REGISTER_COOLDOWN_S: f32 = 28.0f32
+
+pub const SHOP_JUKEBOX_X: f32 = -35.20f32
+pub const SHOP_JUKEBOX_Z: f32 = 6.05f32
+pub const SHOP_JUKEBOX_RADIUS: f32 = 2.10f32
+
+pub const SHOP_MARQUEE_X: f32 = -30.13f32
+pub const SHOP_MARQUEE_Y: f32 = 3.87f32
+pub const SHOP_MARQUEE_Z: f32 = SHOP_HERO_Z
+
+pub const SHOP_FLOOR_Y: f32 = 0.035f32
+
+pub const PROMPT_SHOP_DOOR: u32 = 13u32
+pub const PROMPT_SHOP_REGISTER: u32 = 14u32
+pub const PROMPT_SHOP_JUKEBOX: u32 = 15u32
+
+pub const FLAG_SHOP_JUKEBOX_ON: f32 = 16.0f32
+pub const FLAG_SHOP_MARQUEE_INTACT: f32 = 32.0f32
+pub const FLAG_SHOP_MARQUEE_TRANSITION: f32 = 64.0f32
+pub const FLAG_SHOP_REGISTER_CD: f32 = 128.0f32
+
+pub const SKY_HIT_BILLBOARD: u32 = 0u32
+pub const SKY_HIT_SHOP_MARQUEE: u32 = 1u32
+pub const SKY_HIT_PATIO_AGAVE: u32 = 2u32
+pub const SKY_HIT_PATIO_BISTRO: u32 = 3u32
+pub const SHOP_MARQUEE_HALF_Z: f32 = 3.16f32
+
+pub const SHOP_MARQUEE_CFG: sim.core.DestructibleConfig = sim.core.DestructibleConfig {
+    max_hp: 25.0f32, fall_duration: 0.25f32, broken_hold: 22.0f32, repair_duration: 1.4f32,
+}
+
+@derive(Copy)
+pub struct ShopState {
+    pub door_open: bool = false
+    pub door_angle: f32 = 0.0f32
+    pub register_it: sim.core.Interactable = sim.core.Interactable { state: 0u32, timer: 0.0f32, radius: 2.15f32, uses: 0u32 }
+    pub register_rob_count: u32 = 0u32
+    pub jukebox_on: bool = false
+    pub marquee: sim.core.Destructible = sim.core.Destructible { state: 0u32, hp: 25.0f32, timer: 0.0f32 }
+    pub sfx_door_seq: u32 = 0u32
+    pub sfx_register_seq: u32 = 0u32
+    pub sfx_jukebox_seq: u32 = 0u32
+    pub sfx_marquee_shatter_seq: u32 = 0u32
+}
+
+pub fn is_shop_slot(idx: u64) -> bool {
+    idx == 2u64 || idx == SHOP_HERO_IDX || idx == 8u64
+}
+
+pub fn ShopState.new() -> ShopState {
+    ShopState {
+        door_open: false,
+        door_angle: 0.0f32,
+        register_it: sim.core.Interactable.new(SHOP_REGISTER_RADIUS),
+        register_rob_count: 0u32,
+        jukebox_on: false,
+        marquee: sim.core.Destructible.new(SHOP_MARQUEE_CFG),
+        sfx_door_seq: 0u32,
+        sfx_register_seq: 0u32,
+        sfx_jukebox_seq: 0u32,
+        sfx_marquee_shatter_seq: 0u32,
+    }
+}
+
+pub fn ShopState.reset(mut sh: ShopState) {
+    sh.door_open = false
+    sh.door_angle = 0.0f32
+    sh.register_it = sim.core.Interactable.new(SHOP_REGISTER_RADIUS)
+    sh.register_rob_count = 0u32
+    sh.jukebox_on = false
+    sh.marquee = sim.core.Destructible.new(SHOP_MARQUEE_CFG)
+    sh.sfx_door_seq = 0u32
+    sh.sfx_register_seq = 0u32
+    sh.sfx_jukebox_seq = 0u32
+    sh.sfx_marquee_shatter_seq = 0u32
+}
+
+pub fn is_shop_register_cooling_down(sh: ShopState) -> bool {
+    sh.register_it.state == sim.core.INTERACT_COOLDOWN
+}
+
+pub fn is_inside_shop(x: f32, z: f32) -> bool {
+    x >= SHOP_MIN_X && x <= SHOP_MAX_X && z >= SHOP_MIN_Z && z <= SHOP_MAX_Z
+}
+
+pub fn shop_floor_height(x: f32, z: f32) -> f32 {
+    if is_inside_shop(x, z) { SHOP_FLOOR_Y } else { 0.0f32 }
+}
+
+pub fn shop_walk_min_x(z: f32, default_min_x: f32) -> f32 {
+    if z >= SHOP_MIN_Z && z <= SHOP_MAX_Z { SHOP_MIN_X + 0.35f32 } else { default_min_x }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn step_shop(mut sh: ShopState, dt: f32) -> bool {
+    let target = if sh.door_open { SHOP_DOOR_MAX_ANGLE } else { 0.0f32 }
+    // Smooth eased swing velocity: gentle start, brisk mid-arc, damped latch settle at both stops.
+    let norm = sim.core.clamp_f32(sh.door_angle / SHOP_DOOR_MAX_ANGLE, 0.0f32, 1.0f32)
+    let ease_speed = 1.45f32 + 4.4f32 * std.f32.sin(norm * 3.14159265f32)
+    let step = ease_speed * dt
+    if sh.door_angle < target {
+        sh.door_angle = sim.core.clamp_f32(sh.door_angle + step, 0.0f32, target)
+    } else if sh.door_angle > target {
+        sh.door_angle = sim.core.clamp_f32(sh.door_angle - step, target, SHOP_DOOR_MAX_ANGLE)
+    }
+    let _ = sh.register_it.step(dt)
+    let m = sh.marquee
+    let ev = m.step(SHOP_MARQUEE_CFG, dt)
+    sh.marquee = m
+    ev.repaired
+}
+
+priv fn push_box(x: f32, z: f32, r: f32, min_x: f32, min_z: f32, max_x: f32, max_z: f32, bumped: bool) -> (f32, f32, bool) {
+    let po = sim.core.push_out_aabb(
+        sim.core.Circle2 { x: x, z: z, r: r },
+        sim.core.Aabb2 { min_x: min_x, min_z: min_z, max_x: max_x, max_z: max_z },
+    )
+    if po.hit {
+        (x + po.nx * po.depth, z + po.nz * po.depth, true)
+    } else {
+        (x, z, bumped)
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn resolve_shop_collisions(sh: ShopState, x: f32, z: f32, radius: f32, is_vehicle: bool) -> (f32, f32, bool) {
+    let px = x
+    let pz = z
+    let bumped = false
+    // Non-enterable vista shops (slots 2 & 8 via hotel_pos).
+    let (_, vz0_c) = hotel_pos(2u64)
+    let (_, vz1_c) = hotel_pos(8u64)
+    let (vx1, vz1, b1) = push_box(px, pz, radius, SHOP_MIN_X, vz0_c - SHOP_HALF_Z, SHOP_MAX_X, vz0_c + SHOP_HALF_Z, bumped)
+    px = vx1; pz = vz1; bumped = b1
+    let (vx2, vz2, b2) = push_box(px, pz, radius, SHOP_MIN_X, vz1_c - SHOP_HALF_Z, SHOP_MAX_X, vz1_c + SHOP_HALF_Z, bumped)
+    px = vx2; pz = vz2; bumped = b2
+    // Outdoor cafe bistro tables/chairs & potted agaves (1:1 w/ coastal_shop_interior.py; doorway z in [9.26..11.74] clear).
+    let (p1x, p1z, pb1) = push_box(px, pz, radius, -29.85f32, 6.45f32, -28.85f32, 8.05f32, bumped)
+    px = p1x; pz = p1z; bumped = pb1
+    let (p2x, p2z, pb2) = push_box(px, pz, radius, -29.85f32, 12.95f32, -28.85f32, 14.55f32, bumped)
+    px = p2x; pz = p2z; bumped = pb2
+    let (p3x, p3z, pb3) = push_box(px, pz, radius, -30.13f32, 8.70f32, -29.57f32, 9.26f32, bumped)
+    px = p3x; pz = p3z; bumped = pb3
+    let (p4x, p4z, pb4) = push_box(px, pz, radius, -30.13f32, 11.74f32, -29.57f32, 12.30f32, bumped)
+    px = p4x; pz = p4z; bumped = pb4
+    if is_vehicle {
+        return push_box(px, pz, radius, SHOP_MIN_X, SHOP_MIN_Z, SHOP_MAX_X, SHOP_MAX_Z, bumped)
+    }
+    // Hero shop exterior shell with openable double-door aperture z in [9.60..11.40].
+    let (x1, z1, h1) = push_box(px, pz, radius, SHOP_MIN_X, SHOP_MIN_Z, -37.95f32, SHOP_MAX_Z, bumped)
+    px = x1; pz = z1; bumped = h1
+    let (x2, z2, h2) = push_box(px, pz, radius, SHOP_MIN_X, SHOP_MIN_Z, SHOP_MAX_X, 5.08f32, bumped)
+    px = x2; pz = z2; bumped = h2
+    let (x3, z3, h3) = push_box(px, pz, radius, SHOP_MIN_X, 15.92f32, SHOP_MAX_X, SHOP_MAX_Z, bumped)
+    px = x3; pz = z3; bumped = h3
+    let (x4, z4, h4) = push_box(px, pz, radius, -30.58f32, SHOP_MIN_Z, -30.28f32, 9.60f32, bumped)
+    px = x4; pz = z4; bumped = h4
+    let (x5, z5, h5) = push_box(px, pz, radius, -30.58f32, 11.40f32, -30.28f32, SHOP_MAX_Z, bumped)
+    px = x5; pz = z5; bumped = h5
+    if sh.door_angle < 0.55f32 {
+        let (xd, zd, hd) = push_box(px, pz, radius, -30.50f32, 9.60f32, -30.22f32, 11.40f32, bumped)
+        px = xd; pz = zd; bumped = hd
+    }
+    // Interior L-shaped espresso counter, back-bar & vintage surf jukebox.
+    let (c1, cz1, ch1) = push_box(px, pz, radius, -36.21f32, 10.68f32, -35.19f32, 14.62f32, bumped)
+    px = c1; pz = cz1; bumped = ch1
+    let (c2, cz2, ch2) = push_box(px, pz, radius, -37.39f32, 10.62f32, -35.61f32, 11.58f32, bumped)
+    px = c2; pz = cz2; bumped = ch2
+    let (c3, cz3, ch3) = push_box(px, pz, radius, -37.98f32, 10.95f32, -37.26f32, 14.45f32, bumped)
+    px = c3; pz = cz3; bumped = ch3
+    push_box(px, pz, radius, -35.61f32, 5.525f32, -34.79f32, 6.575f32, bumped)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn nearest_shop_prompt(sh: ShopState, x: f32, z: f32) -> (u32, f32) {
+    let best_p = 0u32
+    let best_d = 1.0e9f32
+    if x >= -31.5f32 {
+        let ddx = x - SHOP_DOOR_X; let ddz = z - SHOP_DOOR_Z
+        let dd = ddx * ddx + ddz * ddz
+        if dd <= SHOP_DOOR_RADIUS * SHOP_DOOR_RADIUS && dd < best_d {
+            best_p = PROMPT_SHOP_DOOR; best_d = dd
+        }
+    }
+    if !is_shop_register_cooling_down(sh) {
+        let rdx = x - SHOP_REGISTER_X; let rdz = z - SHOP_REGISTER_Z
+        let rd = rdx * rdx + rdz * rdz
+        if rd <= SHOP_REGISTER_RADIUS * SHOP_REGISTER_RADIUS && rd < best_d {
+            best_p = PROMPT_SHOP_REGISTER; best_d = rd
+        }
+    }
+    let jdx = x - SHOP_JUKEBOX_X; let jdz = z - SHOP_JUKEBOX_Z
+    let jd = jdx * jdx + jdz * jdz
+    if jd <= SHOP_JUKEBOX_RADIUS * SHOP_JUKEBOX_RADIUS && jd < best_d {
+        best_p = PROMPT_SHOP_JUKEBOX; best_d = jd
+    }
+    (best_p, best_d)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn toggle_shop_door(mut sh: ShopState) {
+    sh.door_open = !sh.door_open
+    sh.sfx_door_seq += 1u32
+}
+
+@budget(max_heap_allocs: 0)
+pub fn try_rob_shop_register(mut sh: ShopState) -> bool {
+    if !sh.register_it.toggle(SHOP_REGISTER_COOLDOWN_S) { return false }
+    sh.register_rob_count += 1u32
+    sh.sfx_register_seq += 1u32
+    true
+}
+
+@budget(max_heap_allocs: 0)
+pub fn toggle_shop_jukebox(mut sh: ShopState) {
+    sh.jukebox_on = !sh.jukebox_on
+    sh.sfx_jukebox_seq += 1u32
+}
+
+priv fn test_marquee_slab(ray: sim.core.Ray2, sz: f32, range: f32, m: sim.core.Destructible) -> f32 {
+    if m.state != sim.core.DESTRUCT_INTACT { return -1.0f32 }
+    let t = sim.core.ray_vs_wall_x(ray, SHOP_MARQUEE_X, range)
+    if t < 0.0f32 { return -1.0f32 }
+    let hz = ray.oz + ray.dz * t
+    if hz >= sz - SHOP_MARQUEE_HALF_Z && hz <= sz + SHOP_MARQUEE_HALF_Z { t } else { -1.0f32 }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn apply_shop_weapon_hit(
+    mut sh: ShopState,
+    mut vm0: sim.core.Destructible,
+    mut vm1: sim.core.Destructible,
+    ox: f32, oz: f32, yaw: f32, range: f32, damage: f32,
+) -> (bool, bool, u32, f32, f32, f32) {
+    let ray = sim.core.Ray2 { ox: ox, oz: oz, dx: -std.f32.sin(yaw), dz: -std.f32.cos(yaw) }
+    let (_, z0) = hotel_pos(2u64)
+    let (_, z2) = hotel_pos(8u64)
+    // Test closer hero patio potted agaves & bistro tables first before facade marquees behind them.
+    let azs: [f32; 2] = [8.98f32, 12.02f32]
+    for i in 0u64..2u64 {
+        let t = sim.core.ray_vs_circle(ray, sim.core.Circle2 { x: -29.85f32, z: azs[i], r: 0.38f32 }, range)
+        if t >= 0.0f32 { return (true, false, SKY_HIT_PATIO_AGAVE, -29.85f32, 0.55f32, azs[i]) }
+    }
+    let bzs: [f32; 2] = [7.25f32, 13.75f32]
+    for i in 0u64..2u64 {
+        let t = sim.core.ray_vs_circle(ray, sim.core.Circle2 { x: -29.39f32, z: bzs[i], r: 0.65f32 }, range)
+        if t >= 0.0f32 { return (true, false, SKY_HIT_PATIO_BISTRO, -29.39f32, 0.78f32, bzs[i]) }
+    }
+    let t_h = test_marquee_slab(ray, SHOP_MARQUEE_Z, range, sh.marquee)
+    if t_h >= 0.0f32 {
+        let m = sh.marquee
+        let broke = m.damage(damage)
+        sh.marquee = m
+        if broke { sh.sfx_marquee_shatter_seq += 1u32 }
+        return (true, broke, SKY_HIT_SHOP_MARQUEE, SHOP_MARQUEE_X + 0.18f32, SHOP_MARQUEE_Y, SHOP_MARQUEE_Z)
+    }
+    let t_0 = test_marquee_slab(ray, z0, range, vm0)
+    if t_0 >= 0.0f32 {
+        let broke = vm0.damage(damage)
+        if broke { sh.sfx_marquee_shatter_seq += 1u32 }
+        return (true, broke, SKY_HIT_SHOP_MARQUEE, SHOP_MARQUEE_X + 0.18f32, SHOP_MARQUEE_Y, z0)
+    }
+    let t_1 = test_marquee_slab(ray, z2, range, vm1)
+    if t_1 >= 0.0f32 {
+        let broke = vm1.damage(damage)
+        if broke { sh.sfx_marquee_shatter_seq += 1u32 }
+        return (true, broke, SKY_HIT_SHOP_MARQUEE, SHOP_MARQUEE_X + 0.18f32, SHOP_MARQUEE_Y, z2)
+    }
+    (false, false, 0u32, 0.0f32, 0.0f32, 0.0f32)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn emit_shops(
+    sh: ShopState, vm0: sim.core.Destructible, vm1: sim.core.Destructible,
+    mut out: Vec<f32>, max_inst: u64,
+    m_shop: f32, m_door: f32, night: f32,
+) {
+    let night_em = if night > NIGHT_ON_THRESHOLD { sim.core.FLAG_EMISSIVE } else { sim.core.FLAG_NONE }
+    let slots: [u64; 3] = [2u64, SHOP_HERO_IDX, 8u64]
+    for si in 0u64..3u64 {
+        let idx = slots[si]
+        let (sx, sz) = hotel_pos(idx)
+        let id = sim.core.EntityIdentity { archetype_id: 9u32, variant_id: idx.to_u32(), seed: 900u32 + idx.to_u32() * 19u32, flags: 0u32 }
+        let (tr, tg, tb) = sim.core.variant_tint(id, 0.03f32)
+        let fl = night_em
+        let door_ang = 0.0f32
+        let mq = if idx == 2u64 { vm0 } else if idx == 8u64 { vm1 } else { sh.marquee }
+        if mq.state == sim.core.DESTRUCT_INTACT { fl += FLAG_SHOP_MARQUEE_INTACT }
+        else if mq.state == sim.core.DESTRUCT_FALLING || mq.state == sim.core.DESTRUCT_REPAIRING { fl += FLAG_SHOP_MARQUEE_TRANSITION }
+        if idx == SHOP_HERO_IDX {
+            if sh.jukebox_on { fl += FLAG_SHOP_JUKEBOX_ON }
+            if is_shop_register_cooling_down(sh) { fl += FLAG_SHOP_REGISTER_CD }
+            door_ang = sh.door_angle
+        }
+        let _ = sim.core.push_instance(mut out, max_inst, m_shop, sx, 0.0f32, sz, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32, tr, tg, tb, fl)
+        // Emit hinged double doors flush with SHOP_FLOOR_Y (0.035m) for ALL 3 shop slots (zero doorless shells!).
+        let _ = sim.core.push_instance(
+            mut out, max_inst, m_door,
+            SHOP_DOOR_X, SHOP_FLOOR_Y, sz + 0.89f32,
+            -door_ang, 0.0f32, 0.0f32,
+            1.0f32, 1.0f32, 1.0f32,
+            1.0f32, 1.0f32, 1.0f32, sim.core.FLAG_NONE,
+        )
+        let _ = sim.core.push_instance(
+            mut out, max_inst, m_door,
+            SHOP_DOOR_X, SHOP_FLOOR_Y, sz - 0.89f32,
+            3.14159265f32 + door_ang, 0.0f32, 0.0f32,
+            1.0f32, 1.0f32, 1.0f32,
+            1.0f32, 1.0f32, 1.0f32, sim.core.FLAG_NONE,
+        )
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn write_shop_telemetry(sh: ShopState, mut out: [f32], offset: u64) {
+    if out.len() < offset + 8u64 { return }
+    out[offset + 0u64] = if sh.door_open || sh.door_angle > 0.15f32 { 1.0f32 } else { 0.0f32 }
+    out[offset + 1u64] = if is_shop_register_cooling_down(sh) { sh.register_it.timer } else { 0.0f32 }
+    out[offset + 2u64] = if sh.jukebox_on { 1.0f32 } else { 0.0f32 }
+    out[offset + 3u64] = if sh.marquee.state != sim.core.DESTRUCT_INTACT { 1.0f32 } else { 0.0f32 }
+    out[offset + 4u64] = sh.sfx_door_seq.to_f32()
+    out[offset + 5u64] = sh.sfx_register_seq.to_f32()
+    out[offset + 6u64] = sh.sfx_jukebox_seq.to_f32()
+    out[offset + 7u64] = sh.sfx_marquee_shatter_seq.to_f32()
+}

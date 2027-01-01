@@ -7,11 +7,8 @@ hotel_walls, hotel_trim, hotel_windows, hotel_sign (+ deco_hotel_lod1.glb via ex
 from __future__ import annotations
 
 import argparse
-import json
 import math
 import os
-import re
-import struct
 import sys
 import bmesh
 import bpy
@@ -27,6 +24,7 @@ from lib.blender_utils import (
     drop_unused_images, export_glb, export_lod1_glb, reground_z0, tri_count, world_bounds,
 )
 from lib.pbr_materials import apply_edge_split
+from lib.texture_utils import strip_glb_lod1_suffixes
 from slices.skyline.deco_hotel_materials import (
     TV_BRASS, TV_CORAL, TV_CREAM, TV_METAL, TV_MINT, TV_TERRA,
     WV_CORAL, WV_CREAM, WV_MINT, WV_ROOF,
@@ -384,25 +382,6 @@ def _build_sign(mat: bpy.types.Material) -> bpy.types.Object:
     return _finalize("hotel_sign", bm, mat, do_vcol=False, recalc=False)
 
 
-def _strip_lod1_suffixes(glb_path: str) -> None:
-    """Remove Blender duplicate '.001' suffixes from LOD1 mesh and node names inside the GLB JSON."""
-    with open(glb_path, "rb") as fp:
-        raw = fp.read()
-    jlen, jtype = struct.unpack_from("<II", raw, 12)
-    doc = json.loads(raw[20 : 20 + jlen].decode("utf-8").rstrip(" \x00"))
-    for key in ("meshes", "nodes"):
-        for item in doc.get(key, ()):
-            if "name" in item:
-                item["name"] = re.sub(r"\.\d{3}$", "", item["name"])
-    jbytes = json.dumps(doc, separators=(",", ":")).encode("utf-8")
-    pad = (4 - (len(jbytes) % 4)) % 4
-    jbytes += b" " * pad
-    rest = raw[20 + jlen :]
-    header = struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(jbytes) + len(rest))
-    with open(glb_path, "wb") as fp:
-        fp.write(header + struct.pack("<II", len(jbytes), jtype) + jbytes + rest)
-
-
 def build_deco_hotel(out_dir: str) -> None:
     """Build and export ``<out_dir>/deco_hotel.glb`` + ``deco_hotel_lod1.glb``."""
     clear_scene()
@@ -414,7 +393,7 @@ def build_deco_hotel(out_dir: str) -> None:
     export_glb(out_path, textures_max=False, export_vertex_color="ACTIVE")
     lod1_path = export_lod1_glb(out_path, ratio=0.35, min_tris=180)
     if lod1_path:
-        _strip_lod1_suffixes(lod1_path)
+        strip_glb_lod1_suffixes(lod1_path)
     bmin, bmax = world_bounds(objs)
     print(f"DECO_HOTEL | objs={[o.name for o in objs]} | mats={len(bpy.data.materials)} | tris={sum(tri_count(o) for o in objs)} | "
           f"dims=({bmax[0] - bmin[0]:.3f}, {bmax[1] - bmin[1]:.3f}, {bmax[2] - bmin[2]:.3f}) | minZ={bmin[2]:.4f} maxZ={bmax[2]:.4f} | bytes={os.path.getsize(out_path):,}")

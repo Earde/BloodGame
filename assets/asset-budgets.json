@@ -544,6 +544,45 @@
       "turntable": {
         "closeup": "front"
       }
+    },
+    {
+      "file": "coastal_shop.glb",
+      "archetype": "building",
+      "maxBytes": 8388608,
+      "lod1MaxBytes": 327680,
+      "requireCleanLod1MeshNames": true,
+      "maxTriangles": 8500,
+      "requiredMeshes": ["shop_walls", "shop_trim", "shop_glass", "shop_sign", "shop_interior_glow", "shop_jukebox_glow"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [7.8, 10.2],
+        "heightY": [7.2, 9.2],
+        "lengthZ": [10.8, 12.2]
+      },
+      "turntable": {
+        "closeup": "front",
+        "nightEmissives": {
+          "shop_sign": { "color": "#ffffff", "intensity": 3.4, "base": "#ffffff" },
+          "shop_interior_glow": { "color": "#ffffff", "intensity": 2.6 },
+          "shop_jukebox_glow": { "color": "#ffffff", "intensity": 2.4 }
+        }
+      }
+    },
+    {
+      "file": "coastal_shop_door.glb",
+      "archetype": "prop",
+      "maxBytes": 8388608,
+      "maxTriangles": 1200,
+      "requiredMeshes": ["shop_door_frame", "shop_door_glass"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [0.05, 0.25],
+        "heightY": [2.20, 2.50],
+        "lengthZ": [0.75, 1.05]
+      },
+      "turntable": {
+        "closeup": "front"
+      }
     }
   ]
 }
