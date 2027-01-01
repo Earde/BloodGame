@@ -124,7 +124,7 @@ function buildSteppedSkylineTowerGeo(): THREE.BufferGeometry {
   return mergeIndexedGeos([base, mid, crown])
 }
 function applySkylineWindowShader(mat: THREE.MeshStandardMaterial, uSkNight: { value: number }): void {
-  chainOnBeforeCompile(mat, 'bg-skyline-deco-win-v3', (sh) => {
+  chainOnBeforeCompile(mat, 'bg-skyline-deco-win-v4', (sh) => {
     sh.uniforms.uSkNight = uSkNight
     sh.vertexShader = 'varying vec3 vSkWp;\nvarying vec3 vSkN;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
       vec4 skLp = vec4(transformed, 1.0);
@@ -138,21 +138,27 @@ function applySkylineWindowShader(mat: THREE.MeshStandardMaterial, uSkNight: { v
         float skWall = 1.0 - step(0.5, abs(vSkN.y)), skH = abs(vSkN.x) > abs(vSkN.z) ? vSkWp.z : vSkWp.x;
         float skFx = fract(skH / 2.6), skFy = fract(vSkWp.y / 3.4), skBand = step(0.88, skFy) * skWall;
         float skWin = smoothstep(0.14, 0.22, skFx) * (1.0 - smoothstep(0.78, 0.86, skFx)) * smoothstep(0.24, 0.34, skFy) * (1.0 - smoothstep(0.80, 0.88, skFy)) * skWall;
-        vec3 skGlass = mix(vec3(0.24, 0.34, 0.45), vec3(0.08, 0.14, 0.24), uSkNight);
-        diffuseColor.rgb = mix(diffuseColor.rgb * mix(0.95, 1.08, skBand), skGlass, skWin * mix(0.52, 0.82, uSkNight));
-        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.44, 0.54, 0.66), vec3(0.10, 0.15, 0.25), uSkNight), smoothstep(82.0, 148.0, abs(vSkWp.x)) * 0.42);`)
+        vec3 skSunMod = mix(vec3(0.84, 0.89, 0.98), vec3(1.14, 1.05, 0.94), clamp(vSkN.x * 0.5 + 0.5, 0.0, 1.0));
+        vec3 skCornice = mix(vec3(0.92, 0.88, 0.80), vec3(0.18, 0.22, 0.32), uSkNight);
+        vec3 skGlass = mix(vec3(0.22, 0.34, 0.48), vec3(0.06, 0.11, 0.20), uSkNight);
+        diffuseColor.rgb = mix(diffuseColor.rgb * mix(skSunMod, vec3(1.0), uSkNight), skCornice, skBand * 0.45);
+        diffuseColor.rgb = mix(diffuseColor.rgb, skGlass, skWin * mix(0.62, 0.86, uSkNight));
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.46, 0.56, 0.70), vec3(0.09, 0.14, 0.24), uSkNight), smoothstep(82.0, 148.0, abs(vSkWp.x)) * 0.40);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         float skRw = 1.0 - step(0.5, abs(vSkN.y)), skRh = abs(vSkN.x) > abs(vSkN.z) ? vSkWp.z : vSkWp.x;
         float skRm = smoothstep(0.16, 0.24, fract(skRh / 2.6)) * (1.0 - smoothstep(0.76, 0.84, fract(skRh / 2.6))) * smoothstep(0.26, 0.34, fract(vSkWp.y / 3.4)) * (1.0 - smoothstep(0.78, 0.86, fract(vSkWp.y / 3.4))) * skRw;
         roughnessFactor = mix(0.88, 0.28, skRm);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float skEw = 1.0 - step(0.5, abs(vSkN.y)), skEh = abs(vSkN.x) > abs(vSkN.z) ? vSkWp.z : vSkWp.x;
-        float skEm = smoothstep(0.18, 0.26, fract(skEh / 2.6)) * (1.0 - smoothstep(0.74, 0.82, fract(skEh / 2.6))) * smoothstep(0.28, 0.36, fract(vSkWp.y / 3.4)) * (1.0 - smoothstep(0.76, 0.84, fract(vSkWp.y / 3.4))) * skEw;
-        vec2 skC = vec2(skEh / 2.6, vSkWp.y / 3.4);
-        float skW = sin(skC.x * 1.47 + sin(skC.y * 2.13) * 1.6) * cos(skC.y * 1.31 - cos(skC.x * 0.89) * 1.35) * 0.5 + 0.5;
-        float skLit = smoothstep(0.58, 0.72, skW), skVar = 0.55 + 0.80 * (sin(skC.x * 2.91 + skC.y * 1.77) * 0.5 + 0.5);
-        float skCyan = smoothstep(0.80, 0.90, sin(skC.x * 3.17 - skC.y * 2.41) * 0.5 + 0.5);
-        totalEmissiveRadiance += mix(vec3(1.0, 0.72, 0.42), vec3(0.45, 0.78, 0.95), skCyan) * skLit * skVar * skEm * uSkNight;`)
+        vec2 skF = vec2(fract(skEh / 2.6), fract(vSkWp.y / 3.4));
+        float skEm = smoothstep(0.16, 0.22, skF.x) * (1.0 - smoothstep(0.78, 0.84, skF.x)) * smoothstep(0.26, 0.32, skF.y) * (1.0 - smoothstep(0.78, 0.84, skF.y)) * skEw;
+        vec2 skCell = floor(vec2(skEh / 2.6, vSkWp.y / 3.4));
+        float skH1 = sin(skCell.x * 1.47 + sin(skCell.y * 2.13) * 1.6) * cos(skCell.y * 1.31 - cos(skCell.x * 0.89) * 1.35) * 0.5 + 0.5;
+        float skH2 = sin(skCell.x * 2.91 + skCell.y * 1.77) * 0.5 + 0.5;
+        float skLit = step(0.56, skH1);
+        float skVar = 0.55 + 0.72 * skH2;
+        float skCyan = step(0.82, sin(skCell.x * 3.17 - skCell.y * 2.41) * 0.5 + 0.5);
+        totalEmissiveRadiance += mix(vec3(1.0, 0.74, 0.42), vec3(0.45, 0.78, 0.95), skCyan) * skLit * skVar * skEm * uSkNight;`)
   })
 }
 
@@ -272,7 +278,7 @@ export function createCoastalBackdrop(
 
   // Distant Vice Coast downtown Art Deco skyline silhouette (1 draw call, 648 tris, 0 extra textures).
   const uSkNight = { value: 0.0 }
-  const skylineTints = [0x748da6, 0x8299b0, 0x6f87a0, 0x90a6ba, 0x7a92aa, 0x8aa0b4].map((h) => new THREE.Color(h))
+  const skylineTints = [0x8ea4b8, 0x9caab8, 0x95a4b2, 0xabaeb4, 0x92a4b6, 0xa2acb6].map((h) => new THREE.Color(h))
   const skylineGeo = buildSteppedSkylineTowerGeo()
   const skylineMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.86, metalness: 0.06, envMapIntensity: 0.14 })
   applySkylineWindowShader(skylineMat, uSkNight)

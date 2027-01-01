@@ -8,9 +8,10 @@ import {
 import type { QualityTier } from '../../engine/renderer-core'
 import type { AtmosphereState, InstanceHandler, RenderSlice, SliceContext } from '../../engine/slice'
 import {
-  MESH_COASTAL_SHOP, MESH_COASTAL_SHOP_DOOR, MESH_DECO_HOTEL, MESH_DECO_PLANTER,
-  MESH_DECO_TOWER, MESH_HOTEL_ATM, MESH_NEON_BILLBOARD,
+  MESH_COASTAL_SHOP, MESH_COASTAL_SHOP_DOOR, MESH_CORAL_PALMS_APT, MESH_CORAL_PALMS_DOOR,
+  MESH_DECO_HOTEL, MESH_DECO_PLANTER, MESH_DECO_TOWER, MESH_HOTEL_ATM, MESH_NEON_BILLBOARD,
 } from '../world-abi'
+import { createApartmentsSubSlice } from './apartments'
 import { buildSplitEmissiveLod1Pools, createCoastalShopSubSlice } from './shop'
 
 const CAP_HOTEL = 12
@@ -104,6 +105,7 @@ export async function createSkylineSlice(
     bbFull, bbLod1,
     atmFull, atmLod1,
     shopSub,
+    aptSub,
   ] = await Promise.all([
     gltfLoader.loadAsync('./assets/deco_hotel.glb'),
     gltfLoader.loadAsync('./assets/deco_hotel_lod1.glb'),
@@ -116,6 +118,7 @@ export async function createSkylineSlice(
     gltfLoader.loadAsync('./assets/hotel_atm.glb'),
     gltfLoader.loadAsync('./assets/hotel_atm_lod1.glb'),
     createCoastalShopSubSlice(ctx, texLoader, gltfLoader, trackedTextures, ownedMaterials),
+    createApartmentsSubSlice(ctx, gltfLoader, trackedTextures, ownedMaterials),
   ])
 
   const hotelSignMats: THREE.MeshStandardMaterial[] = []
@@ -190,7 +193,7 @@ export async function createSkylineSlice(
   ]
   const fullPools = collectAll(full)
   const lod1Pools = collectAll(lod1)
-  const allPools = [...fullPools, ...lod1Pools, ...shopSub.allPools]
+  const allPools = [...fullPools, ...lod1Pools, ...shopSub.allPools, ...aptSub.allPools]
 
   const tmpPos = new THREE.Vector3(), tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ'), tmpQuat = new THREE.Quaternion()
   const tmpScale = new THREE.Vector3(), tmpMat = new THREE.Matrix4(), tmpColor = new THREE.Color(), tmpTint = new THREE.Color()
@@ -292,6 +295,8 @@ export async function createSkylineSlice(
       [MESH_HOTEL_ATM, handleAtm],
       [MESH_COASTAL_SHOP, shopSub.handleShop],
       [MESH_COASTAL_SHOP_DOOR, shopSub.handleDoor],
+      [MESH_CORAL_PALMS_APT, aptSub.handleApt],
+      [MESH_CORAL_PALMS_DOOR, aptSub.handleDoor],
     ],
     trackedTextures,
     beginFrame(atmosphere: AtmosphereState, telemetry) {
@@ -299,7 +304,9 @@ export async function createSkylineSlice(
       hotelHi = 0; hotelLo = 0; towerHi = 0; towerLo = 0; planterHi = 0; planterLo = 0
       bbHi = 0; bbLo = 0; bbLitHi = 0; bbLitLo = 0; bbDarkHi = 0; bbDarkLo = 0; atmHi = 0; atmLo = 0
       hotelLit = false; towerLit = false; atmLit = false; atmCooldown = false
-      shopSub.beginFrame(curNight, (telemetry.tick * 0.016) % 86400)
+      const simTimeS = (telemetry.tick * 0.016) % 86400
+      shopSub.beginFrame(curNight, simTimeS)
+      aptSub.beginFrame(curNight, simTimeS)
     },
     endFrame() {
       for (let i = 0; i < full.hotel.length; i++) full.hotel[i].count = hotelHi
@@ -319,6 +326,7 @@ export async function createSkylineSlice(
       for (let i = 0; i < fullPools.length; i++) fullPools[i].visible = fullPools[i].count > 0
       for (let i = 0; i < lod1Pools.length; i++) lod1Pools[i].visible = lod1Pools[i].count > 0
       shopSub.endFrame()
+      aptSub.endFrame()
       flushMeshPools(allPools)
 
       // Strict WorldClock Day=OFF (0.0) emissive contract; ramp brightly into AgX bloom at Dusk/Night.
@@ -351,9 +359,10 @@ export async function createSkylineSlice(
     applyQuality(tier: QualityTier) {
       useBgLod1 = true
       lodDistSq = tier === 'medium' ? 185 * 185 : 220 * 220
-      hotelLodDistSq = tier === 'medium' ? 22 * 22 : 65 * 65
-      bgLodDistSq = tier === 'medium' ? 45 * 45 : 85 * 85
+      hotelLodDistSq = tier === 'medium' ? 0 : 185 * 185
+      bgLodDistSq = 0
       shopSub.applyQuality(tier)
+      aptSub.applyQuality(tier)
       const castHi = tier === 'high'
       for (let i = 0; i < fullPools.length; i++) {
         fullPools[i].castShadow = castHi && isShadowCaster(fullPools[i].name)

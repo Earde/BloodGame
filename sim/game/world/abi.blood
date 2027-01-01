@@ -33,14 +33,16 @@ namespace sim.world
 ///   89 sfx_foliage_rustle_seq, 90 sfx_foliage_break_seq, 91 sfx_rock_chip_seq,
 ///   92 last_foliage_event_x, 93 last_foliage_event_z,
 ///   94 shop_door_open, 95 shop_register_cd, 96 shop_jukebox_on, 97 shop_marquee_broken,
-///   98 sfx_shop_door_seq, 99 sfx_shop_register_seq, 100 sfx_shop_jukebox_seq, 101 sfx_shop_marquee_seq]`
-pub const TELEMETRY_FLOATS: u64 = 102u64
+///   98 sfx_shop_door_seq, 99 sfx_shop_register_seq, 100 sfx_shop_jukebox_seq, 101 sfx_shop_marquee_seq,
+///   102 apt_door_open, 103 apt_mailbox_cd, 104 apt_intercom_cd, 105 apt_sconce_broken,
+///   106 sfx_apt_door_seq, 107 sfx_apt_intercom_seq, 108 sfx_apt_mailbox_seq, 109 sfx_apt_sconce_seq]`
+pub const TELEMETRY_FLOATS: u64 = 110u64
 
 /// Multiplayer snapshot wire format:
 /// 4 header + 8*10 vehicles + 2 clock + 6 fx/sfx + 8*10 characters + 8 char/pickup sfx
-/// + 8*6 inventory + 16 world interactions/sfx + 96 boulevard + 28 fuel + 28 skyline
-/// + 72 traffic + 44 foliage = 512 floats.
-pub const SNAPSHOT_MAGIC: f32 = 1350.0f32
+/// + 8*6 inventory + 16 world interactions/sfx + 96 boulevard + 28 fuel + 44 skyline
+/// + 72 traffic + 44 foliage = 528 floats.
+pub const SNAPSHOT_MAGIC: f32 = 1351.0f32
 pub const SNAPSHOT_CLOCK_OFFSET: u64 = 84u64
 pub const SNAPSHOT_FX_OFFSET: u64 = 86u64
 pub const SNAPSHOT_CHAR_OFFSET: u64 = 92u64
@@ -50,9 +52,9 @@ pub const SNAPSHOT_WORLD_INT_OFFSET: u64 = 228u64
 pub const SNAPSHOT_BOULEVARD_OFFSET: u64 = 244u64
 pub const SNAPSHOT_FUEL_OFFSET: u64 = 340u64
 pub const SNAPSHOT_SKYLINE_OFFSET: u64 = 368u64
-pub const SNAPSHOT_TRAFFIC_OFFSET: u64 = 396u64
-pub const SNAPSHOT_FOLIAGE_OFFSET: u64 = 468u64
-pub const SNAPSHOT_FLOATS: u64 = 512u64
+pub const SNAPSHOT_TRAFFIC_OFFSET: u64 = 412u64
+pub const SNAPSHOT_FOLIAGE_OFFSET: u64 = 484u64
+pub const SNAPSHOT_FLOATS: u64 = 528u64
 
 /// Pre-allocated upper bound on emitted render instances per frame.
 pub const MAX_INSTANCES: u64 = 2048u64
@@ -100,3 +102,5 @@ pub const MESH_ROCK_DUST: f32 = 78.0f32
 pub const MESH_ROCK_SPARK: f32 = 80.0f32
 pub const MESH_COASTAL_SHOP: f32 = 82.0f32
 pub const MESH_COASTAL_SHOP_DOOR: f32 = 84.0f32
+pub const MESH_CORAL_PALMS_APT: f32 = 86.0f32
+pub const MESH_CORAL_PALMS_DOOR: f32 = 88.0f32

@@ -28,7 +28,25 @@ pub fn write_skyline_snapshot(s: SkylineState, mut c: sim.core.FloatCursor, mut 
     let _ = c.write_f32(mut out, sh.sfx_marquee_shatter_seq.to_f32())
     let vmask: u32 = (if s.vista_marquee_0.state != sim.core.DESTRUCT_INTACT { 1u32 } else { 0u32 })
         | (if s.vista_marquee_1.state != sim.core.DESTRUCT_INTACT { 2u32 } else { 0u32 })
+        | (if s.vista_sconce_0.state != sim.core.DESTRUCT_INTACT { 4u32 } else { 0u32 })
+        | (if s.vista_sconce_1.state != sim.core.DESTRUCT_INTACT { 8u32 } else { 0u32 })
+        | (if s.apt.sconce_r.state != sim.core.DESTRUCT_INTACT { 16u32 } else { 0u32 })
     let _ = c.write_f32(mut out, vmask.to_f32())
+    let ap = s.apt
+    let _ = c.write_f32(mut out, if ap.door_open { 1.0f32 } else { 0.0f32 })
+    let _ = c.write_f32(mut out, ap.door_angle)
+    let _ = c.write_f32(mut out, ap.mailbox_it.state.to_f32())
+    let _ = c.write_f32(mut out, ap.mailbox_it.timer)
+    let _ = c.write_f32(mut out, ap.mailbox_it.uses.to_f32())
+    let _ = c.write_f32(mut out, ap.mailbox_loot_count.to_f32())
+    let _ = c.write_f32(mut out, ap.intercom_it.state.to_f32())
+    let _ = c.write_f32(mut out, ap.intercom_it.timer)
+    let _ = c.write_f32(mut out, ap.intercom_it.uses.to_f32())
+    if !c.write_destructible(mut out, ap.sconce) { return false }
+    let _ = c.write_f32(mut out, ap.sfx_door_seq.to_f32())
+    let _ = c.write_f32(mut out, ap.sfx_intercom_seq.to_f32())
+    let _ = c.write_f32(mut out, ap.sfx_mailbox_seq.to_f32())
+    let _ = c.write_f32(mut out, ap.sfx_sconce_shatter_seq.to_f32())
     true
 }
 
@@ -80,6 +98,8 @@ pub fn read_skyline_snapshot(mut s: SkylineState, mut c: sim.core.FloatCursor, d
     let vmask = vmask_f.to_u32()
     s.vista_marquee_0 = if (vmask & 1u32) != 0u32 { sim.core.Destructible { state: sim.core.DESTRUCT_BROKEN, hp: 0.0f32, timer: SHOP_MARQUEE_CFG.broken_hold } } else { sim.core.Destructible.new(SHOP_MARQUEE_CFG) }
     s.vista_marquee_1 = if (vmask & 2u32) != 0u32 { sim.core.Destructible { state: sim.core.DESTRUCT_BROKEN, hp: 0.0f32, timer: SHOP_MARQUEE_CFG.broken_hold } } else { sim.core.Destructible.new(SHOP_MARQUEE_CFG) }
+    s.vista_sconce_0 = if (vmask & 4u32) != 0u32 { sim.core.Destructible { state: sim.core.DESTRUCT_BROKEN, hp: 0.0f32, timer: APT_SCONCE_CFG.broken_hold } } else { sim.core.Destructible.new(APT_SCONCE_CFG) }
+    s.vista_sconce_1 = if (vmask & 8u32) != 0u32 { sim.core.Destructible { state: sim.core.DESTRUCT_BROKEN, hp: 0.0f32, timer: APT_SCONCE_CFG.broken_hold } } else { sim.core.Destructible.new(APT_SCONCE_CFG) }
     let sh = s.shop
     sh.door_open = d_open_f > 0.5f32
     sh.door_angle = d_ang
@@ -95,6 +115,34 @@ pub fn read_skyline_snapshot(mut s: SkylineState, mut c: sim.core.FloatCursor, d
     sh.sfx_jukebox_seq = s_juk
     sh.sfx_marquee_shatter_seq = s_marq
     s.shop = sh
+    let (_, ad_open_f) = c.read_f32(data)
+    let (_, ad_ang) = c.read_clamped_f32(data, 0.0f32, APT_DOOR_MAX_ANGLE)
+    let (_, mst) = c.read_u32(data)
+    let (_, mb_t) = c.read_clamped_f32(data, 0.0f32, 60.0f32)
+    let (_, muses) = c.read_u32(data)
+    let (_, mcnt) = c.read_u32(data)
+    let (_, ist) = c.read_u32(data)
+    let (_, ic_t) = c.read_clamped_f32(data, 0.0f32, 60.0f32)
+    let (_, iuses) = c.read_u32(data)
+    let (scok, sc) = c.read_destructible(data, APT_SCONCE_CFG)
+    if !scok { return false }
+    let (_, as_door) = c.read_u32(data)
+    let (_, as_ic) = c.read_u32(data)
+    let (_, as_mb) = c.read_u32(data)
+    let (_, as_sc) = c.read_u32(data)
+    let ap = s.apt
+    ap.door_open = ad_open_f > 0.5f32
+    ap.door_angle = ad_ang
+    ap.mailbox_it = sim.core.Interactable { state: if mst <= sim.core.INTERACT_COOLDOWN { mst } else { sim.core.INTERACT_IDLE }, timer: mb_t, radius: APT_MAILBOX_RADIUS, uses: muses }
+    ap.mailbox_loot_count = mcnt
+    ap.intercom_it = sim.core.Interactable { state: if ist <= sim.core.INTERACT_COOLDOWN { ist } else { sim.core.INTERACT_IDLE }, timer: ic_t, radius: APT_INTERCOM_RADIUS, uses: iuses }
+    ap.sconce = sc
+    ap.sconce_r = if (vmask & 16u32) != 0u32 { sim.core.Destructible { state: sim.core.DESTRUCT_BROKEN, hp: 0.0f32, timer: APT_SCONCE_CFG.broken_hold } } else { sim.core.Destructible.new(APT_SCONCE_CFG) }
+    ap.sfx_door_seq = as_door
+    ap.sfx_intercom_seq = as_ic
+    ap.sfx_mailbox_seq = as_mb
+    ap.sfx_sconce_shatter_seq = as_sc
+    s.apt = ap
     recount_broken(mut s)
     true
 }

@@ -25,6 +25,9 @@ const PROMPT_LABELS: Record<number, string> = {
   13: 'OPEN / CLOSE SHOP DOOR',
   14: 'ROB ESPRESSO REGISTER (+$180)',
   15: 'TOGGLE SURF JUKEBOX',
+  16: 'OPEN / CLOSE LOBBY DOOR',
+  17: 'RING RESIDENT INTERCOM',
+  18: 'CHECK MAILBOX (+$140)',
 }
 
 // Owned mask bits match sim/game/slices/interactions/inventory.blood (fists always owned).

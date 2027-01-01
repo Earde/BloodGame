@@ -23,7 +23,7 @@ test "initial scene emits grounded car flat asphalt track and painted markers wi
             road_count += 1u64
         } else if kind == MESH_BOX {
             box_count += 1u64
-        } else if kind == MESH_STASH_HOUSE || kind == MESH_SECURITY_DOOR || kind == MESH_STASH_CRATE || kind == MESH_WEAPON_PICKUP || kind == MESH_SPARK || kind == MESH_SIDEWALK || kind == MESH_STREETLAMP || kind == MESH_HYDRANT || kind == MESH_PALM || kind == MESH_SEAWALL || kind == MESH_WATER_SPRAY || kind == MESH_PAVILION || kind == MESH_BENCH || kind == MESH_BOLLARD || kind == MESH_FUEL_STORE || kind == MESH_FUEL_CANOPY || kind == MESH_FUEL_PUMP || kind == MESH_FUEL_DOOR || kind == MESH_FIREBALL || kind == MESH_DECO_HOTEL || kind == MESH_DECO_TOWER || kind == MESH_DECO_PLANTER || kind == MESH_NEON_BILLBOARD || kind == MESH_HOTEL_ATM || kind == MESH_VICE_CRUISER || kind == MESH_VCPD_CRUISER || kind == MESH_COASTAL_SHRUB || kind == MESH_COASTAL_FERN || kind == MESH_COASTAL_HEDGE || kind == MESH_LIMESTONE_BOULDER || kind == MESH_LEAF_BURST || kind == MESH_ROCK_CHIP || kind == MESH_ROCK_DUST || kind == MESH_ROCK_SPARK || kind == MESH_COASTAL_SHOP || kind == MESH_COASTAL_SHOP_DOOR {
+        } else if kind == MESH_STASH_HOUSE || kind == MESH_SECURITY_DOOR || kind == MESH_STASH_CRATE || kind == MESH_WEAPON_PICKUP || kind == MESH_SPARK || kind == MESH_SIDEWALK || kind == MESH_STREETLAMP || kind == MESH_HYDRANT || kind == MESH_PALM || kind == MESH_SEAWALL || kind == MESH_WATER_SPRAY || kind == MESH_PAVILION || kind == MESH_BENCH || kind == MESH_BOLLARD || kind == MESH_FUEL_STORE || kind == MESH_FUEL_CANOPY || kind == MESH_FUEL_PUMP || kind == MESH_FUEL_DOOR || kind == MESH_FIREBALL || kind == MESH_DECO_HOTEL || kind == MESH_DECO_TOWER || kind == MESH_DECO_PLANTER || kind == MESH_NEON_BILLBOARD || kind == MESH_HOTEL_ATM || kind == MESH_VICE_CRUISER || kind == MESH_VCPD_CRUISER || kind == MESH_COASTAL_SHRUB || kind == MESH_COASTAL_FERN || kind == MESH_COASTAL_HEDGE || kind == MESH_LIMESTONE_BOULDER || kind == MESH_LEAF_BURST || kind == MESH_ROCK_CHIP || kind == MESH_ROCK_DUST || kind == MESH_ROCK_SPARK || kind == MESH_COASTAL_SHOP || kind == MESH_COASTAL_SHOP_DOOR || kind == MESH_CORAL_PALMS_APT || kind == MESH_CORAL_PALMS_DOOR {
             let _ = kind
         } else {
             assert false
@@ -163,8 +163,8 @@ test "multiplayer snapshot round-trip converges players clock and sfx counters" 
         step_world(mut host, 0.016f32)
     }
 
-    let snap: [f32; 512] = [0.0f32; 512]
-    assert write_snapshot(host, mut snap) == 512u32
+    let snap: [f32; 528] = [0.0f32; 528]
+    assert write_snapshot(host, mut snap) == 528u32
 
     let client = World.new(42u32)
     assert set_local_player(mut client, 1u32)
@@ -185,8 +185,8 @@ test "apply_snapshot rejects NaN Inf stale and clamps out-of-range fields" {
     for _ in 0u64..15u64 {
         step_tick(mut host, sim.core.INPUT_THROTTLE, 0.016f32)
     }
-    let snap: [f32; 512] = [0.0f32; 512]
-    assert write_snapshot(host, mut snap) == 512u32
+    let snap: [f32; 528] = [0.0f32; 528]
+    assert write_snapshot(host, mut snap) == 528u32
 
     let s_nan_tick = snap
     s_nan_tick[1] = 0.0f32 / 0.0f32
@@ -232,8 +232,8 @@ test "reset increments reset_epoch and sfx_reset_seq and syncs cleanly over snap
     for _ in 0u64..12u64 {
         step_tick(mut host, sim.core.INPUT_THROTTLE, 0.016f32)
     }
-    let snap1: [f32; 512] = [0.0f32; 512]
-    assert write_snapshot(host, mut snap1) == 512u32
+    let snap1: [f32; 528] = [0.0f32; 528]
+    assert write_snapshot(host, mut snap1) == 528u32
     assert apply_snapshot(mut client, snap1) == 1u32
     assert client.tick == 12u64
 
@@ -242,8 +242,8 @@ test "reset increments reset_epoch and sfx_reset_seq and syncs cleanly over snap
     assert host.sfx_reset_seq == 1u32
     assert host.tick == 0u64
 
-    let snap_reset: [f32; 512] = [0.0f32; 512]
-    assert write_snapshot(host, mut snap_reset) == 512u32
+    let snap_reset: [f32; 528] = [0.0f32; 528]
+    assert write_snapshot(host, mut snap_reset) == 528u32
     assert apply_snapshot(mut client, snap_reset) == 1u32
     assert client.reset_epoch == 1u32
     assert client.sfx_reset_seq == 1u32
@@ -287,7 +287,7 @@ test "hot multiplayer tick and snapshot sync perform zero heap allocations" {
     assert set_player_input(mut host, 1u32, sim.core.INPUT_THROTTLE | sim.core.INPUT_RIGHT)
     assert set_local_player(mut client, 1u32)
 
-    let snap: [f32; 512] = [0.0f32; 512]
+    let snap: [f32; 528] = [0.0f32; 528]
     step_world(mut host, 0.016f32)
     let _ = write_snapshot(host, mut snap)
     let _ = apply_snapshot(mut client, snap)
@@ -300,20 +300,20 @@ test "hot multiplayer tick and snapshot sync perform zero heap allocations" {
 test "c abi export lifecycle works end to end" {
     let h = sim.sim_create(42u32)
     assert h != 0u64
-    assert sim.sim_snapshot_floats() == 512u32
+    assert sim.sim_snapshot_floats() == 528u32
     assert sim.sim_instance_stride() == 14u32
-    assert sim.sim_telemetry_floats() == 102u32
+    assert sim.sim_telemetry_floats() == 110u32
     assert sim.sim_set_time_of_day(h, 2150u32) == 1u32
     assert sim.sim_add_player(h, 1u32) == 1u32
     assert sim.sim_set_player_input(h, 0u32, sim.core.INPUT_THROTTLE) == 1u32
     assert sim.sim_step_world(h, 16u32) == 1u32
 
-    let tel: [f32; 102] = [0.0f32; 102]
-    assert sim.sim_write_telemetry(h, mut tel) == 102u32
+    let tel: [f32; 110] = [0.0f32; 110]
+    assert sim.sim_write_telemetry(h, mut tel) == 110u32
     assert tel[16] == 1.0f32
 
-    let snap: [f32; 512] = [0.0f32; 512]
-    assert sim.sim_write_snapshot(h, mut snap) == 512u32
+    let snap: [f32; 528] = [0.0f32; 528]
+    assert sim.sim_write_snapshot(h, mut snap) == 528u32
     assert snap[0] == SNAPSHOT_MAGIC
     assert sim.sim_destroy(h) == 1u32
 }
@@ -400,8 +400,8 @@ test "two players board distinct cars and reject occupied car hijack plus client
     let far = host.characters[1]
     far.x = -20.0f32; far.z = -50.0f32; far.near_vehicle = true
     host.characters[1] = far
-    let snap: [f32; 512] = [0.0f32; 512]
-    assert write_snapshot(host, mut snap) == 512u32
+    let snap: [f32; 528] = [0.0f32; 528]
+    assert write_snapshot(host, mut snap) == 528u32
     let client = World.new(42u32)
     assert apply_snapshot(mut client, snap) == 1u32
     assert !client.characters[1].near_vehicle

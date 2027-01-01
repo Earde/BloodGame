@@ -76,9 +76,17 @@ export interface SkylineAudioCounts {
   atmHack: number
   skylineRepair: number
   shopDoor: number
+  shopDoorOpen?: number
+  shopDoorClose?: number
   shopRegister: number
   shopJukebox: number
   shopMarquee: number
+  aptDoor: number
+  aptDoorOpen?: number
+  aptDoorClose?: number
+  aptIntercom: number
+  aptMailbox: number
+  aptSconce: number
   lastPan?: number
   lastDistGain?: number
   jukeLoopActive?: boolean

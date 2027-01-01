@@ -336,7 +336,7 @@ def _build_sign(mat: bpy.types.Material) -> bpy.types.Object:
 
 def _export_compact_lod1(out_dir: str, walls_mat: bpy.types.Material, trim_mat: bpy.types.Material,
                          sign_mat: bpy.types.Material, glow_mat: bpy.types.Material) -> str:
-    """Export lean exterior-only coastal_shop_lod1.glb (<= 95 KB, 4 meshes, closed-door proxy, 16px stubs)."""
+    """Export lean exterior-only coastal_shop_lod1.glb (<= 320 KB, 4 meshes, closed-door proxy, 16px stubs)."""
     for o in list(bpy.data.objects):
         bpy.data.objects.remove(o, do_unlink=True)
     for me in list(bpy.data.meshes):

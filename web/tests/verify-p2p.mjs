@@ -16,6 +16,7 @@ import { runPhase1C, runPhase1D, runPhase1E, runPhase1F } from './lib/p2p-phases
 import { runPhase1G } from './lib/p2p-phase1g.mjs'
 import { runPhase1H } from './lib/p2p-phase1h.mjs'
 import { runPhase1I } from './lib/p2p-phase1i.mjs'
+import { runPhase1J } from './lib/p2p-phase1j.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const webRoot = path.resolve(__dirname, '..')
@@ -196,6 +197,9 @@ async function main() {
     // PHASE 1I: Coastal commercial storefront doors, register rob, jukebox toggle & marquee shatter sync.
     const p1iMetrics = await runPhase1I(hostPage, clientPage)
 
+    // PHASE 1J: Coral Palms apartments lobby doors, intercom buzz, mailbox loot & globe sconce shatter sync.
+    const p1jMetrics = await runPhase1J(hostPage, clientPage)
+
     // PHASE 2: Reset beside cars -> both board Ferraris ([E]) -> drive/drift -> brake -> converge & verify audio parity.
     await hostPage.evaluate(() => { window.__GAME_DEBUG__.reset(42); window.__GAME_DEBUG__.setTimeOfDay(17.6) })
     await clientPage.waitForTimeout(250)
@@ -330,6 +334,7 @@ async function main() {
         phase1gTraffic: p1gMetrics,
         phase1hFoliage: p1hMetrics,
         phase1iCoastalShop: p1iMetrics,
+        phase1jCoralPalms: p1jMetrics,
         phase1CharAudio: { host: p1hAudio, client: p1cAudio },
         postExitPosError0M: Number(postExitErr0.toFixed(4)),
         postExitPosError1M: Number(postExitErr1.toFixed(4)),

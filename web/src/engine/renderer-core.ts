@@ -97,13 +97,13 @@ export function createRenderPipeline(options: RenderPipelineOptions): RenderPipe
       if (activeTier === 'medium') breaks.push(0.24, 1.0)
       else breaks.push(0.22, 1.0)
     },
-    parent: scene, shadowMapSize: 1536, shadowBias: -0.00018,
+    parent: scene, shadowMapSize: 1536, shadowBias: -0.00025,
     lightDirection: initialSunTowardSky.clone().negate(),
     lightIntensity: 3.0, lightNear: 1, lightFar: 260, lightMargin: 80, camera,
   })
   csm.fade = true
   patchCsmLastActiveCascade()
-  for (const light of csm.lights) light.shadow.normalBias = 0.012
+  for (const light of csm.lights) light.shadow.normalBias = 0.024
 
   const csmMaterials = new Set<THREE.Material>()
   const setupMaterial = (mat: THREE.Material): void => {

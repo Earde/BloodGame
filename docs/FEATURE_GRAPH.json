@@ -192,9 +192,9 @@
       "kind": "atomic-slice",
       "archetype": "architecture-interior",
       "priority": 2,
-      "status": "ready",
+      "status": "in_build",
       "dependsOn": ["F08a-coastal-commercial-storefront"],
-      "specPath": null,
+      "specPath": "docs/features/08b-art-deco-residential-apartments.md",
       "acceptanceCriteria": [
         "Replace 3 cloned deco_hotel slots (z=-54.5, hero enterable z=-4.0, z=47.5) with 4-story Streamline Moderne apartment GLB + _lod1.glb",
         "Cantilevered brass balconies, rooftop water tower, buzzer intercom lobby, lootable mailboxes, per-unit night lighting, and shootable balcony sconces",

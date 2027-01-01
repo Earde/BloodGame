@@ -185,10 +185,42 @@ test "all skyline footprints clear fuel lockup planters and each other" {
     let (_, t3z) = sim.slices.skyline.tower_pos(3u64)
     assert sim.core.abs_f32(t3z - sim.slices.skyline.SHOP_HERO_Z) > 12.0f32
     assert !sim.slices.skyline.is_inside_shop(sim.slices.skyline.ATM_X, sim.slices.skyline.ATM_Z)
-    // Split planter walls leave open gap at idx 11 (z=12.0), and patio props clear ATM/billboards/planters.
+    // Split planter walls leave open gaps at idx 9 (z=-4.0, apt) and idx 11 (z=12.0, shop).
     let s_sp = sim.slices.skyline.SkylineState.new()
     let (_, _, gap_hit) = sim.slices.skyline.resolve_skyline_collisions(s_sp, sim.slices.skyline.PLANTER_X, 12.0f32, 0.34f32, false)
     assert !gap_hit
+    let (_, _, apt_gap_hit) = sim.slices.skyline.resolve_skyline_collisions(s_sp, sim.slices.skyline.PLANTER_X, -4.0f32, 0.34f32, false)
+    assert !apt_gap_hit
+    // All 3 Coral Palms apartment slots (1, 4, 7) clear fuel store, lockup, ATM, billboards & towers.
+    let apt_cx = (sim.slices.skyline.APT_MIN_X + sim.slices.skyline.APT_MAX_X) * 0.5f32
+    let apt_hx = (sim.slices.skyline.APT_MAX_X - sim.slices.skyline.APT_MIN_X) * 0.5f32
+    let apt_hz = sim.slices.skyline.APT_HALF_Z
+    let apt_slots: [u64; 3] = [1u64, sim.slices.skyline.APT_HERO_IDX, 7u64]
+    for ai in 0u64..3u64 {
+        let (_, apt_cz) = sim.slices.skyline.hotel_pos(apt_slots[ai])
+        assert box_clears_zone(apt_cx, apt_cz, apt_hx, apt_hz, fuel_store)
+        assert box_clears_zone(apt_cx, apt_cz, apt_hx, apt_hz, lockup)
+        assert box_clears_zone(apt_cx, apt_cz, apt_hx, apt_hz, planters)
+        assert box_clears_zone(apt_cx, apt_cz, apt_hx, apt_hz, sim.core.Aabb2 {
+            min_x: sim.slices.skyline.ATM_X - sim.slices.skyline.ATM_HX,
+            min_z: sim.slices.skyline.ATM_Z - sim.slices.skyline.ATM_HZ,
+            max_x: sim.slices.skyline.ATM_X + sim.slices.skyline.ATM_HX,
+            max_z: sim.slices.skyline.ATM_Z + sim.slices.skyline.ATM_HZ,
+        })
+        for bi in 0u64..sim.slices.skyline.BILLBOARD_COUNT {
+            let (bx, bz) = sim.slices.skyline.billboard_pos(bi)
+            assert box_clears_zone(apt_cx, apt_cz, apt_hx, apt_hz, sim.core.Aabb2 {
+                min_x: bx - sim.slices.skyline.BILLBOARD_HX, min_z: bz - sim.slices.skyline.BILLBOARD_HZ,
+                max_x: bx + sim.slices.skyline.BILLBOARD_HX, max_z: bz + sim.slices.skyline.BILLBOARD_HZ,
+            })
+        }
+        for t in 0u64..sim.slices.skyline.TOWER_COUNT {
+            let (tx, tz) = sim.slices.skyline.tower_pos(t)
+            assert box_clears_zone(apt_cx, apt_cz, apt_hx, apt_hz, sim.core.Aabb2 {
+                min_x: tx - tower_hx, min_z: tz - tower_hz, max_x: tx + tower_hx, max_z: tz + tower_hz,
+            })
+        }
+    }
     assert box_clears_zone(-29.35f32, 7.25f32, 0.50f32, 0.80f32, planters)
     assert box_clears_zone(-29.35f32, 13.75f32, 0.50f32, 0.80f32, planters)
     assert box_clears_zone(-29.85f32, 8.98f32, 0.28f32, 0.28f32, planters)

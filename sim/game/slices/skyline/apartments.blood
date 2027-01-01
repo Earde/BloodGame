@@ -1,0 +1,330 @@
+namespace sim.slices.skyline
+
+/// Enterable 4-story Streamline Moderne Coastal Apartments ("CORAL PALMS") slice module.
+/// Replaces hotel slots [1, 4, 7] (z = -54.5, -4.0 hero, 47.5) and skips planter index 9 (z = -4.0).
+pub const APT_HERO_IDX: u64 = 4u64
+pub const APT_PLANTER_GAP_IDX: u64 = 9u64
+
+pub const APT_HERO_Z: f32 = -4.0f32
+pub const APT_MIN_X: f32 = -38.25f32
+pub const APT_MAX_X: f32 = -29.85f32
+pub const APT_HALF_Z: f32 = 5.60f32
+
+pub const APT_DOOR_X: f32 = -29.85f32
+pub const APT_DOOR_Z: f32 = APT_HERO_Z
+pub const APT_DOOR_RADIUS: f32 = 1.55f32
+pub const APT_DOOR_MAX_ANGLE: f32 = 1.48f32
+
+pub const APT_INTERCOM_X: f32 = -30.14f32
+pub const APT_INTERCOM_Z: f32 = -2.80f32
+pub const APT_INTERCOM_RADIUS: f32 = 1.95f32
+pub const APT_INTERCOM_COOLDOWN_S: f32 = 6.0f32
+
+pub const APT_MAILBOX_X: f32 = -32.65f32
+pub const APT_MAILBOX_Z: f32 = -9.24f32
+pub const APT_MAILBOX_RADIUS: f32 = 2.15f32
+pub const APT_MAILBOX_CASH: u32 = 140u32
+pub const APT_MAILBOX_COOLDOWN_S: f32 = 30.0f32
+
+pub const APT_SCONCE_X: f32 = -29.75f32
+pub const APT_SCONCE_Y: f32 = 2.00f32
+
+pub const APT_FLOOR_Y: f32 = 0.035f32
+
+pub const PROMPT_APT_DOOR: u32 = 16u32
+pub const PROMPT_APT_INTERCOM: u32 = 17u32
+pub const PROMPT_APT_MAILBOX: u32 = 18u32
+
+pub const FLAG_APT_INTERCOM_ACTIVE: f32 = 16.0f32
+pub const FLAG_APT_SCONCE_INTACT: f32 = 32.0f32
+pub const FLAG_APT_SCONCE_TRANSITION: f32 = 64.0f32
+pub const FLAG_APT_MAILBOX_CD: f32 = 128.0f32
+pub const FLAG_APT_SCONCE_R_INTACT: f32 = 256.0f32
+pub const FLAG_APT_SCONCE_R_TRANSITION: f32 = 512.0f32
+
+pub const SKY_HIT_APT_SCONCE: u32 = 4u32
+
+pub const APT_SCONCE_CFG: sim.core.DestructibleConfig = sim.core.DestructibleConfig {
+    max_hp: 20.0f32, fall_duration: 0.25f32, broken_hold: 20.0f32, repair_duration: 1.4f32,
+}
+
+@derive(Copy)
+pub struct ApartmentState {
+    pub door_open: bool = false
+    pub door_angle: f32 = 0.0f32
+    pub mailbox_it: sim.core.Interactable = sim.core.Interactable { state: 0u32, timer: 0.0f32, radius: 2.15f32, uses: 0u32 }
+    pub mailbox_loot_count: u32 = 0u32
+    pub intercom_it: sim.core.Interactable = sim.core.Interactable { state: 0u32, timer: 0.0f32, radius: 1.95f32, uses: 0u32 }
+    pub sconce: sim.core.Destructible = sim.core.Destructible { state: 0u32, hp: 20.0f32, timer: 0.0f32 }
+    pub sconce_r: sim.core.Destructible = sim.core.Destructible { state: 0u32, hp: 20.0f32, timer: 0.0f32 }
+    pub sfx_door_seq: u32 = 0u32
+    pub sfx_intercom_seq: u32 = 0u32
+    pub sfx_mailbox_seq: u32 = 0u32
+    pub sfx_sconce_shatter_seq: u32 = 0u32
+}
+
+pub fn is_apt_slot(idx: u64) -> bool {
+    idx == 1u64 || idx == APT_HERO_IDX || idx == 7u64
+}
+
+pub fn ApartmentState.new() -> ApartmentState {
+    ApartmentState {
+        door_open: false,
+        door_angle: 0.0f32,
+        mailbox_it: sim.core.Interactable.new(APT_MAILBOX_RADIUS),
+        mailbox_loot_count: 0u32,
+        intercom_it: sim.core.Interactable.new(APT_INTERCOM_RADIUS),
+        sconce: sim.core.Destructible.new(APT_SCONCE_CFG),
+        sconce_r: sim.core.Destructible.new(APT_SCONCE_CFG),
+        sfx_door_seq: 0u32,
+        sfx_intercom_seq: 0u32,
+        sfx_mailbox_seq: 0u32,
+        sfx_sconce_shatter_seq: 0u32,
+    }
+}
+
+pub fn ApartmentState.reset(mut a: ApartmentState) {
+    a.door_open = false
+    a.door_angle = 0.0f32
+    a.mailbox_it = sim.core.Interactable.new(APT_MAILBOX_RADIUS)
+    a.mailbox_loot_count = 0u32
+    a.intercom_it = sim.core.Interactable.new(APT_INTERCOM_RADIUS)
+    a.sconce = sim.core.Destructible.new(APT_SCONCE_CFG)
+    a.sconce_r = sim.core.Destructible.new(APT_SCONCE_CFG)
+    a.sfx_door_seq = 0u32
+    a.sfx_intercom_seq = 0u32
+    a.sfx_mailbox_seq = 0u32
+    a.sfx_sconce_shatter_seq = 0u32
+}
+
+pub fn is_apt_mailbox_cooling_down(a: ApartmentState) -> bool {
+    a.mailbox_it.state == sim.core.INTERACT_COOLDOWN
+}
+
+pub fn is_apt_intercom_active(a: ApartmentState) -> bool {
+    a.intercom_it.state == sim.core.INTERACT_COOLDOWN
+}
+
+pub fn is_inside_apt(x: f32, z: f32) -> bool {
+    x >= APT_MIN_X + 0.10f32 && x <= APT_MAX_X - 0.10f32
+        && z >= APT_HERO_Z - APT_HALF_Z + 0.10f32 && z <= APT_HERO_Z + APT_HALF_Z - 0.10f32
+}
+
+pub fn apt_walk_min_x(z: f32, default_min_x: f32) -> f32 {
+    if z >= -8.2f32 && z <= 0.2f32 { -37.45f32 } else { default_min_x }
+}
+
+pub fn apt_floor_height(x: f32, z: f32) -> f32 {
+    if is_inside_apt(x, z) { APT_FLOOR_Y } else { 0.0f32 }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn step_apt(mut a: ApartmentState, dt: f32) -> bool {
+    let target = if a.door_open { APT_DOOR_MAX_ANGLE } else { 0.0f32 }
+    let diff = target - a.door_angle
+    let norm = sim.core.clamp_f32(a.door_angle / APT_DOOR_MAX_ANGLE, 0.0f32, 1.0f32)
+    let speed = 1.45f32 + 4.4f32 * std.f32.sin(norm * 3.1415927f32)
+    let step = speed * dt
+    a.door_angle = if sim.core.abs_f32(diff) <= step { target } else if diff > 0.0f32 { a.door_angle + step } else { a.door_angle - step }
+    let _ = a.mailbox_it.step(dt)
+    let _ = a.intercom_it.step(dt)
+    let sc = a.sconce
+    let ev_l = sc.step(APT_SCONCE_CFG, dt)
+    a.sconce = sc
+    let sr = a.sconce_r
+    let ev_r = sr.step(APT_SCONCE_CFG, dt)
+    a.sconce_r = sr
+    ev_l.repaired || ev_r.repaired
+}
+
+@budget(max_heap_allocs: 0)
+pub fn resolve_apt_collisions(a: ApartmentState, x: f32, z: f32, radius: f32, is_vehicle: bool) -> (f32, f32, bool) {
+    let px = x; let pz = z; let hit = false
+    // Solid vista apartment slots 1 and 7.
+    let vistas: [u64; 2] = [1u64, 7u64]
+    for vi in 0u64..2u64 {
+        let (_, vz) = hotel_pos(vistas[vi])
+        let box = sim.core.Aabb2 { min_x: APT_MIN_X, min_z: vz - APT_HALF_Z, max_x: APT_MAX_X, max_z: vz + APT_HALF_Z }
+        let po = sim.core.push_out_aabb(sim.core.Circle2 { x: px, z: pz, r: radius }, box)
+        if po.hit { px += po.nx * po.depth; pz += po.nz * po.depth; hit = true }
+    }
+    // Vehicles cannot enter the hero lobby vestibule.
+    if is_vehicle {
+        let hbox = sim.core.Aabb2 { min_x: APT_MIN_X, min_z: APT_HERO_Z - APT_HALF_Z, max_x: APT_MAX_X, max_z: APT_HERO_Z + APT_HALF_Z }
+        let po = sim.core.push_out_aabb(sim.core.Circle2 { x: px, z: pz, r: radius }, hbox)
+        if po.hit { px += po.nx * po.depth; pz += po.nz * po.depth; hit = true }
+        return (px, pz, hit)
+    }
+    // Enterable hero lobby walls (back, north, south, front piers leaving 1.8m doorway).
+    let back = sim.core.Aabb2 { min_x: APT_MIN_X - 0.1f32, min_z: APT_HERO_Z - APT_HALF_Z, max_x: APT_MIN_X + 0.35f32, max_z: APT_HERO_Z + APT_HALF_Z }
+    let north = sim.core.Aabb2 { min_x: APT_MIN_X, min_z: APT_HERO_Z + APT_HALF_Z - 0.35f32, max_x: APT_MAX_X, max_z: APT_HERO_Z + APT_HALF_Z }
+    let south = sim.core.Aabb2 { min_x: APT_MIN_X, min_z: APT_HERO_Z - APT_HALF_Z, max_x: APT_MAX_X, max_z: APT_HERO_Z - APT_HALF_Z + 0.35f32 }
+    let f_south = sim.core.Aabb2 { min_x: APT_MAX_X - 0.32f32, min_z: APT_HERO_Z - APT_HALF_Z, max_x: APT_MAX_X, max_z: APT_HERO_Z - 0.90f32 }
+    let f_north = sim.core.Aabb2 { min_x: APT_MAX_X - 0.32f32, min_z: APT_HERO_Z + 0.90f32, max_x: APT_MAX_X, max_z: APT_HERO_Z + APT_HALF_Z }
+    let bench = sim.core.Aabb2 { min_x: -33.85f32, min_z: 0.32f32, max_x: -31.95f32, max_z: 1.04f32 }
+    let console = sim.core.Aabb2 { min_x: -36.65f32, min_z: -0.88f32, max_x: -35.25f32, max_z: -0.42f32 }
+    let side_tbl = sim.core.Aabb2 { min_x: -31.87f32, min_z: 0.38f32, max_x: -31.27f32, max_z: 0.98f32 }
+    let walls: [sim.core.Aabb2; 8] = [back, north, south, f_south, f_north, bench, console, side_tbl]
+    for i in 0u64..8u64 {
+        let po = sim.core.push_out_aabb(sim.core.Circle2 { x: px, z: pz, r: radius }, walls[i])
+        if po.hit { px += po.nx * po.depth; pz += po.nz * po.depth; hit = true }
+    }
+    if a.door_angle < 0.55f32 {
+        let dbox = sim.core.Aabb2 { min_x: APT_MAX_X - 0.16f32, min_z: APT_HERO_Z - 0.92f32, max_x: APT_MAX_X + 0.08f32, max_z: APT_HERO_Z + 0.92f32 }
+        let po = sim.core.push_out_aabb(sim.core.Circle2 { x: px, z: pz, r: radius }, dbox)
+        if po.hit { px += po.nx * po.depth; pz += po.nz * po.depth; hit = true }
+    }
+    (px, pz, hit)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn nearest_apt_prompt(a: ApartmentState, x: f32, z: f32) -> (u32, f32) {
+    let best_p = 0u32; let best_d = 1.0e9f32
+    if x >= -30.55f32 {
+        let ddx = x - APT_DOOR_X; let ddz = z - APT_DOOR_Z
+        let dd = ddx * ddx + ddz * ddz
+        if dd <= APT_DOOR_RADIUS * APT_DOOR_RADIUS {
+            best_p = PROMPT_APT_DOOR; best_d = dd
+        }
+    }
+    if !is_apt_intercom_active(a) {
+        let idx = x - APT_INTERCOM_X; let idz = z - APT_INTERCOM_Z
+        let id = idx * idx + idz * idz
+        if id <= APT_INTERCOM_RADIUS * APT_INTERCOM_RADIUS && id < best_d {
+            best_p = PROMPT_APT_INTERCOM; best_d = id
+        }
+    }
+    if !is_apt_mailbox_cooling_down(a) {
+        let mdx = x - APT_MAILBOX_X; let mdz = z - APT_MAILBOX_Z
+        let md = mdx * mdx + mdz * mdz
+        if md <= APT_MAILBOX_RADIUS * APT_MAILBOX_RADIUS && md < best_d {
+            best_p = PROMPT_APT_MAILBOX; best_d = md
+        }
+    }
+    (best_p, best_d)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn toggle_apt_door(mut a: ApartmentState) {
+    a.door_open = !a.door_open
+    a.sfx_door_seq += 1u32
+}
+
+@budget(max_heap_allocs: 0)
+pub fn trigger_apt_intercom(mut a: ApartmentState) -> bool {
+    if !a.intercom_it.toggle(APT_INTERCOM_COOLDOWN_S) { return false }
+    a.sfx_intercom_seq += 1u32
+    true
+}
+
+@budget(max_heap_allocs: 0)
+pub fn try_loot_apt_mailbox(mut a: ApartmentState) -> bool {
+    if !a.mailbox_it.toggle(APT_MAILBOX_COOLDOWN_S) { return false }
+    a.mailbox_loot_count += 1u32
+    a.sfx_mailbox_seq += 1u32
+    true
+}
+
+/// Read-only ray query testing flanking exterior balcony globe sconces on all 3 Coral Palms slots.
+/// Returns `(hit, dist_t, target_slot, kind, hx, hy, hz)` where `target_slot`: 0=hero L(+1.32), 1=vs0, 2=vs1, 3=hero R(-1.32).
+@budget(max_heap_allocs: 0)
+pub fn query_apt_weapon_hit(
+    a: ApartmentState,
+    vs0: sim.core.Destructible,
+    vs1: sim.core.Destructible,
+    ox: f32, oz: f32, yaw: f32, range: f32,
+) -> (bool, f32, u32, u32, f32, f32, f32) {
+    let ray = sim.core.Ray2 { ox: ox, oz: oz, dx: -std.f32.sin(yaw), dz: -std.f32.cos(yaw) }
+    let best_t = range + 1.0f32
+    let found = false; let slot = 0u32
+    let hx = 0.0f32; let hy = APT_SCONCE_Y; let hz = 0.0f32
+    let slots: [u64; 3] = [APT_HERO_IDX, 1u64, 7u64]
+    let offs: [f32; 2] = [-1.32f32, 1.32f32]
+    for si in 0u64..3u64 {
+        let (_, az) = hotel_pos(slots[si])
+        for oi in 0u64..2u64 {
+            let sc = if si == 0u64 { (if oi == 0u64 { a.sconce_r } else { a.sconce }) } else if si == 1u64 { vs0 } else { vs1 }
+            if sc.state != sim.core.DESTRUCT_INTACT { continue }
+            let sz = az + offs[oi]
+            let t = sim.core.ray_vs_circle(ray, sim.core.Circle2 { x: APT_SCONCE_X, z: sz, r: 0.45f32 }, range)
+            if t >= 0.0f32 && t < best_t {
+                best_t = t; found = true
+                slot = if si == 0u64 && oi == 0u64 { 3u32 } else { si.to_u32() }
+                hx = APT_SCONCE_X + 0.14f32; hz = sz
+            }
+        }
+    }
+    (found, best_t, slot, SKY_HIT_APT_SCONCE, hx, hy, hz)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn commit_apt_weapon_hit(
+    mut a: ApartmentState,
+    mut vs0: sim.core.Destructible,
+    mut vs1: sim.core.Destructible,
+    slot: u32,
+    damage: f32,
+) -> bool {
+    let broke = false
+    if slot == 0u32 {
+        let sc = a.sconce
+        broke = sc.damage(damage)
+        a.sconce = sc
+    } else if slot == 3u32 {
+        let sr = a.sconce_r
+        broke = sr.damage(damage)
+        a.sconce_r = sr
+    } else if slot == 1u32 {
+        broke = vs0.damage(damage)
+    } else if slot == 2u32 {
+        broke = vs1.damage(damage)
+    }
+    if broke { a.sfx_sconce_shatter_seq += 1u32 }
+    broke
+}
+
+@budget(max_heap_allocs: 0)
+pub fn emit_apartments(
+    a: ApartmentState, vs0: sim.core.Destructible, vs1: sim.core.Destructible,
+    mut out: Vec<f32>, max_inst: u64,
+    m_apt: f32, m_door: f32, night: f32,
+) {
+    let night_em = if night > NIGHT_ON_THRESHOLD { sim.core.FLAG_EMISSIVE } else { sim.core.FLAG_NONE }
+    let slots: [u64; 3] = [1u64, APT_HERO_IDX, 7u64]
+    for si in 0u64..3u64 {
+        let idx = slots[si]
+        let (ax, az) = hotel_pos(idx)
+        let id = sim.core.EntityIdentity { archetype_id: 10u32, variant_id: idx.to_u32(), seed: 1000u32 + idx.to_u32() * 23u32, flags: 0u32 }
+        let (tr, tg, tb) = sim.core.variant_tint(id, 0.03f32)
+        let sc_l = if idx == 1u64 { vs0 } else if idx == 7u64 { vs1 } else { a.sconce }
+        let sc_r = if idx == 1u64 { vs0 } else if idx == 7u64 { vs1 } else { a.sconce_r }
+        let fl = night_em
+        if sc_l.state == sim.core.DESTRUCT_INTACT { fl += FLAG_APT_SCONCE_INTACT }
+        else if sc_l.state == sim.core.DESTRUCT_FALLING || sc_l.state == sim.core.DESTRUCT_REPAIRING { fl += FLAG_APT_SCONCE_TRANSITION }
+        if sc_r.state == sim.core.DESTRUCT_INTACT { fl += FLAG_APT_SCONCE_R_INTACT }
+        else if sc_r.state == sim.core.DESTRUCT_FALLING || sc_r.state == sim.core.DESTRUCT_REPAIRING { fl += FLAG_APT_SCONCE_R_TRANSITION }
+        let door_ang = 0.0f32
+        if idx == APT_HERO_IDX {
+            if is_apt_intercom_active(a) { fl += FLAG_APT_INTERCOM_ACTIVE }
+            if is_apt_mailbox_cooling_down(a) { fl += FLAG_APT_MAILBOX_CD }
+            door_ang = a.door_angle
+        }
+        let _ = sim.core.push_instance(mut out, max_inst, m_apt, ax, 0.0f32, az, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32, tr, tg, tb, fl)
+        // Double brass-and-glass lobby doors: closed flush across doorway at door_ang=0, swinging outward (+X) when open.
+        let _ = sim.core.push_instance(mut out, max_inst, m_door, APT_DOOR_X, APT_FLOOR_Y, az - 0.89f32, 3.1415927f32 + door_ang, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, night_em)
+        let _ = sim.core.push_instance(mut out, max_inst, m_door, APT_DOOR_X, APT_FLOOR_Y, az + 0.89f32, -door_ang, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, night_em)
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn write_apt_telemetry(a: ApartmentState, mut out: [f32], offset: u64) {
+    if out.len() < offset + 8u64 { return }
+    out[offset + 0u64] = if a.door_open { 1.0f32 } else { 0.0f32 }
+    out[offset + 1u64] = if is_apt_mailbox_cooling_down(a) { 1.0f32 } else { 0.0f32 }
+    out[offset + 2u64] = if is_apt_intercom_active(a) { 1.0f32 } else { 0.0f32 }
+    out[offset + 3u64] = if a.sconce.state != sim.core.DESTRUCT_INTACT || a.sconce_r.state != sim.core.DESTRUCT_INTACT { 1.0f32 } else { 0.0f32 }
+    out[offset + 4u64] = a.sfx_door_seq.to_f32()
+    out[offset + 5u64] = a.sfx_intercom_seq.to_f32()
+    out[offset + 6u64] = a.sfx_mailbox_seq.to_f32()
+    out[offset + 7u64] = a.sfx_sconce_shatter_seq.to_f32()
+}

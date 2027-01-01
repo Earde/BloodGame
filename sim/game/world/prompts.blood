@@ -1,0 +1,184 @@
+namespace sim.world
+
+/// On-foot contextual prompt resolution and action dispatch helpers extracted from actors.blood
+/// to keep per-function cyclomatic complexity low and actors.blood well under the SLOC budget.
+pub fn resolve_on_foot_prompt(w: World, ch: sim.slices.character.Character, actor_idx: u64) -> (u32, u32, f32) {
+    let (near_car, best_vid, car_d) = find_nearest_unoccupied_car(w, ch, actor_idx)
+    let (prop_kind, prop_d_sq) = sim.slices.interactions.nearest_prompt(w.lockup, ch.x, ch.z)
+    let (fuel_kind, fuel_d_sq) = sim.slices.fuel.nearest_fuel_prompt(
+        w.fuel, ch.x, ch.z,
+        sim.slices.interactions.PROMPT_FUEL_PUMP,
+        sim.slices.interactions.PROMPT_FUEL_DOOR,
+        sim.slices.interactions.PROMPT_CASH_REGISTER,
+        sim.slices.interactions.PROMPT_FUEL_BREAKER,
+    )
+    let (sky_kind, sky_d_sq) = sim.slices.skyline.nearest_skyline_prompt(w.skyline, ch.x, ch.z)
+    let (hij_kind, hij_idx, hij_d_sq) = sim.slices.traffic.nearest_hijack_prompt(w.traffic, ch.x, ch.z)
+    let chosen = sim.slices.interactions.PROMPT_NONE
+    let best_d_sq = 1.0e9f32
+    let out_vid = best_vid
+    if near_car { chosen = sim.slices.interactions.PROMPT_CAR; best_d_sq = car_d * car_d }
+    if prop_kind != sim.slices.interactions.PROMPT_NONE && prop_d_sq < best_d_sq {
+        chosen = prop_kind; best_d_sq = prop_d_sq
+    }
+    if fuel_kind != sim.slices.interactions.PROMPT_NONE && fuel_d_sq < best_d_sq {
+        chosen = fuel_kind; best_d_sq = fuel_d_sq
+    }
+    if sky_kind != sim.slices.interactions.PROMPT_NONE && sky_d_sq < best_d_sq {
+        chosen = sky_kind; best_d_sq = sky_d_sq
+    }
+    if hij_kind != sim.slices.interactions.PROMPT_NONE && hij_d_sq < best_d_sq {
+        chosen = hij_kind
+        out_vid = sim.core.MAX_PLAYERS.to_u32() + hij_idx.to_u32()
+    }
+    (chosen, out_vid, car_d)
+}
+
+priv fn dispatch_lockup_prompt(
+    mut w: World, mut inv: sim.slices.interactions.PlayerInventory, chosen: u32, night: f32,
+) -> bool {
+    if chosen == sim.slices.interactions.PROMPT_DOOR_OPEN || chosen == sim.slices.interactions.PROMPT_DOOR_CLOSE {
+        let _ = sim.slices.interactions.toggle_unlocked_door(mut w.lockup)
+        return true
+    }
+    if chosen == sim.slices.interactions.PROMPT_CRATE {
+        if sim.slices.interactions.try_loot_crate(mut w.lockup) {
+            sim.slices.interactions.grant_rifle_and_refill(mut inv)
+        }
+        return true
+    }
+    if chosen == sim.slices.interactions.PROMPT_LIGHT_SWITCH {
+        sim.slices.interactions.toggle_light_switch(mut w.lockup, night)
+        return true
+    }
+    false
+}
+
+priv fn dispatch_fuel_prompt(
+    mut w: World, mut ch: sim.slices.character.Character, chosen: u32, night: f32,
+) -> bool {
+    if chosen == sim.slices.interactions.PROMPT_FUEL_PUMP {
+        if sim.slices.fuel.trigger_refuel(mut w.fuel) { ch.stamina = 1.0f32 }
+        return true
+    }
+    if chosen == sim.slices.interactions.PROMPT_FUEL_DOOR {
+        sim.slices.fuel.toggle_store_door(mut w.fuel)
+        return true
+    }
+    if chosen == sim.slices.interactions.PROMPT_CASH_REGISTER {
+        let _ = sim.slices.fuel.try_rob_register(mut w.fuel)
+        return true
+    }
+    if chosen == sim.slices.interactions.PROMPT_FUEL_BREAKER {
+        sim.slices.fuel.toggle_store_lights(mut w.fuel, night)
+        return true
+    }
+    false
+}
+
+priv fn dispatch_skyline_prompt(mut w: World, chosen: u32) -> bool {
+    if chosen == sim.slices.skyline.PROMPT_ATM {
+        if sim.slices.skyline.try_hack_atm(mut w.skyline) {
+            w.fuel.cash_total += sim.slices.skyline.ATM_REWARD_CASH
+            if w.fuel.wanted_level < 1u32 { w.fuel.wanted_level = 1u32 }
+            w.fuel.heat_timer = sim.slices.skyline.ATM_COOLDOWN_S
+            w.fuel.sfx_alarm_seq += 1u32
+        }
+        return true
+    }
+    if chosen == sim.slices.skyline.PROMPT_SHOP_DOOR {
+        sim.slices.skyline.toggle_shop_door(mut w.skyline.shop)
+        return true
+    }
+    if chosen == sim.slices.skyline.PROMPT_SHOP_REGISTER {
+        if sim.slices.skyline.try_rob_shop_register(mut w.skyline.shop) {
+            w.fuel.cash_total += sim.slices.skyline.SHOP_REGISTER_CASH
+            if w.fuel.wanted_level < 1u32 { w.fuel.wanted_level = 1u32 }
+            w.fuel.heat_timer = sim.slices.skyline.SHOP_REGISTER_COOLDOWN_S
+            w.fuel.sfx_alarm_seq += 1u32
+            if w.impact_shake < 0.08f32 { w.impact_shake = 0.08f32 }
+            sim.slices.foliage.spawn_rock_chip_burst(mut w.foliage, mut w.rng, sim.slices.skyline.SHOP_REGISTER_X + 0.35f32, 1.25f32, sim.slices.skyline.SHOP_REGISTER_Z, 1.0f32, 0.0f32, 6u64)
+            sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, sim.slices.skyline.SHOP_REGISTER_X + 0.35f32, 1.25f32, sim.slices.skyline.SHOP_REGISTER_Z, 3u64)
+        }
+        return true
+    }
+    if chosen == sim.slices.skyline.PROMPT_SHOP_JUKEBOX {
+        sim.slices.skyline.toggle_shop_jukebox(mut w.skyline.shop)
+        return true
+    }
+    if chosen == sim.slices.skyline.PROMPT_APT_DOOR {
+        sim.slices.skyline.toggle_apt_door(mut w.skyline.apt)
+        return true
+    }
+    if chosen == sim.slices.skyline.PROMPT_APT_INTERCOM {
+        if sim.slices.skyline.trigger_apt_intercom(mut w.skyline.apt) && w.impact_shake < 0.04f32 {
+            w.impact_shake = 0.04f32
+        }
+        return true
+    }
+    if chosen == sim.slices.skyline.PROMPT_APT_MAILBOX {
+        if sim.slices.skyline.try_loot_apt_mailbox(mut w.skyline.apt) {
+            w.fuel.cash_total += sim.slices.skyline.APT_MAILBOX_CASH
+            if w.fuel.wanted_level < 1u32 { w.fuel.wanted_level = 1u32 }
+            w.fuel.heat_timer = sim.slices.skyline.APT_MAILBOX_COOLDOWN_S
+            w.fuel.sfx_alarm_seq += 1u32
+            if w.impact_shake < 0.07f32 { w.impact_shake = 0.07f32 }
+        }
+        return true
+    }
+    false
+}
+
+priv fn dispatch_prompt_action(
+    mut w: World, mut ch: sim.slices.character.Character, mut inv: sim.slices.interactions.PlayerInventory,
+    actor_id: u32, chosen: u32, best_vid: u32, night: f32,
+) {
+    if chosen == sim.slices.interactions.PROMPT_CAR {
+        sim.slices.character.enter_vehicle(mut ch, best_vid)
+        w.sfx_door_seq += 1u32; w.sfx_door_enter_seq += 1u32
+        return
+    }
+    if dispatch_lockup_prompt(mut w, mut inv, chosen, night) { return }
+    if dispatch_fuel_prompt(mut w, mut ch, chosen, night) { return }
+    if dispatch_skyline_prompt(mut w, chosen) { return }
+    if chosen == sim.slices.traffic.PROMPT_HIJACK_CAR && is_traffic_vehicle(best_vid) {
+        let ti = traffic_idx_of(best_vid)
+        let already_paid = w.traffic.cars[ti].hijack_paid
+        let (ok, wanted_min) = sim.slices.traffic.hijack_traffic_car(mut w.traffic, ti, actor_id)
+        if ok {
+            if !already_paid { w.fuel.cash_total += sim.slices.traffic.HIJACK_REWARD_CASH }
+            if w.fuel.wanted_level < wanted_min { w.fuel.wanted_level = wanted_min }
+            w.fuel.heat_timer = 25.0f32
+            w.fuel.sfx_alarm_seq += 1u32
+            sim.slices.character.enter_vehicle(mut ch, best_vid)
+            w.sfx_door_seq += 1u32; w.sfx_door_enter_seq += 1u32
+        }
+    }
+}
+
+pub fn handle_on_foot_prompt(
+    mut w: World,
+    mut ch: sim.slices.character.Character,
+    mut inv: sim.slices.interactions.PlayerInventory,
+    actor_idx: u64,
+    res: sim.slices.character.CharStepResult,
+    is_local: bool,
+    night: f32,
+    dt: f32,
+) -> bool {
+    let (chosen, best_vid, _) = resolve_on_foot_prompt(w, ch, actor_idx)
+    ch.near_vehicle = chosen == sim.slices.interactions.PROMPT_CAR
+    if is_local { w.prompt_kind = chosen }
+
+    if chosen == sim.slices.interactions.PROMPT_DOOR_CRACK && res.interact_held {
+        ch.interacting = true
+        ch.anim_state = sim.slices.character.ANIM_INTERACT
+        let crack_rate: f32 = if inv.equipped == sim.slices.interactions.WEAPON_CROWBAR { sim.slices.interactions.CRACK_RATE_CROWBAR } else { sim.slices.interactions.CRACK_RATE_BARE }
+        let _ = sim.slices.interactions.step_door_crack(mut w.lockup, mut w.rng, true, crack_rate, dt)
+        return true
+    }
+    if res.interact_pressed {
+        dispatch_prompt_action(mut w, mut ch, mut inv, actor_idx.to_u32(), chosen, best_vid, night)
+    }
+    false
+}

@@ -117,6 +117,15 @@
     "shop_terrazzo_floor": { "hex": "#c9b89c", "roughness": 0.48, "metalness": 0.0 },
     "shop_brass_frame": { "hex": "#c49a4c", "roughness": 0.24, "metalness": 0.92 },
     "shop_neon_coral": { "hex": "#ff5c8a", "roughness": 0.16, "metalness": 0.0, "emissive": true, "emissiveIntensity": 3.4 },
-    "shop_neon_cyan": { "hex": "#28e8e0", "roughness": 0.16, "metalness": 0.0, "emissive": true, "emissiveIntensity": 3.4 }
+    "shop_neon_cyan": { "hex": "#28e8e0", "roughness": 0.16, "metalness": 0.0, "emissive": true, "emissiveIntensity": 3.4 },
+    "apt_stucco_cream": { "hex": "#dfd5c3", "roughness": 0.84, "metalness": 0.0 },
+    "apt_stucco_seafoam": { "hex": "#8bc2b8", "roughness": 0.84, "metalness": 0.0 },
+    "apt_trim_sage": { "hex": "#4a847e", "roughness": 0.56, "metalness": 0.10 },
+    "apt_lobby_marble": { "hex": "#d4c8b4", "roughness": 0.30, "metalness": 0.0 },
+    "apt_watertower_cedar": { "hex": "#7f5b42", "roughness": 0.88, "metalness": 0.0 },
+    "apt_brass_rail": { "hex": "#c89e50", "roughness": 0.24, "metalness": 0.92 },
+    "apt_glass_lobby": { "hex": "#182838", "roughness": 0.05, "metalness": 0.22, "clearcoat": 1.0 },
+    "apt_sconce_warm": { "hex": "#ffd498", "roughness": 0.14, "metalness": 0.0, "emissive": true, "emissiveIntensity": 2.8 },
+    "apt_neon_coral": { "hex": "#ff6a78", "roughness": 0.16, "metalness": 0.0, "emissive": true, "emissiveIntensity": 3.2 }
   }
 }

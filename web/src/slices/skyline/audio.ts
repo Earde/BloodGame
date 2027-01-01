@@ -15,12 +15,25 @@ export const WT_SFX_SHOP_DOOR = 74
 export const WT_SFX_SHOP_REGISTER = 75
 export const WT_SFX_SHOP_JUKEBOX = 76
 export const WT_SFX_SHOP_MARQUEE = 77
+export const WT_APT_DOOR_OPEN = 78
+export const WT_APT_MAILBOX_CD = 79
+export const WT_APT_INTERCOM_ACTIVE = 80
+export const WT_APT_SCONCE_BROKEN = 81
+export const WT_SFX_APT_DOOR = 82
+export const WT_SFX_APT_INTERCOM = 83
+export const WT_SFX_APT_MAILBOX = 84
+export const WT_SFX_APT_SCONCE = 85
 
-const WT_MIN_LEN = 78
+const WT_MIN_LEN = 86
+const SKYLINE_REPAIR_POS: readonly [number, number] = [-30.0, 3.2]
 const SHOP_DOOR_POS: readonly [number, number] = [-30.31, 10.5]
 const SHOP_REG_POS: readonly [number, number] = [-35.63, 11.85]
 const SHOP_JUKE_POS: readonly [number, number] = [-35.20, 6.05]
 const SHOP_MARQUEE_POS: readonly [number, number] = [-30.13, 10.5]
+const APT_DOOR_POS: readonly [number, number] = [-29.85, -4.0]
+const APT_INTERCOM_POS: readonly [number, number] = [-30.14, -2.80]
+const APT_MAILBOX_POS: readonly [number, number] = [-32.65, -9.24]
+const APT_SCONCE_POS: readonly [number, number] = [-29.75, -2.68]
 // 16-step Vice Coast surf-organ/guitar riff (MIDI Hz, 0 = rest).
 const SURF_MELODY_HZ = [330, 330, 392, 0, 494, 494, 523, 494, 392, 0, 330, 392, 294, 0, 330, 0]
 const SURF_BASS_HZ = [110, 0, 110, 0, 147, 0, 147, 0, 131, 0, 131, 0, 123, 0, 110, 0]
@@ -29,11 +42,17 @@ export type SkylineAudioEventKind =
   | 'billboard_shatter'
   | 'atm_hack'
   | 'skyline_repair'
-  | 'shop_door'
+  | 'shop_door_open'
+  | 'shop_door_close'
   | 'shop_register'
   | 'shop_jukebox_on'
   | 'shop_jukebox_off'
   | 'shop_marquee'
+  | 'apt_door_open'
+  | 'apt_door_close'
+  | 'apt_intercom'
+  | 'apt_mailbox'
+  | 'apt_sconce'
 
 export interface SkylineAudioTelemetry {
   unlocked: boolean
@@ -47,9 +66,17 @@ export interface SkylineAudioTelemetry {
     atmHack: number
     skylineRepair: number
     shopDoor: number
+    shopDoorOpen: number
+    shopDoorClose: number
     shopRegister: number
     shopJukebox: number
     shopMarquee: number
+    aptDoor: number
+    aptDoorOpen: number
+    aptDoorClose: number
+    aptIntercom: number
+    aptMailbox: number
+    aptSconce: number
   }
 }
 
@@ -58,14 +85,23 @@ interface SkylineSeqSnapshot {
   atmHack: number
   skylineRepair: number
   shopDoor: number
+  shopDoorOpen: number
+  shopDoorClose: number
   shopRegister: number
   shopJukebox: number
   shopMarquee: number
+  aptDoor: number
+  aptDoorOpen: number
+  aptDoorClose: number
+  aptIntercom: number
+  aptMailbox: number
+  aptSconce: number
 }
 
 const ZERO_SEQ = (): SkylineSeqSnapshot => ({
   billboardShatter: 0, atmHack: 0, skylineRepair: 0,
-  shopDoor: 0, shopRegister: 0, shopJukebox: 0, shopMarquee: 0,
+  shopDoor: 0, shopDoorOpen: 0, shopDoorClose: 0, shopRegister: 0, shopJukebox: 0, shopMarquee: 0,
+  aptDoor: 0, aptDoorOpen: 0, aptDoorClose: 0, aptIntercom: 0, aptMailbox: 0, aptSconce: 0,
 })
 
 export class SkylineAudio extends AudioSynthBase {
@@ -135,9 +171,17 @@ export class SkylineAudio extends AudioSynthBase {
       atmHack: Math.round(wt[WT_SFX_ATM_HACK]),
       skylineRepair: Math.round(wt[WT_SFX_SKYLINE_REPAIR]),
       shopDoor: Math.round(wt[WT_SFX_SHOP_DOOR]),
+      shopDoorOpen: 0,
+      shopDoorClose: 0,
       shopRegister: Math.round(wt[WT_SFX_SHOP_REGISTER]),
       shopJukebox: Math.round(wt[WT_SFX_SHOP_JUKEBOX]),
       shopMarquee: Math.round(wt[WT_SFX_SHOP_MARQUEE]),
+      aptDoor: Math.round(wt[WT_SFX_APT_DOOR]),
+      aptDoorOpen: 0,
+      aptDoorClose: 0,
+      aptIntercom: Math.round(wt[WT_SFX_APT_INTERCOM]),
+      aptMailbox: Math.round(wt[WT_SFX_APT_MAILBOX]),
+      aptSconce: Math.round(wt[WT_SFX_APT_SCONCE]),
     }
   }
 
@@ -159,6 +203,7 @@ export class SkylineAudio extends AudioSynthBase {
     const next = this.readCounters(wt)
     const jukeOn = (wt[WT_SHOP_JUKEBOX_ON] ?? 0) > 0.5
     const doorOpen = (wt[WT_SHOP_DOOR_OPEN] ?? 0) > 0.5
+    const aptDoorOpen = (wt[WT_APT_DOOR_OPEN] ?? 0) > 0.5
     if (jukeOn && !this.isMuted()) this.startJukeboxLoop()
     else this.stopJukeboxLoop()
     if (skipDiscreteEvents) {
@@ -168,10 +213,20 @@ export class SkylineAudio extends AudioSynthBase {
     this.processCounter('billboardShatter', next.billboardShatter, () => this.playBillboardShatter())
     this.processCounter('atmHack', next.atmHack, () => this.playAtmHack())
     this.processCounter('skylineRepair', next.skylineRepair, () => this.playSkylineRepair())
-    this.processCounter('shopDoor', next.shopDoor, () => this.playShopDoor(doorOpen))
+    this.processCounter('shopDoor', next.shopDoor, () => {
+      if (doorOpen) this.firedCounts.shopDoorOpen++; else this.firedCounts.shopDoorClose++
+      this.playShopDoor(doorOpen)
+    })
     this.processCounter('shopRegister', next.shopRegister, () => this.playShopRegister())
     this.processCounter('shopJukebox', next.shopJukebox, () => this.playShopJukeboxToggle(jukeOn))
     this.processCounter('shopMarquee', next.shopMarquee, () => this.playShopMarqueeShatter())
+    this.processCounter('aptDoor', next.aptDoor, () => {
+      if (aptDoorOpen) this.firedCounts.aptDoorOpen++; else this.firedCounts.aptDoorClose++
+      this.playAptDoor(aptDoorOpen)
+    })
+    this.processCounter('aptIntercom', next.aptIntercom, () => this.playAptIntercom())
+    this.processCounter('aptMailbox', next.aptMailbox, () => this.playAptMailbox())
+    this.processCounter('aptSconce', next.aptSconce, () => this.playAptSconceShatter())
   }
 
   recordRemoteEvent(kind: SkylineAudioEventKind): void {
@@ -179,11 +234,17 @@ export class SkylineAudio extends AudioSynthBase {
       case 'billboard_shatter': this.firedCounts.billboardShatter++; this.playBillboardShatter(); break
       case 'atm_hack': this.firedCounts.atmHack++; this.playAtmHack(); break
       case 'skyline_repair': this.firedCounts.skylineRepair++; this.playSkylineRepair(); break
-      case 'shop_door': this.firedCounts.shopDoor++; this.playShopDoor(true); break
+      case 'shop_door_open': this.firedCounts.shopDoor++; this.firedCounts.shopDoorOpen++; this.playShopDoor(true); break
+      case 'shop_door_close': this.firedCounts.shopDoor++; this.firedCounts.shopDoorClose++; this.playShopDoor(false); break
       case 'shop_register': this.firedCounts.shopRegister++; this.playShopRegister(); break
       case 'shop_jukebox_on': this.firedCounts.shopJukebox++; this.playShopJukeboxToggle(true); if (!this.isMuted()) this.startJukeboxLoop(); break
       case 'shop_jukebox_off': this.firedCounts.shopJukebox++; this.playShopJukeboxToggle(false); this.stopJukeboxLoop(); break
       case 'shop_marquee': this.firedCounts.shopMarquee++; this.playShopMarqueeShatter(); break
+      case 'apt_door_open': this.firedCounts.aptDoor++; this.firedCounts.aptDoorOpen++; this.playAptDoor(true); break
+      case 'apt_door_close': this.firedCounts.aptDoor++; this.firedCounts.aptDoorClose++; this.playAptDoor(false); break
+      case 'apt_intercom': this.firedCounts.aptIntercom++; this.playAptIntercom(); break
+      case 'apt_mailbox': this.firedCounts.aptMailbox++; this.playAptMailbox(); break
+      case 'apt_sconce': this.firedCounts.aptSconce++; this.playAptSconceShatter(); break
     }
   }
 
@@ -205,7 +266,7 @@ export class SkylineAudio extends AudioSynthBase {
   }
 
   playSkylineRepair(): void {
-    const sp = this.spatialParams(SHOP_MARQUEE_POS[0], SHOP_MARQUEE_POS[1])
+    const sp = this.spatialParams(SKYLINE_REPAIR_POS[0], SKYLINE_REPAIR_POS[1])
     const g = Math.max(0.25, sp.gain)
     this.scheduleTone(0, 140, 280, 0.38, 'sine', 0.05 * g, sp.pan)
     this.scheduleTone(0.06, 280, 420, 0.32, 'triangle', 0.03 * g, sp.pan)
@@ -254,6 +315,44 @@ export class SkylineAudio extends AudioSynthBase {
     // Descending high-frequency glass-tube tinkle shards.
     this.scheduleTone(0.05, 3120, 2480, 0.12, 'triangle', 0.05 * sp.gain, sp.pan)
     this.scheduleTone(0.11, 2740, 1980, 0.16, 'sine', 0.04 * sp.gain, sp.pan)
+  }
+
+  playAptDoor(opening = true): void {
+    const sp = this.spatialParams(APT_DOOR_POS[0], APT_DOOR_POS[1])
+    if (sp.gain <= 0.005) return
+    if (opening) {
+      this.scheduleTone(0, 784, 780, 0.22, 'sine', 0.07 * sp.gain, sp.pan)
+      this.scheduleTone(0.08, 1046, 1042, 0.28, 'triangle', 0.06 * sp.gain, sp.pan)
+    } else {
+      this.scheduleTone(0, 165, 72, 0.16, 'triangle', 0.09 * sp.gain, sp.pan)
+      this.scheduleNoise(0.02, 0.06, 'bandpass', 900, 0.06 * sp.gain, 1.8, sp.pan)
+    }
+  }
+
+  playAptIntercom(): void {
+    const sp = this.spatialParams(APT_INTERCOM_POS[0], APT_INTERCOM_POS[1])
+    if (sp.gain <= 0.005) return
+    this.scheduleTone(0, 120, 120, 0.22, 'sawtooth', 0.055 * sp.gain, sp.pan)
+    this.scheduleTone(0.0, 660, 656, 0.22, 'square', 0.03 * sp.gain, sp.pan)
+    this.scheduleTone(0.28, 120, 120, 0.24, 'sawtooth', 0.055 * sp.gain, sp.pan)
+    this.scheduleTone(0.28, 880, 874, 0.28, 'triangle', 0.04 * sp.gain, sp.pan)
+  }
+
+  playAptMailbox(): void {
+    const sp = this.spatialParams(APT_MAILBOX_POS[0], APT_MAILBOX_POS[1])
+    if (sp.gain <= 0.005) return
+    this.scheduleNoise(0, 0.07, 'bandpass', 1800, 0.09 * sp.gain, 2.2, sp.pan)
+    this.scheduleTone(0.05, 1320, 1316, 0.18, 'triangle', 0.07 * sp.gain, sp.pan)
+    this.scheduleTone(0.11, 1760, 1752, 0.28, 'sine', 0.08 * sp.gain, sp.pan)
+  }
+
+  playAptSconceShatter(): void {
+    const sp = this.spatialParams(APT_SCONCE_POS[0], APT_SCONCE_POS[1])
+    if (sp.gain <= 0.005) return
+    this.scheduleTone(0, 420, 95, 0.11, 'sawtooth', 0.11 * sp.gain, sp.pan)
+    this.scheduleNoise(0, 0.10, 'bandpass', 2800, 0.14 * sp.gain, 2.2, sp.pan)
+    this.scheduleNoise(0.03, 0.28, 'highpass', 4200, 0.11 * sp.gain, 1.3, sp.pan)
+    this.scheduleTone(0.04, 3400, 2600, 0.10, 'triangle', 0.045 * sp.gain, sp.pan)
   }
 
   getTelemetry(): SkylineAudioTelemetry {

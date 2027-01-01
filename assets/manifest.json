@@ -156,6 +156,26 @@
       "sourceUrl": "https://polyhaven.com/a/terracotta_floor_tiles",
       "outFile": "web/public/assets/textures/shop_plaza_nor.jpg",
       "purpose": "Compact 512px OpenGL normal map derived from terracotta_floor_tiles"
+    },
+    {
+      "id": "marble_01",
+      "source": "polyhaven",
+      "resolution": "1k",
+      "maps": ["Diffuse", "nor_gl", "arm"],
+      "format": "jpg",
+      "license": "CC0-1.0",
+      "outDir": "assets/sources/textures/marble_01",
+      "purpose": "Classic Art Deco marble lobby floor tiles for Streamline Moderne apartments (F08b)"
+    },
+    {
+      "id": "wood_planks",
+      "source": "polyhaven",
+      "resolution": "1k",
+      "maps": ["Diffuse", "nor_gl", "arm"],
+      "format": "jpg",
+      "license": "CC0-1.0",
+      "outDir": "assets/sources/textures/wood_planks",
+      "purpose": "Weathered cedar staves for iconic rooftop water tower on Streamline Moderne apartments (F08b)"
     }
   ],
   "models": [

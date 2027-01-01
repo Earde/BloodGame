@@ -583,6 +583,46 @@
       "turntable": {
         "closeup": "front"
       }
+    },
+    {
+      "file": "coral_palms_apt.glb",
+      "archetype": "building",
+      "maxBytes": 8388608,
+      "lod1MaxBytes": 327680,
+      "requireCleanLod1MeshNames": true,
+      "maxTriangles": 9500,
+      "requiredMeshes": ["apt_walls", "apt_trim", "apt_glass", "apt_sign", "apt_window_glow", "apt_sconce_l", "apt_sconce_r"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [8.6, 10.6],
+        "heightY": [15.0, 18.2],
+        "lengthZ": [10.6, 13.0]
+      },
+      "turntable": {
+        "closeup": "front",
+        "nightEmissives": {
+          "apt_sign": { "color": "#ffffff", "intensity": 4.0, "base": "#ffffff" },
+          "apt_window_glow": { "color": "#ffdfaa", "intensity": 3.4 },
+          "apt_sconce_l": { "color": "#ffe2b0", "intensity": 3.8 },
+          "apt_sconce_r": { "color": "#ffe2b0", "intensity": 3.8 }
+        }
+      }
+    },
+    {
+      "file": "coral_palms_apt_door.glb",
+      "archetype": "prop",
+      "maxBytes": 8388608,
+      "maxTriangles": 1200,
+      "requiredMeshes": ["apt_door_frame", "apt_door_glass"],
+      "bounds": {
+        "minY": [-0.02, 0.02],
+        "widthX": [0.05, 0.25],
+        "heightY": [2.20, 2.50],
+        "lengthZ": [0.75, 1.05]
+      },
+      "turntable": {
+        "closeup": "front"
+      }
     }
   ]
 }

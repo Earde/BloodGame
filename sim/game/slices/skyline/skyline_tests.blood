@@ -13,7 +13,7 @@ test "billboard floodlight shoot breaks emissive then auto-repairs after 20s" {
 
     // At night, broken billboard drops FLAG_EMISSIVE while intact billboard stays lit.
     let out: Vec<f32> = Vec.with_capacity<f32>(64u64 * sim.core.INSTANCE_STRIDE)
-    emit_skyline(s, mut out, 64u64, 52.0f32, 54.0f32, 56.0f32, 58.0f32, 60.0f32, 82.0f32, 84.0f32, 0.9f32)
+    emit_skyline(s, mut out, 64u64, 52.0f32, 54.0f32, 56.0f32, 58.0f32, 60.0f32, 82.0f32, 84.0f32, 86.0f32, 88.0f32, 0.9f32)
     let em_billboards: u32 = 0u32
     let n = out.len() / sim.core.INSTANCE_STRIDE
     for i in 0u64..n {
@@ -35,9 +35,9 @@ test "billboard floodlight shoot breaks emissive then auto-repairs after 20s" {
 test "day clock emits zero FLAG_EMISSIVE across all skyline assets" {
     let s = SkylineState.new()
     let out: Vec<f32> = Vec.with_capacity<f32>(64u64 * sim.core.INSTANCE_STRIDE)
-    emit_skyline(s, mut out, 64u64, 52.0f32, 54.0f32, 56.0f32, 58.0f32, 60.0f32, 82.0f32, 84.0f32, 0.0f32)
+    emit_skyline(s, mut out, 64u64, 52.0f32, 54.0f32, 56.0f32, 58.0f32, 60.0f32, 82.0f32, 84.0f32, 86.0f32, 88.0f32, 0.0f32)
     let n = out.len() / sim.core.INSTANCE_STRIDE
-    assert n == (HOTEL_COUNT - 3u64) + 3u64 + 6u64 + TOWER_COUNT + (PLANTER_COUNT - 1u64) + BILLBOARD_COUNT + 1u64
+    assert n == (HOTEL_COUNT - 6u64) + 3u64 + 6u64 + 3u64 + 6u64 + TOWER_COUNT + (PLANTER_COUNT - 2u64) + BILLBOARD_COUNT + 1u64
     for i in 0u64..n {
         let base = i * sim.core.INSTANCE_STRIDE
         let fl = out[base + 13u64].to_u32()
@@ -75,11 +75,13 @@ test "skyline collisions block atm planters and billboard pedestals" {
     assert hit_a
     assert ax > ATM_X + 0.6f32
 
-    let (px, _, hit_p) = resolve_skyline_collisions(s, PLANTER_X + 0.7f32, 0.0f32, 0.34f32, false)
+    let (px, _, hit_p) = resolve_skyline_collisions(s, PLANTER_X + 0.7f32, 4.0f32, 0.34f32, false)
     assert hit_p
     assert px > PLANTER_X + 0.7f32
 
-    // Planter gap at idx 11 (z=12.0, z in [8..16]) opens a clean pedestrian plaza corridor!
+    // Planter gaps at idx 9 (z=-4.0, apt) and idx 11 (z=12.0, shop) open clean pedestrian plazas!
+    let (_, _, hit_apt_gap) = resolve_skyline_collisions(s, PLANTER_X, -4.0f32, 0.34f32, false)
+    assert !hit_apt_gap
     let (_, _, hit_gap) = resolve_skyline_collisions(s, PLANTER_X, 12.0f32, 0.34f32, false)
     assert !hit_gap
 
@@ -192,10 +194,16 @@ test "skyline snapshot round-trip and NaN rejection" {
     toggle_shop_door(mut src.shop)
     assert try_rob_shop_register(mut src.shop)
     toggle_shop_jukebox(mut src.shop)
-    let _ = apply_shop_weapon_hit(mut src.shop, mut src.vista_marquee_0, mut src.vista_marquee_1, SHOP_MARQUEE_X + 4.0f32, SHOP_MARQUEE_Z, 1.5707963f32, 12.0f32, 25.0f32)
+    let _ = apply_skyline_weapon_hit(mut src, SHOP_MARQUEE_X + 4.0f32, SHOP_MARQUEE_Z, 1.5707963f32, 12.0f32, 25.0f32)
     src.sfx_skyline_repair_seq = 2u32
+    toggle_apt_door(mut src.apt)
+    assert trigger_apt_intercom(mut src.apt)
+    assert try_loot_apt_mailbox(mut src.apt)
+    let _ = apply_skyline_weapon_hit(mut src, APT_SCONCE_X + 4.0f32, APT_HERO_Z + 1.32f32, 1.5707963f32, 12.0f32, 25.0f32)
+    let (_, vz0) = hotel_pos(1u64)
+    let _ = apply_skyline_weapon_hit(mut src, APT_SCONCE_X + 4.0f32, vz0 + 1.32f32, 1.5707963f32, 12.0f32, 25.0f32)
 
-    let buf: [f32; 28] = [0.0f32; 28]
+    let buf: [f32; 44] = [0.0f32; 44]
     let wc = sim.core.FloatCursor.new(0u64)
     assert write_skyline_snapshot(src, mut wc, mut buf)
     assert wc.pos == SKYLINE_SNAPSHOT_FLOATS
@@ -215,19 +223,107 @@ test "skyline snapshot round-trip and NaN rejection" {
     assert is_shop_register_cooling_down(dst.shop)
     assert dst.shop.marquee.state != sim.core.DESTRUCT_INTACT
     assert dst.shop.sfx_marquee_shatter_seq == 1u32
+    assert dst.apt.door_open
+    assert is_apt_intercom_active(dst.apt)
+    assert is_apt_mailbox_cooling_down(dst.apt)
+    assert dst.apt.mailbox_loot_count == 1u32
+    assert dst.apt.sconce.state != sim.core.DESTRUCT_INTACT
+    assert dst.apt.sconce_r.state == sim.core.DESTRUCT_INTACT
+    assert dst.vista_sconce_0.state != sim.core.DESTRUCT_INTACT
+    assert dst.apt.sfx_sconce_shatter_seq == 2u32
 
-    let bad: [f32; 28] = [0.0f32; 28]
+    let bad: [f32; 44] = [0.0f32; 44]
     bad[4] = 0.0f32 / 0.0f32
     assert !validate_skyline_snapshot(bad, 0u64)
     let rc2 = sim.core.FloatCursor.new(0u64)
     assert !read_skyline_snapshot(mut dst, mut rc2, bad)
+    // Verify broken right hero sconce (vmask bit 16) round-trips while left stays intact.
+    let src_r = SkylineState.new()
+    let (rh, rb, rk, _, _, _) = apply_skyline_weapon_hit(mut src_r, APT_SCONCE_X + 4.0f32, APT_HERO_Z - 1.32f32, 1.5707963f32, 12.0f32, 25.0f32)
+    assert rh && rb && rk == SKY_HIT_APT_SCONCE
+    let buf_r: [f32; 44] = [0.0f32; 44]
+    let wcr = sim.core.FloatCursor.new(0u64)
+    assert write_skyline_snapshot(src_r, mut wcr, mut buf_r)
+    let dst_r = SkylineState.new()
+    let rcr = sim.core.FloatCursor.new(0u64)
+    assert read_skyline_snapshot(mut dst_r, mut rcr, buf_r)
+    assert dst_r.apt.sconce.state == sim.core.DESTRUCT_INTACT
+    assert dst_r.apt.sconce_r.state != sim.core.DESTRUCT_INTACT
+}
+
+test "coral palms apartment doors intercom mailbox sconce shatter and repair work deterministically" {
+    let s = SkylineState.new()
+    let (_, _, blocked_closed) = resolve_skyline_collisions(s, APT_DOOR_X, APT_DOOR_Z, 0.34f32, false)
+    assert blocked_closed
+    let (pd, _) = nearest_skyline_prompt(s, APT_DOOR_X + 1.0f32, APT_DOOR_Z)
+    assert pd == PROMPT_APT_DOOR
+    let (pd_in, _) = nearest_skyline_prompt(s, -32.2f32, APT_DOOR_Z)
+    assert pd_in == 0u32
+    toggle_apt_door(mut s.apt)
+    for _ in 0u64..12u64 { step_skyline(mut s, 0.06f32) }
+    assert s.apt.door_angle > 1.3f32
+    let (_, _, blocked_open) = resolve_skyline_collisions(s, APT_DOOR_X, APT_DOOR_Z, 0.34f32, false)
+    assert !blocked_open
+    assert apt_floor_height(-32.0f32, APT_HERO_Z) > 0.03f32
+    assert apt_walk_min_x(APT_HERO_Z, -24.0f32) < -37.0f32
+    let (_, _, car_blk) = resolve_skyline_collisions(s, APT_DOOR_X, APT_DOOR_Z, 1.15f32, true)
+    assert car_blk
+    let (_, _, hit_con) = resolve_skyline_collisions(s, -35.95f32, -0.65f32, 0.34f32, false)
+    assert hit_con
+    let (_, _, hit_tbl) = resolve_skyline_collisions(s, -31.57f32, 0.68f32, 0.34f32, false)
+    assert hit_tbl
+    let (pi, _) = nearest_skyline_prompt(s, APT_INTERCOM_X - 0.5f32, APT_INTERCOM_Z)
+    assert pi == PROMPT_APT_INTERCOM
+    assert trigger_apt_intercom(mut s.apt)
+    assert is_apt_intercom_active(s.apt)
+    assert !trigger_apt_intercom(mut s.apt)
+    let (pm, _) = nearest_skyline_prompt(s, APT_MAILBOX_X, APT_MAILBOX_Z + 0.8f32)
+    assert pm == PROMPT_APT_MAILBOX
+    assert try_loot_apt_mailbox(mut s.apt)
+    assert is_apt_mailbox_cooling_down(s.apt)
+    assert !try_loot_apt_mailbox(mut s.apt)
+    let (sh0, sb0, sk0, _, _, _) = apply_skyline_weapon_hit(mut s, APT_SCONCE_X + 5.0f32, APT_HERO_Z + 1.32f32, 1.5707963f32, 12.0f32, 10.0f32)
+    assert sh0 && !sb0 && sk0 == SKY_HIT_APT_SCONCE
+    let (sh1, sb1, sk1, _, _, _) = apply_skyline_weapon_hit(mut s, APT_SCONCE_X + 5.0f32, APT_HERO_Z + 1.32f32, 1.5707963f32, 12.0f32, 20.0f32)
+    assert sh1 && sb1 && sk1 == SKY_HIT_APT_SCONCE
+    assert s.apt.sconce.state == sim.core.DESTRUCT_FALLING
+    assert s.apt.sconce_r.state == sim.core.DESTRUCT_INTACT
+    let (_, vz0) = hotel_pos(1u64)
+    let (_, vz1) = hotel_pos(7u64)
+    let (vh0, vb0, _, _, _, _) = apply_skyline_weapon_hit(mut s, APT_SCONCE_X + 5.0f32, vz0 + 1.32f32, 1.5707963f32, 12.0f32, 25.0f32)
+    let (vh1, vb1, _, _, _, _) = apply_skyline_weapon_hit(mut s, APT_SCONCE_X + 5.0f32, vz1 + 1.32f32, 1.5707963f32, 12.0f32, 25.0f32)
+    assert vh0 && vb0 && vh1 && vb1
+    assert s.vista_sconce_0.state != sim.core.DESTRUCT_INTACT
+    assert s.vista_sconce_1.state != sim.core.DESTRUCT_INTACT
+    for _ in 0u64..230u64 { step_skyline(mut s, 0.1f32) }
+    assert s.apt.sconce.state == sim.core.DESTRUCT_INTACT
+    assert s.apt.sconce_r.state == sim.core.DESTRUCT_INTACT
+    assert s.vista_sconce_0.state == sim.core.DESTRUCT_INTACT
+    assert s.vista_sconce_1.state == sim.core.DESTRUCT_INTACT
+    assert s.sfx_skyline_repair_seq >= 3u32
+    for _ in 0u64..80u64 { step_skyline(mut s, 0.1f32) }
+    assert !is_apt_intercom_active(s.apt)
+    assert !is_apt_mailbox_cooling_down(s.apt)
+    assert try_loot_apt_mailbox(mut s.apt)
+    assert s.apt.mailbox_loot_count == 2u32
 }
 
 @budget(max_heap_allocs: 0)
 priv fn run_hot_skyline_tick(mut s: SkylineState, mut out: Vec<f32>) {
     step_skyline(mut s, 0.016f32)
     out.clear()
-    emit_skyline(s, mut out, 64u64, 52.0f32, 54.0f32, 56.0f32, 58.0f32, 60.0f32, 82.0f32, 84.0f32, 0.8f32)
+    emit_skyline(s, mut out, 64u64, 52.0f32, 54.0f32, 56.0f32, 58.0f32, 60.0f32, 82.0f32, 84.0f32, 86.0f32, 88.0f32, 0.8f32)
+}
+
+test "billboard occludes shot without mutating shop marquee behind it" {
+    let s = SkylineState.new()
+    let (bx, bz) = billboard_pos(1u64)
+    // Temporarily verify raycast precedence: billboard at x=-27.5 stands closer than shop marquee at x=-30.13.
+    let (hit, broke, kind, _, _, _) = apply_skyline_weapon_hit(mut s, bx + 4.0f32, bz, 1.5707963f32, 12.0f32, 25.0f32)
+    assert hit && broke && kind == SKY_HIT_BILLBOARD
+    assert s.shop.marquee.state == sim.core.DESTRUCT_INTACT
+    assert s.vista_marquee_0.state == sim.core.DESTRUCT_INTACT
+    assert s.vista_marquee_1.state == sim.core.DESTRUCT_INTACT
 }
 
 test "skyline hot step and emit allocate zero heap" {

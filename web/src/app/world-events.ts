@@ -25,6 +25,11 @@ import {
 import type { InteractionAudioEventKind } from '../slices/interactions/audio'
 import type { SandboxAudio } from '../slices/sandbox/audio'
 import {
+  WT_APT_DOOR_OPEN,
+  WT_SFX_APT_DOOR,
+  WT_SFX_APT_INTERCOM,
+  WT_SFX_APT_MAILBOX,
+  WT_SFX_APT_SCONCE,
   WT_SFX_ATM_HACK,
   WT_SFX_BILLBOARD_SHATTER,
   WT_SFX_SHOP_DOOR,
@@ -32,6 +37,7 @@ import {
   WT_SFX_SHOP_MARQUEE,
   WT_SFX_SHOP_REGISTER,
   WT_SFX_SKYLINE_REPAIR,
+  WT_SHOP_DOOR_OPEN,
   WT_SHOP_JUKEBOX_ON,
   type SkylineAudioEventKind,
 } from '../slices/skyline/audio'
@@ -44,6 +50,12 @@ import {
 } from '../slices/traffic/audio'
 
 export type { BoulevardAudioEventKind, FoliageAudioEventKind, FuelAudioEventKind, InteractionAudioEventKind, SkylineAudioEventKind, TrafficAudioEventKind }
+
+const SKYLINE_EVENTS = new Set<string>([
+  'billboard_shatter', 'atm_hack', 'skyline_repair',
+  'shop_door_open', 'shop_door_close', 'shop_register', 'shop_jukebox_on', 'shop_jukebox_off', 'shop_marquee',
+  'apt_door_open', 'apt_door_close', 'apt_intercom', 'apt_mailbox', 'apt_sconce',
+])
 
 export const ALLOWED_WORLD_EVENTS = [
   'wall_bump',
@@ -71,11 +83,17 @@ export const ALLOWED_WORLD_EVENTS = [
   'billboard_shatter',
   'atm_hack',
   'skyline_repair',
-  'shop_door',
+  'shop_door_open',
+  'shop_door_close',
   'shop_register',
   'shop_jukebox_on',
   'shop_jukebox_off',
   'shop_marquee',
+  'apt_door_open',
+  'apt_door_close',
+  'apt_intercom',
+  'apt_mailbox',
+  'apt_sconce',
   'traffic_horn',
   'traffic_siren',
   'traffic_hijack',
@@ -176,6 +194,10 @@ export function createWorldEventBridge(
   let lastShopRegister = 0
   let lastShopJukebox = 0
   let lastShopMarquee = 0
+  let lastAptDoor = 0
+  let lastAptIntercom = 0
+  let lastAptMailbox = 0
+  let lastAptSconce = 0
   let lastTrafficHorn = 0
   let lastTrafficSiren = 0
   let lastTrafficHijack = 0
@@ -226,6 +248,10 @@ export function createWorldEventBridge(
       lastShopRegister = readWtSeq(wt, WT_SFX_SHOP_REGISTER)
       lastShopJukebox = readWtSeq(wt, WT_SFX_SHOP_JUKEBOX)
       lastShopMarquee = readWtSeq(wt, WT_SFX_SHOP_MARQUEE)
+      lastAptDoor = readWtSeq(wt, WT_SFX_APT_DOOR)
+      lastAptIntercom = readWtSeq(wt, WT_SFX_APT_INTERCOM)
+      lastAptMailbox = readWtSeq(wt, WT_SFX_APT_MAILBOX)
+      lastAptSconce = readWtSeq(wt, WT_SFX_APT_SCONCE)
       lastTrafficHorn = readWtSeq(wt, WT_SFX_TRAFFIC_HORN)
       lastTrafficSiren = readWtSeq(wt, WT_SFX_TRAFFIC_SIREN)
       lastTrafficHijack = readWtSeq(wt, WT_SFX_TRAFFIC_HIJACK)
@@ -261,11 +287,17 @@ export function createWorldEventBridge(
       lastBillboardShatter = emitSeq('billboard_shatter', lastBillboardShatter, readWtSeq(wt, WT_SFX_BILLBOARD_SHATTER))
       lastAtmHack = emitSeq('atm_hack', lastAtmHack, readWtSeq(wt, WT_SFX_ATM_HACK))
       lastSkylineRepair = emitSeq('skyline_repair', lastSkylineRepair, readWtSeq(wt, WT_SFX_SKYLINE_REPAIR))
-      lastShopDoor = emitSeq('shop_door', lastShopDoor, readWtSeq(wt, WT_SFX_SHOP_DOOR))
+      const doorEv = (wt?.[WT_SHOP_DOOR_OPEN] ?? 0) > 0.5 ? 'shop_door_open' : 'shop_door_close'
+      lastShopDoor = emitSeq(doorEv, lastShopDoor, readWtSeq(wt, WT_SFX_SHOP_DOOR))
       lastShopRegister = emitSeq('shop_register', lastShopRegister, readWtSeq(wt, WT_SFX_SHOP_REGISTER))
       const jukeEv = (wt?.[WT_SHOP_JUKEBOX_ON] ?? 0) > 0.5 ? 'shop_jukebox_on' : 'shop_jukebox_off'
       lastShopJukebox = emitSeq(jukeEv, lastShopJukebox, readWtSeq(wt, WT_SFX_SHOP_JUKEBOX))
       lastShopMarquee = emitSeq('shop_marquee', lastShopMarquee, readWtSeq(wt, WT_SFX_SHOP_MARQUEE))
+      const aptDoorEv = (wt?.[WT_APT_DOOR_OPEN] ?? 0) > 0.5 ? 'apt_door_open' : 'apt_door_close'
+      lastAptDoor = emitSeq(aptDoorEv, lastAptDoor, readWtSeq(wt, WT_SFX_APT_DOOR))
+      lastAptIntercom = emitSeq('apt_intercom', lastAptIntercom, readWtSeq(wt, WT_SFX_APT_INTERCOM))
+      lastAptMailbox = emitSeq('apt_mailbox', lastAptMailbox, readWtSeq(wt, WT_SFX_APT_MAILBOX))
+      lastAptSconce = emitSeq('apt_sconce', lastAptSconce, readWtSeq(wt, WT_SFX_APT_SCONCE))
       lastTrafficHorn = emitSeq('traffic_horn', lastTrafficHorn, readWtSeq(wt, WT_SFX_TRAFFIC_HORN))
       lastTrafficSiren = emitSeq('traffic_siren', lastTrafficSiren, readWtSeq(wt, WT_SFX_TRAFFIC_SIREN))
       lastTrafficHijack = emitSeq('traffic_hijack', lastTrafficHijack, readWtSeq(wt, WT_SFX_TRAFFIC_HIJACK))
@@ -298,8 +330,8 @@ export function createWorldEventBridge(
         boulevardAudio?.recordRemoteEvent(ev.type)
       } else if (ev.type === 'pump_explode' || ev.type === 'refuel' || ev.type === 'register_rob' || ev.type === 'alarm') {
         fuelAudio?.recordRemoteEvent(ev.type)
-      } else if (ev.type === 'billboard_shatter' || ev.type === 'atm_hack' || ev.type === 'skyline_repair' || ev.type === 'shop_door' || ev.type === 'shop_register' || ev.type === 'shop_jukebox_on' || ev.type === 'shop_jukebox_off' || ev.type === 'shop_marquee') {
-        skylineAudio?.recordRemoteEvent(ev.type)
+      } else if (SKYLINE_EVENTS.has(ev.type)) {
+        skylineAudio?.recordRemoteEvent(ev.type as SkylineAudioEventKind)
       } else if (ev.type === 'traffic_horn' || ev.type === 'traffic_siren' || ev.type === 'traffic_hijack' || ev.type === 'traffic_disable') {
         trafficAudio?.recordRemoteEvent(ev.type)
       } else if (ev.type === 'foliage_rustle' || ev.type === 'foliage_break' || ev.type === 'rock_chip') {

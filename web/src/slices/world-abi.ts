@@ -1,7 +1,7 @@
 // Tier 2 World ABI — must match sim/game/world/abi.blood 1:1.
 
-export const TELEMETRY_FLOATS = 102
-export const SNAPSHOT_MAGIC = 1350.0
+export const TELEMETRY_FLOATS = 110
+export const SNAPSHOT_MAGIC = 1351.0
 export const SNAPSHOT_CLOCK_OFFSET = 84
 export const SNAPSHOT_FX_OFFSET = 86
 export const SNAPSHOT_CHAR_OFFSET = 92
@@ -11,9 +11,9 @@ export const SNAPSHOT_WORLD_INT_OFFSET = 228
 export const SNAPSHOT_BOULEVARD_OFFSET = 244
 export const SNAPSHOT_FUEL_OFFSET = 340
 export const SNAPSHOT_SKYLINE_OFFSET = 368
-export const SNAPSHOT_TRAFFIC_OFFSET = 396
-export const SNAPSHOT_FOLIAGE_OFFSET = 468
-export const SNAPSHOT_FLOATS = 512
+export const SNAPSHOT_TRAFFIC_OFFSET = 412
+export const SNAPSHOT_FOLIAGE_OFFSET = 484
+export const SNAPSHOT_FLOATS = 528
 export const MAX_INSTANCES = 2048
 
 export const MESH_BOX = 0
@@ -58,6 +58,9 @@ export const MESH_ROCK_DUST = 78
 export const MESH_ROCK_SPARK = 80
 export const MESH_COASTAL_SHOP = 82
 export const MESH_COASTAL_SHOP_DOOR = 84
+export const MESH_CORAL_PALMS_APT = 86
+export const MESH_CORAL_PALMS_DOOR = 88
 
-// Slice-local instance flags (slot 13 bits 4..6) mirrored with sim/game/slices/skyline/shop.blood:
-// FLAG_SHOP_JUKEBOX_ON = 16, FLAG_SHOP_MARQUEE_INTACT = 32, FLAG_SHOP_MARQUEE_TRANSITION = 64
+// Slice-local instance flags (slot 13 bits 4..7) mirrored with shop.blood / apartments.blood:
+// FLAG_SHOP_JUKEBOX_ON/FLAG_APT_INTERCOM_ACTIVE = 16, FLAG_*_INTACT = 32,
+// FLAG_*_TRANSITION = 64, FLAG_SHOP_REGISTER_CD/FLAG_APT_MAILBOX_CD = 128

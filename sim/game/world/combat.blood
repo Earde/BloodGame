@@ -1,0 +1,108 @@
+namespace sim.world
+
+/// Multi-slice weapon raycast routing and shatter burst helpers extracted from actors.blood.
+pub fn spawn_billboard_shatter_burst(mut w: World, sx: f32, sz: f32) {
+    let fx = sx + 0.35f32
+    sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, fx, 4.6f32, sz - 2.4f32, 6u64)
+    sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, fx, 6.2f32, sz - 0.8f32, 6u64)
+    sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, fx, 4.8f32, sz + 0.8f32, 6u64)
+    sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, fx, 6.4f32, sz + 2.4f32, 6u64)
+}
+
+pub fn spawn_shop_marquee_shatter_burst(mut w: World, sz: f32) {
+    let sx = sim.slices.skyline.SHOP_MARQUEE_X + 0.18f32
+    let sy = sim.slices.skyline.SHOP_MARQUEE_Y
+    for dz in 0u64..3u64 {
+        sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, sx, sy, sz - 2.0f32 + dz.to_f32() * 2.0f32, 8u64)
+    }
+    sim.slices.foliage.spawn_rock_chip_burst(mut w.foliage, mut w.rng, sx, sy, sz, 1.0f32, 0.0f32, 10u64)
+}
+
+pub fn spawn_apt_sconce_shatter_burst(mut w: World, sx: f32, sz: f32) {
+    let sy = sim.slices.skyline.APT_SCONCE_Y
+    sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, sx, sy, sz, 10u64)
+    sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, sx + 0.06f32, sy + 0.08f32, sz, 6u64)
+}
+
+priv fn apply_weapon_hit_all(mut w: World, ox: f32, oz: f32, yaw: f32, range: f32, damage: f32) {
+    let eff_range = sim.slices.foliage.ray_boulder_max_range(ox, oz, yaw, range)
+    let hit_lock = sim.slices.interactions.apply_weapon_hit(mut w.lockup, mut w.rng, ox, oz, yaw, eff_range, damage)
+    if hit_lock { return }
+    let (fhit, fx, fy, fz) = sim.slices.fuel.apply_fuel_weapon_hit(mut w.fuel, ox, oz, yaw, eff_range, damage)
+    if fhit {
+        sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, fx, fy, fz, 10u64)
+        return
+    }
+    let (bhit, bx, by, bz, is_hyd) = sim.slices.boulevard.apply_boulevard_weapon_hit(mut w.boulevard, mut w.rng, ox, oz, yaw, eff_range, damage)
+    if bhit {
+        if !is_hyd { sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, bx, by, bz, 8u64) }
+        return
+    }
+    let (thit, tx, ty, tz, tbroke) = sim.slices.traffic.apply_traffic_weapon_hit(mut w.traffic, ox, oz, yaw, eff_range, damage)
+    if thit {
+        sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, tx, ty, tz, 10u64)
+        if tbroke {
+            if w.fuel.wanted_level < 1u32 { w.fuel.wanted_level = 1u32 }
+            w.fuel.heat_timer = 25.0f32
+            w.fuel.sfx_alarm_seq += 1u32
+        }
+        return
+    }
+    let (shit, sbroke, skind, sx, sy, sz) = sim.slices.skyline.apply_skyline_weapon_hit(mut w.skyline, ox, oz, yaw, eff_range, damage)
+    if shit {
+        if skind == sim.slices.skyline.SKY_HIT_SHOP_MARQUEE {
+            if sbroke { spawn_shop_marquee_shatter_burst(mut w, sz) }
+            else {
+                sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, sx, sy, sz, 4u64)
+                sim.slices.foliage.spawn_rock_chip_burst(mut w.foliage, mut w.rng, sx, sy, sz, 1.0f32, 0.0f32, 4u64)
+            }
+        } else if skind == sim.slices.skyline.SKY_HIT_PATIO_AGAVE {
+            sim.slices.foliage.spawn_leaf_burst(mut w.foliage, mut w.rng, sx, sy, sz, 1.0f32, 0.0f32, 8u64, false)
+            sim.slices.foliage.spawn_rock_chip_burst(mut w.foliage, mut w.rng, sx, sy, sz, 1.0f32, 0.0f32, 4u64)
+            w.foliage.sfx_rustle_seq += 1u32
+        } else if skind == sim.slices.skyline.SKY_HIT_PATIO_BISTRO {
+            sim.slices.foliage.spawn_rock_chip_burst(mut w.foliage, mut w.rng, sx, sy, sz, 1.0f32, 0.0f32, 6u64)
+            sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, sx, sy, sz, 2u64)
+        } else if skind == sim.slices.skyline.SKY_HIT_APT_SCONCE {
+            if sbroke { spawn_apt_sconce_shatter_burst(mut w, sx, sz) }
+            else {
+                sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, sx, sy, sz, 5u64)
+            }
+        } else if sbroke {
+            spawn_billboard_shatter_burst(mut w, sx, sz)
+        } else {
+            sim.slices.interactions.spawn_sparks(mut w.lockup, mut w.rng, sx, sy, sz, 4u64)
+        }
+        return
+    }
+    let _ = sim.slices.foliage.apply_foliage_weapon_hit(mut w.foliage, mut w.rng, ox, oz, yaw, eff_range, damage)
+}
+
+pub fn apply_weapon_action(
+    mut w: World,
+    mut ch: sim.slices.character.Character,
+    inv: sim.slices.interactions.PlayerInventory,
+    wres: sim.slices.interactions.WeaponActionResult,
+) {
+    if wres.reloaded { w.lockup.sfx_reload_seq += 1u32 }
+    if wres.fired_pistol {
+        w.lockup.sfx_shot_pistol_seq += 1u32
+        ch.aim_timer = 0.28f32
+        ch.anim_state = sim.slices.character.ANIM_AIM
+        if w.impact_shake < 0.14f32 { w.impact_shake = 0.14f32 }
+        apply_weapon_hit_all(mut w, ch.x, ch.z, ch.yaw, wres.range, wres.damage)
+    } else if wres.fired_rifle {
+        w.lockup.sfx_shot_rifle_seq += 1u32
+        ch.aim_timer = 0.36f32
+        ch.anim_state = sim.slices.character.ANIM_AIM
+        if w.impact_shake < 0.28f32 { w.impact_shake = 0.28f32 }
+        apply_weapon_hit_all(mut w, ch.x, ch.z, ch.yaw, wres.range, wres.damage)
+    } else if wres.melee_swing {
+        w.lockup.sfx_melee_seq += 1u32
+        ch.aim_timer = 0.26f32
+        ch.anim_state = sim.slices.character.ANIM_AIM
+        apply_weapon_hit_all(mut w, ch.x, ch.z, ch.yaw, wres.range, wres.damage)
+    }
+    ch.equipped_slot = inv.equipped
+    ch.muzzle_flash = inv.muzzle_timer > 0.0f32
+}

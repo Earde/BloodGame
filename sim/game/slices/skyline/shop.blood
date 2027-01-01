@@ -248,48 +248,77 @@ priv fn test_marquee_slab(ray: sim.core.Ray2, sz: f32, range: f32, m: sim.core.D
     if hz >= sz - SHOP_MARQUEE_HALF_Z && hz <= sz + SHOP_MARQUEE_HALF_Z { t } else { -1.0f32 }
 }
 
+/// Read-only ray query selecting strictly closest hit across patio props and all 3 shop marquees.
+/// Returns `(hit, dist_t, target_slot, kind, hx, hy, hz)` where `target_slot`: 0=hero, 1=vm0, 2=vm1, 3=patio.
 @budget(max_heap_allocs: 0)
-pub fn apply_shop_weapon_hit(
-    mut sh: ShopState,
-    mut vm0: sim.core.Destructible,
-    mut vm1: sim.core.Destructible,
-    ox: f32, oz: f32, yaw: f32, range: f32, damage: f32,
-) -> (bool, bool, u32, f32, f32, f32) {
+pub fn query_shop_weapon_hit(
+    sh: ShopState,
+    vm0: sim.core.Destructible,
+    vm1: sim.core.Destructible,
+    ox: f32, oz: f32, yaw: f32, range: f32,
+) -> (bool, f32, u32, u32, f32, f32, f32) {
     let ray = sim.core.Ray2 { ox: ox, oz: oz, dx: -std.f32.sin(yaw), dz: -std.f32.cos(yaw) }
-    let (_, z0) = hotel_pos(2u64)
-    let (_, z2) = hotel_pos(8u64)
-    // Test closer hero patio potted agaves & bistro tables first before facade marquees behind them.
+    let best_t = range + 1.0f32
+    let found = false
+    let slot = 3u32
+    let kind = 0u32
+    let hx = 0.0f32; let hy = 0.0f32; let hz = 0.0f32
     let azs: [f32; 2] = [8.98f32, 12.02f32]
     for i in 0u64..2u64 {
         let t = sim.core.ray_vs_circle(ray, sim.core.Circle2 { x: -29.85f32, z: azs[i], r: 0.38f32 }, range)
-        if t >= 0.0f32 { return (true, false, SKY_HIT_PATIO_AGAVE, -29.85f32, 0.55f32, azs[i]) }
+        if t >= 0.0f32 && t < best_t {
+            best_t = t; found = true; slot = 3u32; kind = SKY_HIT_PATIO_AGAVE
+            hx = -29.85f32; hy = 0.55f32; hz = azs[i]
+        }
     }
     let bzs: [f32; 2] = [7.25f32, 13.75f32]
     for i in 0u64..2u64 {
         let t = sim.core.ray_vs_circle(ray, sim.core.Circle2 { x: -29.39f32, z: bzs[i], r: 0.65f32 }, range)
-        if t >= 0.0f32 { return (true, false, SKY_HIT_PATIO_BISTRO, -29.39f32, 0.78f32, bzs[i]) }
+        if t >= 0.0f32 && t < best_t {
+            best_t = t; found = true; slot = 3u32; kind = SKY_HIT_PATIO_BISTRO
+            hx = -29.39f32; hy = 0.78f32; hz = bzs[i]
+        }
     }
+    let (_, z0) = hotel_pos(2u64)
+    let (_, z2) = hotel_pos(8u64)
     let t_h = test_marquee_slab(ray, SHOP_MARQUEE_Z, range, sh.marquee)
-    if t_h >= 0.0f32 {
-        let m = sh.marquee
-        let broke = m.damage(damage)
-        sh.marquee = m
-        if broke { sh.sfx_marquee_shatter_seq += 1u32 }
-        return (true, broke, SKY_HIT_SHOP_MARQUEE, SHOP_MARQUEE_X + 0.18f32, SHOP_MARQUEE_Y, SHOP_MARQUEE_Z)
+    if t_h >= 0.0f32 && t_h < best_t {
+        best_t = t_h; found = true; slot = 0u32; kind = SKY_HIT_SHOP_MARQUEE
+        hx = SHOP_MARQUEE_X + 0.18f32; hy = SHOP_MARQUEE_Y; hz = SHOP_MARQUEE_Z
     }
     let t_0 = test_marquee_slab(ray, z0, range, vm0)
-    if t_0 >= 0.0f32 {
-        let broke = vm0.damage(damage)
-        if broke { sh.sfx_marquee_shatter_seq += 1u32 }
-        return (true, broke, SKY_HIT_SHOP_MARQUEE, SHOP_MARQUEE_X + 0.18f32, SHOP_MARQUEE_Y, z0)
+    if t_0 >= 0.0f32 && t_0 < best_t {
+        best_t = t_0; found = true; slot = 1u32; kind = SKY_HIT_SHOP_MARQUEE
+        hx = SHOP_MARQUEE_X + 0.18f32; hy = SHOP_MARQUEE_Y; hz = z0
     }
     let t_1 = test_marquee_slab(ray, z2, range, vm1)
-    if t_1 >= 0.0f32 {
-        let broke = vm1.damage(damage)
-        if broke { sh.sfx_marquee_shatter_seq += 1u32 }
-        return (true, broke, SKY_HIT_SHOP_MARQUEE, SHOP_MARQUEE_X + 0.18f32, SHOP_MARQUEE_Y, z2)
+    if t_1 >= 0.0f32 && t_1 < best_t {
+        best_t = t_1; found = true; slot = 2u32; kind = SKY_HIT_SHOP_MARQUEE
+        hx = SHOP_MARQUEE_X + 0.18f32; hy = SHOP_MARQUEE_Y; hz = z2
     }
-    (false, false, 0u32, 0.0f32, 0.0f32, 0.0f32)
+    (found, best_t, slot, kind, hx, hy, hz)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn commit_shop_weapon_hit(
+    mut sh: ShopState,
+    mut vm0: sim.core.Destructible,
+    mut vm1: sim.core.Destructible,
+    slot: u32,
+    damage: f32,
+) -> bool {
+    let broke = false
+    if slot == 0u32 {
+        let m = sh.marquee
+        broke = m.damage(damage)
+        sh.marquee = m
+    } else if slot == 1u32 {
+        broke = vm0.damage(damage)
+    } else if slot == 2u32 {
+        broke = vm1.damage(damage)
+    }
+    if broke { sh.sfx_marquee_shatter_seq += 1u32 }
+    broke
 }
 
 @budget(max_heap_allocs: 0)
@@ -337,7 +366,7 @@ pub fn emit_shops(
 @budget(max_heap_allocs: 0)
 pub fn write_shop_telemetry(sh: ShopState, mut out: [f32], offset: u64) {
     if out.len() < offset + 8u64 { return }
-    out[offset + 0u64] = if sh.door_open || sh.door_angle > 0.15f32 { 1.0f32 } else { 0.0f32 }
+    out[offset + 0u64] = if sh.door_open { 1.0f32 } else { 0.0f32 }
     out[offset + 1u64] = if is_shop_register_cooling_down(sh) { sh.register_it.timer } else { 0.0f32 }
     out[offset + 2u64] = if sh.jukebox_on { 1.0f32 } else { 0.0f32 }
     out[offset + 3u64] = if sh.marquee.state != sim.core.DESTRUCT_INTACT { 1.0f32 } else { 0.0f32 }

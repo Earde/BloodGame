@@ -383,7 +383,7 @@ export async function createBoulevardSlice(
       setPoolsShadow(seawallPools, false, true)
       for (let i = 0; i < palmPools.length; i++) {
         const pm = palmPools[i].material, mat = Array.isArray(pm) ? pm[0] : pm
-        palmPools[i].castShadow = tier === 'high' || mat.name === 'palm_fronds_pbr'
+        palmPools[i].castShadow = mat.name === 'palm_fronds_pbr' || (tier === 'high' && mat.name === 'palm_trunk_pbr')
         palmPools[i].receiveShadow = true
       }
       setPoolsShadow(lampShadowPools, tier === 'high', true)

@@ -63,10 +63,11 @@ async function buildPlazaApronPool(
   const geo = new THREE.PlaneGeometry(5.8, 12.0)
   geo.rotateX(-Math.PI / 2)
   geo.setAttribute('uv2', geo.attributes.uv)
-  const pool = createMeshPool(geo, mat, 1, { scene: ctx.scene, castShadow: false, receiveShadow: true })
+  const pool = createMeshPool(geo, mat, 2, { scene: ctx.scene, castShadow: false, receiveShadow: true })
   pool.name = 'shop_plaza_apron'
   pool.setMatrixAt(0, new THREE.Matrix4().makeTranslation(-27.70, 0.014, 10.6))
-  pool.count = 1; pool.visible = true
+  pool.setMatrixAt(1, new THREE.Matrix4().makeTranslation(-27.70, 0.014, -4.0))
+  pool.count = 2; pool.visible = true
   pool.instanceMatrix.needsUpdate = true
   return pool
 }
@@ -212,7 +213,7 @@ export async function createCoastalShopSubSlice(
   const tmpNeutral = new THREE.Color(1, 1, 1)
   for (const p of allPools) p.setColorAt(0, tmpNeutral)
 
-  let shopLodDistSq = 36 * 36, doorCullDistSq = 36 * 36
+  let shopLodDistSq = 28 * 28, doorCullDistSq = 28 * 28
   let curNight = 0, curSimT = 0, lastSimT = 0, curTier: QualityTier = 'medium', jukeLevel = 0
   let sHi = 0, sLo = 0, lHi = 0, lLo = 0, dHi = 0, dLo = 0, doorCnt = 0
   let anyJukeboxOn = false, anyMarqueeTrans = false, anyRegisterCd = false
@@ -296,9 +297,9 @@ export async function createCoastalShopSubSlice(
       for (const p of doorPools) p.count = doorCnt
       for (const p of allPools) p.visible = p.count > 0
 
-      // Cast wall shadows during day/golden-hour on high, or on medium when camera is near (< 42m) so interior never leaks sun/palms.
-      const nearHero = !isFar(-33.75, 10.5, 42 * 42)
-      const castWalls = curTier === 'high' || (curNight < 0.85 && nearHero)
+      // Cast wall shadows during day/golden-hour on high, or on medium only while right at/inside the shop (< 16m).
+      const nearHero = !isFar(-33.75, 10.5, 16 * 16)
+      const castWalls = curNight < 0.85 && (curTier === 'high' ? !isFar(-33.75, 10.5, 48 * 48) : nearHero)
       for (const p of full.body) p.castShadow = castWalls && isFacadePart(p.name)
 
       const dt = Math.max(0.016, Math.min(0.25, Math.abs(curSimT - lastSimT)))
@@ -328,9 +329,9 @@ export async function createCoastalShopSubSlice(
     },
     applyQuality(tier: QualityTier) {
       curTier = tier
-      shopLodDistSq = tier === 'medium' ? 36 * 36 : 115 * 115
-      doorCullDistSq = tier === 'medium' ? 36 * 36 : 115 * 115
-      const castWalls = tier === 'high' || (curNight < 0.85 && !isFar(-33.75, 10.5, 42 * 42))
+      shopLodDistSq = tier === 'medium' ? 28 * 28 : 185 * 185
+      doorCullDistSq = tier === 'medium' ? 28 * 28 : 72 * 72
+      const castWalls = curNight < 0.85 && (tier === 'high' ? !isFar(-33.75, 10.5, 48 * 48) : !isFar(-33.75, 10.5, 16 * 16))
       for (const p of full.body) p.castShadow = castWalls && isFacadePart(p.name)
       for (const p of lod1.body) p.castShadow = false
       for (const p of doorPools) p.castShadow = false
