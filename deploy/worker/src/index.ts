@@ -4,6 +4,7 @@ interface Env {
   SIGNAL_ROOM: DurableObjectNamespace<SignalRoom>
   ASSETS: Fetcher
   ASSET_BASE_URL?: string
+  ASSET_CACHE_VER?: string
 }
 
 interface WsAttachment {
@@ -141,13 +142,16 @@ async function proxyReleaseAsset(
   if (!ASSET_NAME_RE.test(filename) || filename.includes('..')) {
     return new Response('Invalid asset name', { status: 400 })
   }
+  const ver = env.ASSET_CACHE_VER ?? 'v1'
   const cache = caches.default
-  const cacheKey = new Request(request.url, { method: 'GET' })
+  const cacheUrl = new URL(request.url)
+  cacheUrl.searchParams.set('__v', ver)
+  const cacheKey = new Request(cacheUrl.toString(), { method: 'GET' })
   const cached = await cache.match(cacheKey)
   if (cached) return cached
 
   const base = (env.ASSET_BASE_URL ?? DEFAULT_ASSET_BASE).replace(/\/+$/, '')
-  const upstreamUrl = `${base}/${filename}`
+  const upstreamUrl = `${base}/${filename}?v=${encodeURIComponent(ver)}`
   const upstream = await fetch(upstreamUrl, {
     redirect: 'follow',
     cf: { cacheTtl: 86400, cacheEverything: true },
@@ -162,7 +166,7 @@ async function proxyReleaseAsset(
     'Cache-Control',
     isHashedBundle
       ? 'public, max-age=31536000, s-maxage=31536000, immutable'
-      : 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800',
+      : 'public, max-age=300, s-maxage=86400, stale-while-revalidate=604800',
   )
   headers.set('Access-Control-Allow-Origin', '*')
   headers.set('X-Asset-Source', 'github-release')
@@ -198,6 +202,7 @@ export default {
         service: 'bloodgame-vice-coast',
         signaling: 'durable-object-ws-hibernation',
         assets: 'github-release-edge-cache',
+        assetCacheVer: env.ASSET_CACHE_VER ?? 'v1',
       })
     }
 
