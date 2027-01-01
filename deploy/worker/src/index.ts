@@ -143,6 +143,7 @@ async function proxyReleaseAsset(
     return new Response('Invalid asset name', { status: 400 })
   }
   const ver = env.ASSET_CACHE_VER ?? 'v1'
+  const reqVer = new URL(request.url).searchParams.get('v')
   const cache = caches.default
   const cacheUrl = new URL(request.url)
   cacheUrl.searchParams.set('__v', ver)
@@ -160,13 +161,14 @@ async function proxyReleaseAsset(
     return new Response(`Asset upstream error: ${upstream.status}`, { status: upstream.status === 404 ? 404 : 502 })
   }
   const isHashedBundle = /\.(js|mjs|css)$/i.test(filename)
+  const isVersionedMatch = reqVer === ver
   const headers = new Headers()
   headers.set('Content-Type', getContentType(filename))
   headers.set(
     'Cache-Control',
-    isHashedBundle
+    isHashedBundle || isVersionedMatch
       ? 'public, max-age=31536000, s-maxage=31536000, immutable'
-      : 'public, max-age=300, s-maxage=86400, stale-while-revalidate=604800',
+      : 'public, no-cache, must-revalidate',
   )
   headers.set('Access-Control-Allow-Origin', '*')
   headers.set('X-Asset-Source', 'github-release')
@@ -196,14 +198,24 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url)
 
+    const ver = env.ASSET_CACHE_VER ?? 'v1'
+
     if (url.pathname === '/health') {
-      return Response.json({
-        ok: true,
-        service: 'bloodgame-vice-coast',
-        signaling: 'durable-object-ws-hibernation',
-        assets: 'github-release-edge-cache',
-        assetCacheVer: env.ASSET_CACHE_VER ?? 'v1',
-      })
+      return Response.json(
+        {
+          ok: true,
+          service: 'bloodgame-vice-coast',
+          signaling: 'durable-object-ws-hibernation',
+          assets: 'github-release-edge-cache',
+          buildVer: ver,
+          assetCacheVer: ver,
+        },
+        {
+          headers: {
+            'Cache-Control': 'no-store',
+          },
+        },
+      )
     }
 
     if (url.pathname === '/signal/ws') {
@@ -223,6 +235,19 @@ export default {
         : res
     }
 
-    return env.ASSETS.fetch(request)
+    const assetRes = await env.ASSETS.fetch(request)
+    const contentType = assetRes.headers.get('Content-Type') ?? ''
+    if (contentType.includes('text/html') || assetRes.status === 307 || assetRes.status === 308) {
+      const headers = new Headers(assetRes.headers)
+      headers.set('Cache-Control', 'no-cache, no-store, must-revalidate')
+      headers.set('Pragma', 'no-cache')
+      headers.set('X-BloodGame-Version', ver)
+      return new Response(assetRes.body, {
+        status: assetRes.status,
+        statusText: assetRes.statusText,
+        headers,
+      })
+    }
+    return assetRes
   },
 } satisfies ExportedHandler<Env>

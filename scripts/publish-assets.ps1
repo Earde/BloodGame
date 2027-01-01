@@ -30,19 +30,59 @@ try {
         Copy-Item $hdr (Join-Path $stageDir (Split-Path $hdr -Leaf))
     }
 
-    # 4. Runtime textures ONLY (excludes Blender-only painted_plaster_wall, concrete_floor_worn_02, rusty_painted_metal)
-    $ao = Join-Path $publicDir "assets\textures\ferrari_ao.png"
-    if (Test-Path $ao) {
-        Copy-Item $ao (Join-Path $stageDir "ferrari_ao.png")
-    }
-    foreach ($folder in @("asphalt_02", "concrete_tiles_02")) {
-        $dir = Join-Path $publicDir "assets\textures\$folder"
-        if (Test-Path $dir) {
-            Get-ChildItem $dir -File | ForEach-Object {
-                Copy-Item $_.FullName (Join-Path $stageDir "${folder}__$($_.Name)")
-            }
+    # 4. Runtime textures ONLY (auto-discover top-level files + referenced texture subfolders in web/src)
+    $texRoot = Join-Path $publicDir "assets\textures"
+    if (Test-Path $texRoot) {
+        Get-ChildItem $texRoot -File | ForEach-Object {
+            Copy-Item $_.FullName (Join-Path $stageDir $_.Name)
         }
     }
+    $srcFiles = Get-ChildItem (Join-Path $repoRoot "web\src") -Recurse -Filter "*.ts" -File
+    $referencedFolders = [System.Collections.Generic.HashSet[string]]::new()
+    $referencedFiles = [System.Collections.Generic.HashSet[string]]::new()
+    foreach ($sf in $srcFiles) {
+        $text = Get-Content -Path $sf.FullName -Raw
+        foreach ($m in [regex]::Matches($text, "assets/textures/([a-zA-Z0-9_-]+)(?:/|['""])")) {
+            $name = $m.Groups[1].Value
+            if (Test-Path (Join-Path $texRoot $name) -PathType Container) {
+                [void]$referencedFolders.Add($name)
+            }
+        }
+        foreach ($m in [regex]::Matches($text, "\./assets/([a-zA-Z0-9_./-]+\.(?:glb|hdr|png|jpe?g))")) {
+            [void]$referencedFiles.Add($m.Groups[1].Value)
+        }
+    }
+    foreach ($folder in ($referencedFolders | Sort-Object)) {
+        $dir = Join-Path $texRoot $folder
+        Get-ChildItem $dir -File | ForEach-Object {
+            Copy-Item $_.FullName (Join-Path $stageDir "${folder}__$($_.Name)")
+        }
+    }
+    Write-Host ("Auto-discovered runtime texture folders: {0}" -f (($referencedFolders | Sort-Object) -join ", ")) -ForegroundColor Cyan
+
+    # 4b. Self-audit: confirm every ./assets/... path referenced in web/src exists in staging
+    $missing = @()
+    foreach ($rel in ($referencedFiles | Sort-Object)) {
+        $parts = $rel.Split('/')
+        $mapped = if ($parts.Length -eq 1) {
+            $parts[0]
+        } elseif ($parts[0] -eq 'env' -and $parts.Length -eq 2) {
+            $parts[1]
+        } elseif ($parts[0] -eq 'textures' -and $parts.Length -eq 2) {
+            $parts[1]
+        } elseif ($parts[0] -eq 'textures' -and $parts.Length -eq 3) {
+            "$($parts[1])__$($parts[2])"
+        } else {
+            $null
+        }
+        if (-not $mapped -or -not (Test-Path (Join-Path $stageDir $mapped))) {
+            $missing += "$rel -> $mapped"
+        }
+    }
+    if ($missing.Count -gt 0) {
+        throw ("Asset self-audit failed! Missing from release staging:`n  - " + ($missing -join "`n  - "))
+    }
+    Write-Host ("Self-audit PASSED: all {0} asset references present in staging." -f $referencedFiles.Count) -ForegroundColor Green
 
     # 5. Built hashed web bundles (edge-cached immutable by Cloudflare Worker)
     $distAssetsDir = Join-Path $repoRoot "web\dist\assets"

@@ -6,6 +6,7 @@ import { estimateTextureVramMB } from '../engine/pool'
 import { createRenderPipeline, DEFAULT_BLOOM_THRESHOLD, type QualityTier } from '../engine/renderer-core'
 import { buildDispatchTable, dispatchInstances, type AtmosphereState, type RenderSlice, type SliceContext } from '../engine/slice'
 import { warmupGpuResources } from '../engine/warmup'
+import { installVersionedUrlModifier, purgeBrowserCaches, resetClientStateIfUpdated, startUpdateWatcher, withBuildVersion } from '../engine/version'
 import { SimBridge, type SimTelemetry } from '../engine/wasm'
 import { BoulevardAudio } from '../slices/boulevard/audio'
 import { createBoulevardSlice } from '../slices/boulevard/boulevard'
@@ -36,7 +37,9 @@ const QUALITY_STORAGE_KEY = 'bloodgame-quality'
 
 export async function bootstrap(): Promise<void> {
   const loading = createLoadingScreen()
+  let lastFailedUrl = ''
   try {
+    resetClientStateIfUpdated()
     const params = new URLSearchParams(window.location.search)
     const rawMode = params.get('mode')
     const mode: NetMode = rawMode === 'host' || rawMode === 'client' ? rawMode : 'solo'
@@ -68,6 +71,8 @@ export async function bootstrap(): Promise<void> {
 
     const sliceCtx: SliceContext = { scene, camera, setupMaterial: pipeline.setupMaterial, maxAniso: renderer.capabilities.getMaxAnisotropy() }
     const loadManager = new THREE.LoadingManager()
+    installVersionedUrlModifier(loadManager)
+    loadManager.onError = (url) => { lastFailedUrl = url }
     loadManager.onProgress = (_url, loaded, total) => loading.setAssetProgress(loaded, Math.max(total, 44))
     const texLoader = new THREE.TextureLoader(loadManager)
     const gltfLoader = new GLTFLoader(loadManager)
@@ -76,7 +81,7 @@ export async function bootstrap(): Promise<void> {
     loading.setProgress(0.10, 'STREAMING VICE COAST ASSETS...')
 
     const [sim, envSlice, vehicleSlice, characterSlice, interactionsSlice, boulevardSlice, fuelSlice, skylineSlice, trafficSlice, foliageSlice] = await Promise.all([
-      SimBridge.load('./sim.wasm', 42, { telemetryFloats: TELEMETRY_FLOATS, snapshotFloats: SNAPSHOT_FLOATS }),
+      SimBridge.load(withBuildVersion('./sim.wasm'), 42, { telemetryFloats: TELEMETRY_FLOATS, snapshotFloats: SNAPSHOT_FLOATS }),
       createEnvironmentSlice(sliceCtx, { renderer, updateSunDirection: pipeline.updateSunDirection, setNightMix: pipeline.setNightMix }, texLoader, loadManager),
       createVehicleSlice(sliceCtx, texLoader, gltfLoader, discGeo),
       createCharacterSlice(sliceCtx, gltfLoader),
@@ -230,8 +235,11 @@ export async function bootstrap(): Promise<void> {
     })
     : mode === 'client' ? createWorkerTicker(33, () => { if (!paused) net.sendInput(readInputBits()) }) : null
 
+  const stopUpdateWatcher = startUpdateWatcher(() => {
+    void purgeBrowserCaches().finally(() => window.location.reload())
+  })
   window.addEventListener('beforeunload', () => {
-    stopTicker?.(); keyboard.dispose(); window.removeEventListener('resize', onResize)
+    stopUpdateWatcher(); stopTicker?.(); keyboard.dispose(); window.removeEventListener('resize', onResize)
     for (const s of slices) s.dispose()
     discGeo.dispose(); pipeline.dispose(); renderer.dispose(); for (const a of allAudios) a.dispose(); net.dispose(); sim.dispose()
   })
@@ -278,7 +286,7 @@ export async function bootstrap(): Promise<void> {
   }
   requestAnimationFrame(loop)
   } catch (err) {
-    loading.showError(err)
+    loading.showError(err, lastFailedUrl)
     throw err
   }
 }

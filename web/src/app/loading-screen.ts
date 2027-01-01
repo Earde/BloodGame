@@ -1,8 +1,10 @@
+import { clearStoredBuildVersion, purgeBrowserCaches } from '../engine/version'
+
 export interface LoadingScreenHandle {
   setProgress: (progress01: number, stageText?: string) => void
   setAssetProgress: (loaded: number, total: number) => void
   setWarmupProgress: (frac01: number, label?: string) => void
-  showError: (err: unknown) => void
+  showError: (err: unknown, failedUrl?: string) => void
   dismiss: () => Promise<void>
 }
 
@@ -24,7 +26,10 @@ export function createLoadingScreen(): LoadingScreenHandle {
   const errText = document.getElementById('loading-error-text')
   const reloadBtn = document.getElementById('loading-reload')
 
-  reloadBtn?.addEventListener('click', () => window.location.reload())
+  reloadBtn?.addEventListener('click', () => {
+    clearStoredBuildVersion()
+    void purgeBrowserCaches().finally(() => window.location.reload())
+  })
 
   let maxProgress = 0.04
   let dismissed = false
@@ -69,9 +74,22 @@ export function createLoadingScreen(): LoadingScreenHandle {
     setProgress(0.72 + frac * 0.26, label)
   }
 
-  const showError = (err: unknown): void => {
+  const formatBootError = (err: unknown, failedUrl?: string): string => {
+    if (err instanceof Error && err.message) {
+      return failedUrl && !err.message.includes(failedUrl)
+        ? `${err.message} (${failedUrl})`
+        : err.message
+    }
+    if (failedUrl) return `Failed to load asset: ${failedUrl}`
+    if (typeof Event !== 'undefined' && err instanceof Event) {
+      return `Asset load error (${err.type || 'network'})`
+    }
+    return String(err)
+  }
+
+  const showError = (err: unknown, failedUrl?: string): void => {
     stopTips()
-    const msg = err instanceof Error ? err.message : String(err)
+    const msg = formatBootError(err, failedUrl)
     if (stageEl) stageEl.textContent = 'BOOT FAILED'
     if (errText) errText.textContent = msg
     errBox?.classList.add('visible')

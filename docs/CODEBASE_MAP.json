@@ -1311,6 +1311,18 @@
       },
       {
         "exports": [
+          "BUILD_VERSION",
+          "clearStoredBuildVersion",
+          "installVersionedUrlModifier",
+          "purgeBrowserCaches",
+          "resetClientStateIfUpdated",
+          "startUpdateWatcher",
+          "withBuildVersion"
+        ],
+        "file": "web/src/engine/version.ts"
+      },
+      {
+        "exports": [
           "createVfxAtlas",
           "type:VfxAtlasHandle"
         ],

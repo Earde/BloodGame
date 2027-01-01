@@ -1,6 +1,20 @@
+import { execSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import type { ServerResponse } from 'node:http'
+
+function resolveBuildVersion(command: 'build' | 'serve'): string {
+  if (command === 'serve') return 'dev'
+  const fromEnv = process.env.BLOODGAME_BUILD_ID?.trim()
+  if (fromEnv) return fromEnv
+  try {
+    const sha = execSync('git rev-parse --short HEAD', { encoding: 'utf8' }).trim()
+    if (sha) return sha
+  } catch {
+    // Fallback when git metadata is unavailable
+  }
+  return 'build'
+}
 
 function localSignalingPlugin(): Plugin {
   const rooms = new Map<string, Map<string, ServerResponse>>()
@@ -68,7 +82,10 @@ function localSignalingPlugin(): Plugin {
   }
 }
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  define: {
+    __BLOODGAME_BUILD__: JSON.stringify(resolveBuildVersion(command)),
+  },
   plugins: [localSignalingPlugin()],
   build: {
     rollupOptions: {
@@ -78,4 +95,4 @@ export default defineConfig({
       },
     },
   },
-})
+}))
